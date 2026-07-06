@@ -1,0 +1,406 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Ai;
+using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Notifications;
+using TeacherOS.Domain.Payments;
+using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Teachers;
+using TeacherOS.Domain.Tenancy;
+
+namespace TeacherOS.Infrastructure.Persistence;
+
+public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
+{
+    public void Configure(EntityTypeBuilder<Tenant> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(200);
+        b.Property(x => x.Slug).HasMaxLength(200);
+        b.HasIndex(x => x.Slug).IsUnique();
+    }
+}
+
+public class UserConfiguration : IEntityTypeConfiguration<User>
+{
+    public void Configure(EntityTypeBuilder<User> b)
+    {
+        b.Property(x => x.FirstName).HasMaxLength(100);
+        b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.Email).HasMaxLength(256);
+        b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.HasIndex(x => x.Email).IsUnique();
+        b.HasIndex(x => x.TenantId);
+        b.HasMany(x => x.UserRoles).WithOne().HasForeignKey(x => x.UserId);
+        b.Ignore(x => x.FullName);
+    }
+}
+
+public class RoleConfiguration : IEntityTypeConfiguration<Role>
+{
+    public void Configure(EntityTypeBuilder<Role> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(50);
+        b.HasIndex(x => x.Name).IsUnique();
+    }
+}
+
+public class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
+{
+    public void Configure(EntityTypeBuilder<UserRole> b)
+    {
+        b.HasIndex(x => new { x.UserId, x.RoleId }).IsUnique();
+        b.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId);
+    }
+}
+
+public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
+{
+    public void Configure(EntityTypeBuilder<RefreshToken> b)
+    {
+        b.Property(x => x.TokenHash).HasMaxLength(128);
+        b.Property(x => x.ReplacedByTokenHash).HasMaxLength(128);
+        b.HasIndex(x => x.TokenHash).IsUnique();
+        b.HasIndex(x => x.UserId);
+        b.Ignore(x => x.IsActive);
+    }
+}
+
+public class TeacherProfileConfiguration : IEntityTypeConfiguration<TeacherProfile>
+{
+    public void Configure(EntityTypeBuilder<TeacherProfile> b)
+    {
+        b.Property(x => x.Specialization).HasMaxLength(200);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.UserId);
+    }
+}
+
+public class StudentConfiguration : IEntityTypeConfiguration<Student>
+{
+    public void Configure(EntityTypeBuilder<Student> b)
+    {
+        b.Property(x => x.FirstName).HasMaxLength(100);
+        b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.Property(x => x.Gender).HasMaxLength(20);
+        b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.Notes).HasMaxLength(2000);
+        b.Property(x => x.ExternalCode).HasMaxLength(50);
+        b.HasIndex(x => x.TenantId);
+        b.Ignore(x => x.FullName);
+    }
+}
+
+public class ParentConfiguration : IEntityTypeConfiguration<Parent>
+{
+    public void Configure(EntityTypeBuilder<Parent> b)
+    {
+        b.Property(x => x.FirstName).HasMaxLength(100);
+        b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.Email).HasMaxLength(256);
+        b.Property(x => x.PreferredContactMethod).HasMaxLength(50);
+        b.Property(x => x.Notes).HasMaxLength(2000);
+        b.HasIndex(x => x.TenantId);
+        b.Ignore(x => x.FullName);
+    }
+}
+
+public class StudentParentConfiguration : IEntityTypeConfiguration<StudentParent>
+{
+    public void Configure(EntityTypeBuilder<StudentParent> b)
+    {
+        b.HasIndex(x => new { x.StudentId, x.ParentId }).IsUnique();
+        b.HasOne(x => x.Student).WithMany(s => s.Parents).HasForeignKey(x => x.StudentId);
+        b.HasOne(x => x.Parent).WithMany(p => p.Children).HasForeignKey(x => x.ParentId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class SubjectConfiguration : IEntityTypeConfiguration<Subject>
+{
+    public void Configure(EntityTypeBuilder<Subject> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(150);
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+    }
+}
+
+public class CourseConfiguration : IEntityTypeConfiguration<Course>
+{
+    public void Configure(EntityTypeBuilder<Course> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.Property(x => x.Description).HasMaxLength(2000);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.HasIndex(x => x.TenantId);
+        b.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class GroupConfiguration : IEntityTypeConfiguration<Group>
+{
+    public void Configure(EntityTypeBuilder<Group> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(150);
+        b.Property(x => x.ScheduleSummary).HasMaxLength(300);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.CourseId);
+        b.HasOne(x => x.Course).WithMany(c => c.Groups).HasForeignKey(x => x.CourseId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class GroupStudentConfiguration : IEntityTypeConfiguration<GroupStudent>
+{
+    public void Configure(EntityTypeBuilder<GroupStudent> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => new { x.GroupId, x.StudentId }).IsUnique();
+        b.HasIndex(x => x.StudentId);
+        b.HasOne(x => x.Group).WithMany(g => g.Enrollments).HasForeignKey(x => x.GroupId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
+{
+    public void Configure(EntityTypeBuilder<Lesson> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.Property(x => x.Description).HasMaxLength(4000);
+        b.Property(x => x.Summary).HasMaxLength(4000);
+        b.Property(x => x.Topic).HasMaxLength(200);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.CourseId);
+        b.HasIndex(x => x.GroupId);
+        b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Resources).WithOne(r => r.Lesson).HasForeignKey(r => r.LessonId);
+    }
+}
+
+public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResource>
+{
+    public void Configure(EntityTypeBuilder<LessonResource> b)
+    {
+        b.Property(x => x.ResourceType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.FileName).HasMaxLength(300);
+        b.Property(x => x.StoredPath).HasMaxLength(500);
+        b.Property(x => x.ContentType).HasMaxLength(150);
+        b.Property(x => x.ExternalUrl).HasMaxLength(1000);
+        b.HasIndex(x => x.LessonId);
+    }
+}
+
+public class AttendanceSessionConfiguration : IEntityTypeConfiguration<AttendanceSession>
+{
+    public void Configure(EntityTypeBuilder<AttendanceSession> b)
+    {
+        b.Property(x => x.Notes).HasMaxLength(1000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.GroupId, x.SessionDateUtc });
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Records).WithOne(r => r.Session).HasForeignKey(r => r.AttendanceSessionId);
+    }
+}
+
+public class AttendanceRecordConfiguration : IEntityTypeConfiguration<AttendanceRecord>
+{
+    public void Configure(EntityTypeBuilder<AttendanceRecord> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Note).HasMaxLength(500);
+        b.HasIndex(x => new { x.AttendanceSessionId, x.StudentId }).IsUnique();
+        b.HasIndex(x => x.StudentId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class AssignmentConfiguration : IEntityTypeConfiguration<Assignment>
+{
+    public void Configure(EntityTypeBuilder<Assignment> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.Property(x => x.Instructions).HasMaxLength(4000);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.MaxScore).HasPrecision(9, 2);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.GroupId);
+        b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Submissions).WithOne(s => s.Assignment).HasForeignKey(s => s.AssignmentId);
+    }
+}
+
+public class AssignmentSubmissionConfiguration : IEntityTypeConfiguration<AssignmentSubmission>
+{
+    public void Configure(EntityTypeBuilder<AssignmentSubmission> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.TextAnswer).HasMaxLength(8000);
+        b.Property(x => x.Feedback).HasMaxLength(2000);
+        b.Property(x => x.Score).HasPrecision(9, 2);
+        b.HasIndex(x => new { x.AssignmentId, x.StudentId }).IsUnique();
+        b.HasIndex(x => x.StudentId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class ExamConfiguration : IEntityTypeConfiguration<Exam>
+{
+    public void Configure(EntityTypeBuilder<Exam> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.Property(x => x.Description).HasMaxLength(4000);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.GroupId);
+        b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Questions).WithOne(q => q.Exam).HasForeignKey(q => q.ExamId);
+        b.HasMany(x => x.Attempts).WithOne(a => a.Exam).HasForeignKey(a => a.ExamId);
+    }
+}
+
+public class ExamQuestionConfiguration : IEntityTypeConfiguration<ExamQuestion>
+{
+    public void Configure(EntityTypeBuilder<ExamQuestion> b)
+    {
+        b.Property(x => x.QuestionType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.QuestionText).HasMaxLength(4000);
+        b.Property(x => x.CorrectAnswer).HasMaxLength(1000);
+        b.Property(x => x.Explanation).HasMaxLength(2000);
+        b.Property(x => x.Points).HasPrecision(9, 2);
+        b.HasIndex(x => x.ExamId);
+        b.HasMany(x => x.Options).WithOne().HasForeignKey(o => o.ExamQuestionId);
+    }
+}
+
+public class ExamOptionConfiguration : IEntityTypeConfiguration<ExamOption>
+{
+    public void Configure(EntityTypeBuilder<ExamOption> b)
+    {
+        b.Property(x => x.OptionText).HasMaxLength(1000);
+    }
+}
+
+public class ExamAttemptConfiguration : IEntityTypeConfiguration<ExamAttempt>
+{
+    public void Configure(EntityTypeBuilder<ExamAttempt> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.TotalScore).HasPrecision(9, 2);
+        b.HasIndex(x => new { x.ExamId, x.StudentId });
+        b.HasIndex(x => x.StudentId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Answers).WithOne().HasForeignKey(a => a.ExamAttemptId);
+    }
+}
+
+public class ExamAnswerConfiguration : IEntityTypeConfiguration<ExamAnswer>
+{
+    public void Configure(EntityTypeBuilder<ExamAnswer> b)
+    {
+        b.Property(x => x.AnswerText).HasMaxLength(8000);
+        b.Property(x => x.TeacherComment).HasMaxLength(2000);
+        b.Property(x => x.AwardedPoints).HasPrecision(9, 2);
+        b.HasIndex(x => new { x.ExamAttemptId, x.ExamQuestionId }).IsUnique();
+        b.HasOne(x => x.Question).WithMany().HasForeignKey(x => x.ExamQuestionId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class PaymentPlanConfiguration : IEntityTypeConfiguration<PaymentPlan>
+{
+    public void Configure(EntityTypeBuilder<PaymentPlan> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(150);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.BillingCycle).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.HasIndex(x => x.TenantId);
+    }
+}
+
+public class StudentSubscriptionConfiguration : IEntityTypeConfiguration<StudentSubscription>
+{
+    public void Configure(EntityTypeBuilder<StudentSubscription> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => x.StudentId);
+        b.HasIndex(x => x.TenantId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Plan).WithMany().HasForeignKey(x => x.PaymentPlanId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.StudentSubscriptionId);
+    }
+}
+
+public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentTransaction>
+{
+    public void Configure(EntityTypeBuilder<PaymentTransaction> b)
+    {
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.PaymentMethod).HasMaxLength(50);
+        b.Property(x => x.ReferenceNumber).HasMaxLength(100);
+        b.Property(x => x.Notes).HasMaxLength(1000);
+        b.HasIndex(x => x.StudentId);
+        b.HasIndex(x => x.TenantId);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
+{
+    public void Configure(EntityTypeBuilder<Notification> b)
+    {
+        b.Property(x => x.Type).HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.Property(x => x.Message).HasMaxLength(2000);
+        b.Property(x => x.RelatedEntityType).HasMaxLength(50);
+        b.HasIndex(x => x.TenantId);
+        b.HasMany(x => x.Recipients).WithOne(r => r.Notification).HasForeignKey(r => r.NotificationId);
+    }
+}
+
+public class NotificationRecipientConfiguration : IEntityTypeConfiguration<NotificationRecipient>
+{
+    public void Configure(EntityTypeBuilder<NotificationRecipient> b)
+    {
+        b.HasIndex(x => new { x.UserId, x.IsRead });
+    }
+}
+
+public class AiGenerationConfiguration : IEntityTypeConfiguration<AiGeneration>
+{
+    public void Configure(EntityTypeBuilder<AiGeneration> b)
+    {
+        b.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.ModelName).HasMaxLength(100);
+        b.Property(x => x.ErrorMessage).HasMaxLength(1000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.CreatedAtUtc);
+    }
+}
+
+public class StudentQrCodeConfiguration : IEntityTypeConfiguration<StudentQrCode>
+{
+    public void Configure(EntityTypeBuilder<StudentQrCode> b)
+    {
+        b.Property(x => x.Token).HasMaxLength(100);
+        b.HasIndex(x => x.Token).IsUnique();
+        b.HasIndex(x => new { x.StudentId, x.PeriodYear, x.PeriodMonth });
+        b.HasOne(x => x.Student).WithMany(s => s.QrCodes).HasForeignKey(x => x.StudentId);
+    }
+}

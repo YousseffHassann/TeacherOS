@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Infrastructure layer: EF Core/SQL Server, JWT, licensing, QR generation (adapters). -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\TeacherOS.Application\TeacherOS.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.*" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.*" />
+    <PackageReference Include="QRCoder" Version="1.6.*" />
+    <PackageReference Include="Anthropic" Version="12.*" />
+  </ItemGroup>
+
+</Project>

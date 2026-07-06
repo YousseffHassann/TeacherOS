@@ -1,0 +1,251 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Notifications;
+using TeacherOS.Application.Students;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Attendance;
+
+namespace TeacherOS.Application.Attendance;
+
+public sealed record CreateAttendanceSessionRequest(Guid GroupId, DateTime? SessionDateUtc, string? Notes, Guid? LessonId);
+
+public sealed record AttendanceSessionDto(
+    Guid Id, Guid GroupId, string GroupName, string CourseTitle,
+    DateTime SessionDateUtc, string? Notes, int PresentCount, int TotalMarked);
+
+public sealed record MarkRecordItem(Guid StudentId, AttendanceStatus Status, string? Note);
+public sealed record MarkRecordsRequest(IReadOnlyList<MarkRecordItem> Records);
+
+/// <summary>Roster row for the take-attendance screen: every active student + current mark.</summary>
+public sealed record SessionRosterEntry(
+    Guid StudentId, string FullName, string? GradeLevel,
+    AttendanceStatus? Status, string? Note, CheckinMethod? Method);
+
+public sealed record SessionDetailDto(AttendanceSessionDto Session, IReadOnlyList<SessionRosterEntry> Roster);
+
+public sealed record QrSessionCheckinRequest(string Token);
+public sealed record QrSessionCheckinResult(bool IsValid, string? Reason, Guid? StudentId, string? StudentName, bool Marked);
+
+public sealed record StudentAttendanceSummaryDto(
+    int TotalSessions, int Present, int Absent, int Late, int Excused, double AttendanceRate);
+
+public interface IAttendanceService
+{
+    Task<AttendanceSessionDto> CreateSessionAsync(CreateAttendanceSessionRequest request, CancellationToken ct = default);
+    Task<PagedResult<AttendanceSessionDto>> GetSessionsAsync(int page, int pageSize, Guid? groupId, CancellationToken ct = default);
+    Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default);
+    Task<SessionDetailDto> MarkRecordsAsync(Guid sessionId, MarkRecordsRequest request, CancellationToken ct = default);
+    Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default);
+    Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default);
+}
+
+public sealed class AttendanceService(
+    IRepository<AttendanceSession> sessions,
+    IRepository<AttendanceRecord> records,
+    IRepository<Group> groups,
+    IRepository<GroupStudent> enrollments,
+    IUnitOfWork unitOfWork,
+    IStudentQrCodeService qrCodeService,
+    INotificationService notificationService,
+    ICurrentUser currentUser,
+    IClock clock,
+    IValidator<CreateAttendanceSessionRequest> createValidator) : IAttendanceService
+{
+    public async Task<AttendanceSessionDto> CreateSessionAsync(CreateAttendanceSessionRequest request, CancellationToken ct = default)
+    {
+        await createValidator.ValidateAndThrowAsync(request, ct);
+
+        var group = await groups.GetByIdAsync(request.GroupId, ct)
+            ?? throw new NotFoundException(nameof(Group), request.GroupId);
+
+        var session = new AttendanceSession
+        {
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            GroupId = group.Id,
+            LessonId = request.LessonId,
+            SessionDateUtc = request.SessionDateUtc ?? clock.UtcNow,
+            Notes = request.Notes
+        };
+        await sessions.AddAsync(session, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return (await GetSessionAsync(session.Id, ct)).Session;
+    }
+
+    public async Task<PagedResult<AttendanceSessionDto>> GetSessionsAsync(
+        int page, int pageSize, Guid? groupId, CancellationToken ct = default)
+    {
+        var query = sessions.Query();
+        if (groupId is not null) query = query.Where(s => s.GroupId == groupId);
+
+        return await query
+            .OrderByDescending(s => s.SessionDateUtc)
+            .Select(s => new AttendanceSessionDto(
+                s.Id, s.GroupId, s.Group!.Name, s.Group.Course!.Title,
+                s.SessionDateUtc, s.Notes,
+                s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
+                s.Records.Count))
+            .ToPagedResultAsync(page, pageSize, ct);
+    }
+
+    public async Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var session = await sessions.Query()
+            .Where(s => s.Id == sessionId)
+            .Select(s => new AttendanceSessionDto(
+                s.Id, s.GroupId, s.Group!.Name, s.Group.Course!.Title,
+                s.SessionDateUtc, s.Notes,
+                s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
+                s.Records.Count))
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+
+        // Full active roster merged with any existing marks: optimized for fast entry.
+        var roster = await enrollments.Query()
+            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active)
+            .OrderBy(e => e.Student!.FirstName).ThenBy(e => e.Student!.LastName)
+            .Select(e => new SessionRosterEntry(
+                e.StudentId,
+                e.Student!.FirstName + " " + e.Student.LastName,
+                e.Student.GradeLevel,
+                null, null, null))
+            .ToListAsync(ct);
+
+        var marks = await records.Query()
+            .Where(r => r.AttendanceSessionId == sessionId)
+            .ToDictionaryAsync(r => r.StudentId, ct);
+
+        var merged = roster
+            .Select(entry => marks.TryGetValue(entry.StudentId, out var record)
+                ? entry with { Status = record.Status, Note = record.Note, Method = record.Method }
+                : entry)
+            .ToList();
+
+        return new SessionDetailDto(session, merged);
+    }
+
+    /// <summary>Bulk upsert: one call marks the whole class. Existing marks are overwritten.</summary>
+    public async Task<SessionDetailDto> MarkRecordsAsync(Guid sessionId, MarkRecordsRequest request, CancellationToken ct = default)
+    {
+        var session = await sessions.GetByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+
+        var enrolledIds = await enrollments.Query()
+            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active)
+            .Select(e => e.StudentId)
+            .ToHashSetAsync(ct);
+
+        var invalid = request.Records.FirstOrDefault(r => !enrolledIds.Contains(r.StudentId));
+        if (invalid is not null)
+            throw new NotFoundException("Enrolled student", invalid.StudentId);
+
+        var existing = await records.Query()
+            .Where(r => r.AttendanceSessionId == sessionId)
+            .ToDictionaryAsync(r => r.StudentId, ct);
+
+        var newlyAbsent = new List<Guid>();
+        foreach (var item in request.Records)
+        {
+            if (existing.TryGetValue(item.StudentId, out var record))
+            {
+                if (item.Status == AttendanceStatus.Absent && record.Status != AttendanceStatus.Absent)
+                    newlyAbsent.Add(item.StudentId);
+                record.Status = item.Status;
+                record.Note = item.Note;
+                record.Method = CheckinMethod.Manual;
+                record.RecordedAtUtc = clock.UtcNow;
+            }
+            else
+            {
+                if (item.Status == AttendanceStatus.Absent)
+                    newlyAbsent.Add(item.StudentId);
+                await records.AddAsync(new AttendanceRecord
+                {
+                    AttendanceSessionId = sessionId,
+                    StudentId = item.StudentId,
+                    Status = item.Status,
+                    Note = item.Note,
+                    Method = CheckinMethod.Manual,
+                    RecordedAtUtc = clock.UtcNow
+                }, ct);
+            }
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+
+        // Alert parents only on transitions into Absent — re-saving the sheet doesn't spam.
+        foreach (var studentId in newlyAbsent)
+            await notificationService.NotifyAbsenceAsync(studentId, session.SessionDateUtc, ct);
+
+        return await GetSessionAsync(sessionId, ct);
+    }
+
+    /// <summary>Scan a monthly student QR pass and mark the student present in this session.</summary>
+    public async Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default)
+    {
+        var session = await sessions.GetByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+
+        var scan = await qrCodeService.ValidateTokenAsync(qrToken, ct);
+        if (!scan.IsValid || scan.StudentId is null)
+            return new QrSessionCheckinResult(false, scan.Reason, null, null, false);
+
+        var enrolled = await enrollments.Query().AnyAsync(e =>
+            e.GroupId == session.GroupId &&
+            e.StudentId == scan.StudentId &&
+            e.Status == GroupStudentStatus.Active, ct);
+        if (!enrolled)
+            return new QrSessionCheckinResult(false, "Student is not enrolled in this group.", scan.StudentId, scan.StudentName, false);
+
+        var record = await records.Query()
+            .FirstOrDefaultAsync(r => r.AttendanceSessionId == sessionId && r.StudentId == scan.StudentId, ct);
+        if (record is null)
+        {
+            await records.AddAsync(new AttendanceRecord
+            {
+                AttendanceSessionId = sessionId,
+                StudentId = scan.StudentId.Value,
+                Status = AttendanceStatus.Present,
+                Method = CheckinMethod.Qr,
+                RecordedAtUtc = clock.UtcNow
+            }, ct);
+        }
+        else
+        {
+            record.Status = AttendanceStatus.Present;
+            record.Method = CheckinMethod.Qr;
+            record.RecordedAtUtc = clock.UtcNow;
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return new QrSessionCheckinResult(true, null, scan.StudentId, scan.StudentName, true);
+    }
+
+    public async Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var counts = await records.Query()
+            .Where(r => r.StudentId == studentId && !r.Session!.IsDeleted)
+            .GroupBy(r => r.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        int Of(AttendanceStatus status) => counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        var present = Of(AttendanceStatus.Present);
+        var late = Of(AttendanceStatus.Late);
+        var total = counts.Sum(c => c.Count);
+
+        return new StudentAttendanceSummaryDto(
+            total, present, Of(AttendanceStatus.Absent), late, Of(AttendanceStatus.Excused),
+            total == 0 ? 0 : Math.Round((present + late) / (double)total * 100, 1));
+    }
+}
+
+public sealed class CreateAttendanceSessionRequestValidator : AbstractValidator<CreateAttendanceSessionRequest>
+{
+    public CreateAttendanceSessionRequestValidator()
+    {
+        RuleFor(x => x.GroupId).NotEmpty();
+        RuleFor(x => x.Notes).MaximumLength(1000);
+    }
+}

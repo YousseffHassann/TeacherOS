@@ -1,0 +1,230 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { PaymentsApi, StudentsApi } from '../../core/api.services';
+import { I18n, TPipe } from '../../core/i18n';
+import {
+  ApiProblem,
+  PagedResult,
+  PaymentPlan,
+  PaymentTransactionInfo,
+  StudentListItem,
+  StudentPaymentStatus,
+} from '../../core/models';
+
+@Component({
+  selector: 'app-payments-page',
+  imports: [DatePipe, FormsModule, RouterLink, TPipe],
+  template: `
+    <div class="page-head">
+      <h1>{{ 'pay.title' | t }}</h1>
+      <button class="btn" [disabled]="busy()" (click)="sendReminders()">{{ 'pay.sendReminders' | t }}</button>
+    </div>
+
+    @if (message()) {
+      <div class="alert" [class.alert-ok]="!isError()" [class.alert-danger]="isError()">{{ message() }}</div>
+    }
+
+    <div class="columns">
+      <div class="card">
+        <h3>{{ 'pay.overdue' | t }}</h3>
+        @if (overdue(); as list) {
+          @if (list.length === 0) {
+            <p class="muted">{{ 'pay.noOverdue' | t }}</p>
+          } @else {
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>{{ 'pay.student' | t }}</th>
+                  <th>{{ 'pay.expected' | t }}</th>
+                  <th>{{ 'pay.paid' | t }}</th>
+                  <th>{{ 'pay.balance' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (entry of list; track entry.studentId) {
+                  <tr>
+                    <td><a [routerLink]="['/students', entry.studentId, 'edit']">{{ entry.studentName }}</a></td>
+                    <td>{{ entry.expectedTotal }}</td>
+                    <td>{{ entry.paidTotal }}</td>
+                    <td class="balance">{{ entry.balance }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        } @else {
+          <p class="muted">{{ 'common.loading' | t }}</p>
+        }
+      </div>
+
+      <div class="card">
+        <h3>{{ 'pay.record' | t }}</h3>
+        <div class="field">
+          <label>{{ 'pay.student' | t }}</label>
+          <select [(ngModel)]="recordStudentId">
+            <option value="" disabled>{{ 'pay.selectStudent' | t }}</option>
+            @for (student of students(); track student.id) {
+              <option [value]="student.id">{{ student.fullName }}</option>
+            }
+          </select>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>{{ 'pay.amount' | t }}</label>
+            <input type="number" min="1" [(ngModel)]="recordAmount" dir="ltr" />
+          </div>
+          <div class="field">
+            <label>{{ 'pay.method' | t }}</label>
+            <select [(ngModel)]="recordMethod">
+              <option value="Cash">{{ 'pay.cash' | t }}</option>
+              <option value="BankTransfer">{{ 'pay.transfer' | t }}</option>
+              <option value="Wallet">{{ 'pay.wallet' | t }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>{{ 'pay.reference' | t }}</label>
+            <input [(ngModel)]="recordReference" dir="ltr" />
+          </div>
+        </div>
+        <button class="btn" [disabled]="!recordStudentId || !recordAmount || busy()" (click)="record()">
+          {{ 'pay.record' | t }}
+        </button>
+
+        <h3 class="plans-title">{{ 'pay.plans' | t }}</h3>
+        @for (plan of plans(); track plan.id) {
+          <div class="plan-row">
+            <span>{{ plan.name }}</span>
+            <span class="muted">{{ plan.amount }} {{ plan.currencyCode }} · {{ 'pay.cycle.' + plan.billingCycle | t }}</span>
+          </div>
+        }
+        <div class="row plan-add">
+          <input [placeholder]="'pay.planName' | t" [(ngModel)]="planName" />
+          <input type="number" min="1" [placeholder]="'pay.amount' | t" [(ngModel)]="planAmount" dir="ltr" />
+          <select [(ngModel)]="planCycle">
+            <option value="Monthly">{{ 'pay.cycle.Monthly' | t }}</option>
+            <option value="Quarterly">{{ 'pay.cycle.Quarterly' | t }}</option>
+            <option value="OneTime">{{ 'pay.cycle.OneTime' | t }}</option>
+          </select>
+          <button class="btn btn-outline" [disabled]="!planName.trim() || !planAmount" (click)="addPlan()">
+            {{ 'common.add' | t }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card transactions">
+      <h3>{{ 'pay.transactions' | t }}</h3>
+      @if (transactions(); as r) {
+        <table class="table">
+          <tbody>
+            @for (tx of r.items; track tx.id) {
+              <tr>
+                <td>{{ tx.studentName }}</td>
+                <td>{{ tx.amount }} {{ tx.currencyCode }}</td>
+                <td>{{ tx.paymentDateUtc | date: 'medium' }}</td>
+                <td>{{ tx.paymentMethod ?? '—' }}</td>
+                <td class="muted">{{ tx.referenceNumber ?? '' }}</td>
+              </tr>
+            } @empty {
+              <tr><td class="muted">—</td></tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  `,
+  styles: `
+    .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+    .balance { color: var(--danger); font-weight: 700; }
+    .row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .row .field { flex: 1; min-width: 120px; }
+    .plans-title { margin-top: 1.4rem; }
+    .plan-row { display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .plan-add { margin-top: 0.7rem; align-items: center; }
+    .plan-add input, .plan-add select { flex: 1; min-width: 100px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; }
+    .transactions { margin-top: 1rem; }
+  `,
+})
+export class PaymentsPage {
+  private readonly api = inject(PaymentsApi);
+  private readonly studentsApi = inject(StudentsApi);
+  private readonly i18n = inject(I18n);
+
+  protected readonly overdue = signal<StudentPaymentStatus[] | null>(null);
+  protected readonly plans = signal<PaymentPlan[]>([]);
+  protected readonly students = signal<StudentListItem[]>([]);
+  protected readonly transactions = signal<PagedResult<PaymentTransactionInfo> | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly message = signal<string | null>(null);
+  protected readonly isError = signal(false);
+
+  protected recordStudentId = '';
+  protected recordAmount: number | null = null;
+  protected recordMethod = 'Cash';
+  protected recordReference = '';
+  protected planName = '';
+  protected planAmount: number | null = null;
+  protected planCycle = 'Monthly';
+
+  constructor() {
+    this.studentsApi.list(1, 100).subscribe((r) => this.students.set(r.items));
+    this.reload();
+  }
+
+  record(): void {
+    if (!this.recordStudentId || !this.recordAmount) return;
+    this.busy.set(true);
+    this.api.record(this.recordStudentId, this.recordAmount, this.recordMethod, this.recordReference || null)
+      .subscribe({
+        next: () => {
+          this.recordAmount = null;
+          this.recordReference = '';
+          this.notify(this.i18n.t('pay.recorded'), false);
+          this.reload();
+        },
+        error: (response: HttpErrorResponse) => this.fail(response),
+      });
+  }
+
+  addPlan(): void {
+    if (!this.planName.trim() || !this.planAmount) return;
+    this.api.createPlan(this.planName.trim(), this.planAmount, this.planCycle).subscribe({
+      next: () => {
+        this.planName = '';
+        this.planAmount = null;
+        this.reload();
+      },
+      error: (response: HttpErrorResponse) => this.fail(response),
+    });
+  }
+
+  sendReminders(): void {
+    this.busy.set(true);
+    this.api.sendReminders().subscribe({
+      next: (result) => this.notify(`${result.notifiedUsers} ${this.i18n.t('pay.remindersSent')}`, false),
+      error: (response: HttpErrorResponse) => this.fail(response),
+    });
+  }
+
+  private reload(): void {
+    this.api.overdue().subscribe((list) => this.overdue.set(list));
+    this.api.plans().subscribe((list) => this.plans.set(list));
+    this.api.transactions(1, 10).subscribe((r) => this.transactions.set(r));
+    this.busy.set(false);
+  }
+
+  private notify(text: string, error: boolean): void {
+    this.message.set(text);
+    this.isError.set(error);
+    this.busy.set(false);
+  }
+
+  private fail(response: HttpErrorResponse): void {
+    const problem = response.error as ApiProblem | null;
+    const fieldError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : null;
+    this.notify(fieldError ?? problem?.detail ?? this.i18n.t('common.error'), true);
+  }
+}

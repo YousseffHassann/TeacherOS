@@ -1,0 +1,94 @@
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Common;
+using TeacherOS.Domain.Students;
+
+namespace TeacherOS.Domain.Assessments;
+
+public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
+{
+    public Guid TenantId { get; set; }
+    public Guid CourseId { get; set; }
+    /// <summary>Null means the exam targets every group of the course.</summary>
+    public Guid? GroupId { get; set; }
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public int DurationMinutes { get; set; } = 30;
+    public DateTime? AvailableFromUtc { get; set; }
+    public DateTime? AvailableToUtc { get; set; }
+    public AssessmentStatus Status { get; set; } = AssessmentStatus.Draft;
+    public bool IsDeleted { get; set; }
+
+    public Course? Course { get; set; }
+    public Group? Group { get; set; }
+    public ICollection<ExamQuestion> Questions { get; set; } = new List<ExamQuestion>();
+    public ICollection<ExamAttempt> Attempts { get; set; } = new List<ExamAttempt>();
+}
+
+public enum QuestionType
+{
+    Mcq = 1,
+    TrueFalse = 2,
+    ShortAnswer = 3,
+    Essay = 4
+}
+
+public class ExamQuestion : BaseEntity
+{
+    public Guid ExamId { get; set; }
+    public QuestionType QuestionType { get; set; }
+    public required string QuestionText { get; set; }
+    public decimal Points { get; set; } = 1;
+    public int SortOrder { get; set; }
+    /// <summary>TrueFalse: "true"/"false". ShortAnswer: expected text (case-insensitive match). Essay: null.</summary>
+    public string? CorrectAnswer { get; set; }
+    public string? Explanation { get; set; }
+
+    public Exam? Exam { get; set; }
+    public ICollection<ExamOption> Options { get; set; } = new List<ExamOption>();
+}
+
+public class ExamOption : BaseEntity
+{
+    public Guid ExamQuestionId { get; set; }
+    public required string OptionText { get; set; }
+    public bool IsCorrect { get; set; }
+    public int SortOrder { get; set; }
+}
+
+public enum AttemptStatus
+{
+    InProgress = 1,
+    /// <summary>Submitted; objective questions auto-graded, subjective ones pending.</summary>
+    Submitted = 2,
+    /// <summary>Every answer has a score; the total is final.</summary>
+    Graded = 3
+}
+
+public class ExamAttempt : BaseEntity, ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid ExamId { get; set; }
+    public Guid StudentId { get; set; }
+    public DateTime StartedAtUtc { get; set; }
+    public DateTime? SubmittedAtUtc { get; set; }
+    public AttemptStatus Status { get; set; } = AttemptStatus.InProgress;
+    public decimal? TotalScore { get; set; }
+
+    public Exam? Exam { get; set; }
+    public Student? Student { get; set; }
+    public ICollection<ExamAnswer> Answers { get; set; } = new List<ExamAnswer>();
+}
+
+public class ExamAnswer : BaseEntity
+{
+    public Guid ExamAttemptId { get; set; }
+    public Guid ExamQuestionId { get; set; }
+    public string? AnswerText { get; set; }
+    public Guid? SelectedOptionId { get; set; }
+    /// <summary>Null while a subjective answer awaits manual grading.</summary>
+    public bool? IsCorrect { get; set; }
+    public decimal? AwardedPoints { get; set; }
+    public string? TeacherComment { get; set; }
+
+    public ExamQuestion? Question { get; set; }
+}

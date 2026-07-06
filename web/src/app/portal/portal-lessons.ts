@@ -1,0 +1,136 @@
+import { Component, effect, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { StudentPortalApi } from '../core/api.services';
+import { TPipe } from '../core/i18n';
+import { Lesson, LessonListItem, LessonResource } from '../core/models';
+import { ProtectedPlayer } from '../features/lessons/protected-player';
+
+@Component({
+  selector: 'app-portal-lessons',
+  imports: [RouterLink, DatePipe, TPipe],
+  template: `
+    <h1>{{ 'sportal.myLessons' | t }}</h1>
+    @if (lessons(); as list) {
+      <div class="lesson-grid">
+        @for (lesson of list; track lesson.id) {
+          <a class="card lesson" [routerLink]="['/portal/lessons', lesson.id]">
+            <h3>{{ lesson.title }}</h3>
+            <p class="muted">
+              {{ lesson.courseTitle }}
+              @if (lesson.topic) { · {{ lesson.topic }} }
+            </p>
+            <p class="muted small">
+              @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
+              {{ lesson.resourceCount }} 📎
+            </p>
+          </a>
+        } @empty {
+          <p class="muted">{{ 'lessons.empty' | t }}</p>
+        }
+      </div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .lesson { color: inherit; display: block; }
+    .lesson:hover { border-color: var(--brand); }
+    .lesson h3 { margin-bottom: 0.3rem; }
+    .small { font-size: 0.82rem; }
+  `,
+})
+export class PortalLessonsPage {
+  private readonly api = inject(StudentPortalApi);
+  protected readonly lessons = signal<LessonListItem[] | null>(null);
+
+  constructor() {
+    this.api.lessons().subscribe((list) => this.lessons.set(list));
+  }
+}
+
+@Component({
+  selector: 'app-portal-lesson-view',
+  imports: [RouterLink, TPipe, ProtectedPlayer],
+  template: `
+    @if (lesson(); as l) {
+      <div class="page-head">
+        <div>
+          <h1>{{ l.title }}</h1>
+          <p class="muted">{{ l.courseTitle }} @if (l.topic) { · {{ l.topic }} }</p>
+        </div>
+        <a class="btn btn-outline" routerLink="/portal/lessons">{{ 'common.back' | t }}</a>
+      </div>
+
+      @if (l.summary) {
+        <div class="card section">{{ l.summary }}</div>
+      }
+      @if (l.description) {
+        <div class="card section">{{ l.description }}</div>
+      }
+
+      <div class="card section">
+        <h3>{{ 'lessons.resources' | t }}</h3>
+        @for (resource of l.resources; track resource.id) {
+          <div class="resource-row">
+            <span>
+              <span class="type-badge">{{ resource.resourceType }}</span>
+              {{ resource.fileName }}
+            </span>
+            @if (resource.resourceType === 'Link') {
+              <a class="btn btn-outline btn-small" [href]="resource.externalUrl" target="_blank" rel="noopener">
+                {{ 'lessons.view' | t }}
+              </a>
+            } @else {
+              <button class="btn btn-outline btn-small" (click)="toggle(resource)">
+                {{ (active()?.id === resource.id ? 'common.cancel' : (resource.resourceType === 'Video' ? 'lessons.play' : 'lessons.view')) | t }}
+              </button>
+            }
+          </div>
+        } @empty {
+          <p class="muted">{{ 'lessons.noResources' | t }}</p>
+        }
+
+        @if (active(); as resource) {
+          <div class="player-section">
+            <app-protected-player
+              [resourceId]="resource.id"
+              [resourceType]="resource.resourceType"
+              [fileName]="resource.fileName"
+            />
+          </div>
+        }
+      </div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .section { margin-bottom: 1rem; white-space: pre-wrap; }
+    .resource-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+    .resource-row:last-of-type { border-bottom: 0; }
+    .type-badge {
+      display: inline-block; background: #eef2fb; color: var(--brand);
+      border-radius: 6px; padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700;
+      margin-inline-end: 0.4rem;
+    }
+    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
+    .player-section { margin-top: 1rem; }
+  `,
+})
+export class PortalLessonViewPage {
+  readonly id = input.required<string>();
+
+  private readonly api = inject(StudentPortalApi);
+  protected readonly lesson = signal<Lesson | null>(null);
+  protected readonly active = signal<LessonResource | null>(null);
+
+  constructor() {
+    effect(() => this.api.lesson(this.id()).subscribe((l) => this.lesson.set(l)));
+  }
+
+  toggle(resource: LessonResource): void {
+    this.active.set(this.active()?.id === resource.id ? null : resource);
+  }
+}

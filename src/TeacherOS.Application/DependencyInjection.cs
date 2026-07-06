@@ -1,0 +1,52 @@
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using TeacherOS.Application.Academics;
+using TeacherOS.Application.Ai;
+using TeacherOS.Application.Assessments;
+using TeacherOS.Application.Attendance;
+using TeacherOS.Application.Auth;
+using TeacherOS.Application.Dashboard;
+using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Notifications;
+using TeacherOS.Application.Parents;
+using TeacherOS.Application.Payments;
+using TeacherOS.Application.Portal;
+using TeacherOS.Application.Reports;
+using TeacherOS.Application.Students;
+
+namespace TeacherOS.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, includeInternalTypes: true);
+
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IStudentService, StudentService>();
+        services.AddScoped<IStudentQrCodeService, StudentQrCodeService>();
+        services.AddScoped<IParentService, ParentService>();
+        services.AddScoped<ITeacherDashboardService, TeacherDashboardService>();
+        services.AddScoped<ISubjectService, SubjectService>();
+        services.AddScoped<ICourseService, CourseService>();
+        services.AddScoped<IGroupService, GroupService>();
+        services.AddScoped<ILessonService, LessonService>();
+        services.AddScoped<ILessonResourceService, LessonResourceService>();
+        services.AddScoped<IAttendanceService, AttendanceService>();
+        services.AddScoped<IAssignmentService, AssignmentService>();
+        services.AddScoped<IExamService, ExamService>();
+        services.AddScoped<IExamAttemptService, ExamAttemptService>();
+        services.AddScoped<IGradeService, GradeService>();
+        services.AddScoped<IStudentPortalService, StudentPortalService>();
+        services.AddScoped<IStudentPortalQueries, StudentPortalQueries>();
+        services.AddScoped<IParentPortalService, ParentPortalService>();
+        services.AddScoped<IParentPortalQueries, ParentPortalQueries>();
+        services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
+        services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IAiToolsService, AiToolsService>();
+
+        return services;
+    }
+}

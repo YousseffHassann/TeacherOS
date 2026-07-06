@@ -1,0 +1,253 @@
+import { Routes } from '@angular/router';
+import { authGuard, guestGuard, roleGuard } from './core/guards';
+
+const TEACHING_STAFF = ['Teacher', 'CenterAdmin', 'PlatformAdmin'];
+
+export const routes: Routes = [
+  {
+    path: 'login',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./features/auth/login').then((m) => m.LoginPage),
+  },
+  {
+    path: 'portal',
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Student'] },
+    loadComponent: () => import('./portal/portal-shell').then((m) => m.PortalShell),
+    children: [
+      { path: '', pathMatch: 'full', loadComponent: () => import('./portal/portal-home').then((m) => m.PortalHomePage) },
+      { path: 'lessons', loadComponent: () => import('./portal/portal-lessons').then((m) => m.PortalLessonsPage) },
+      { path: 'lessons/:id', loadComponent: () => import('./portal/portal-lessons').then((m) => m.PortalLessonViewPage) },
+      { path: 'assignments', loadComponent: () => import('./portal/portal-assignments').then((m) => m.PortalAssignmentsPage) },
+      { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
+      { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
+      { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+    ],
+  },
+  {
+    path: 'family',
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Parent'] },
+    loadComponent: () => import('./portal/family-home').then((m) => m.FamilyShell),
+    children: [
+      { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
+    ],
+  },
+  {
+    path: '',
+    canActivate: [authGuard, roleGuard],
+    data: { roles: TEACHING_STAFF },
+    loadComponent: () => import('./layout/shell').then((m) => m.ShellLayout),
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
+      {
+        path: 'dashboard',
+        loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.DashboardPage),
+      },
+      {
+        path: 'students',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/student-list').then((m) => m.StudentListPage),
+      },
+      {
+        path: 'students/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/student-form').then((m) => m.StudentFormPage),
+      },
+      {
+        path: 'students/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/student-form').then((m) => m.StudentFormPage),
+      },
+      {
+        path: 'students/:id/qr',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/students/student-qr').then((m) => m.StudentQrPage),
+      },
+      {
+        path: 'checkin',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/attendance/qr-checkin').then((m) => m.QrCheckinPage),
+      },
+      {
+        path: 'parents',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/parents/parent-list').then((m) => m.ParentListPage),
+      },
+      {
+        path: 'parents/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/parents/parent-form').then((m) => m.ParentFormPage),
+      },
+      {
+        path: 'parents/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/parents/parent-form').then((m) => m.ParentFormPage),
+      },
+      {
+        path: 'courses',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/courses/course-list').then((m) => m.CourseListPage),
+      },
+      {
+        path: 'courses/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/courses/course-form').then((m) => m.CourseFormPage),
+      },
+      {
+        path: 'courses/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/courses/course-form').then((m) => m.CourseFormPage),
+      },
+      {
+        path: 'groups',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-list').then((m) => m.GroupListPage),
+      },
+      {
+        path: 'groups/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-form').then((m) => m.GroupFormPage),
+      },
+      {
+        path: 'groups/:id',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-detail').then((m) => m.GroupDetailPage),
+      },
+      {
+        path: 'groups/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-form').then((m) => m.GroupFormPage),
+      },
+      {
+        path: 'lessons',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/lessons/lesson-list').then((m) => m.LessonListPage),
+      },
+      {
+        path: 'lessons/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/lessons/lesson-form').then((m) => m.LessonFormPage),
+      },
+      {
+        path: 'lessons/:id',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/lessons/lesson-detail').then((m) => m.LessonDetailPage),
+      },
+      {
+        path: 'lessons/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/lessons/lesson-form').then((m) => m.LessonFormPage),
+      },
+      {
+        path: 'attendance',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/attendance/session-list').then((m) => m.SessionListPage),
+      },
+      {
+        path: 'attendance/:id',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/attendance/session-take').then((m) => m.SessionTakePage),
+      },
+      {
+        path: 'payments',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/payments/payments-page').then((m) => m.PaymentsPage),
+      },
+      {
+        path: 'reports',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/reports/reports-page').then((m) => m.ReportsPage),
+      },
+      {
+        path: 'announce',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/notifications/announce-page').then((m) => m.AnnouncePage),
+      },
+      {
+        path: 'ai-tools',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/ai/ai-tools-page').then((m) => m.AiToolsPage),
+      },
+      {
+        path: 'assignments',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assignments/assignment-list').then((m) => m.AssignmentListPage),
+      },
+      {
+        path: 'assignments/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assignments/assignment-form').then((m) => m.AssignmentFormPage),
+      },
+      {
+        path: 'assignments/:id',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assignments/assignment-detail').then((m) => m.AssignmentDetailPage),
+      },
+      {
+        path: 'assignments/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assignments/assignment-form').then((m) => m.AssignmentFormPage),
+      },
+      {
+        path: 'exams',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/exams/exam-list').then((m) => m.ExamListPage),
+      },
+      {
+        path: 'exams/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/exams/exam-form').then((m) => m.ExamFormPage),
+      },
+      {
+        path: 'exams/:id/edit',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/exams/exam-form').then((m) => m.ExamFormPage),
+      },
+      {
+        path: 'exams/:id/results',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/exams/exam-results').then((m) => m.ExamResultsPage),
+      },
+    ],
+  },
+  // guestGuard on /login sends authenticated users to their role home.
+  { path: '**', redirectTo: 'login' },
+];

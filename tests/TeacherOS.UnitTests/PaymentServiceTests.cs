@@ -1,0 +1,130 @@
+using TeacherOS.Application.Payments;
+using TeacherOS.Domain.Payments;
+using TeacherOS.Domain.Students;
+using Xunit;
+
+namespace TeacherOS.UnitTests;
+
+public class PaymentServiceTests : IDisposable
+{
+    private readonly TestDb _db;
+    private readonly FakeClock _clock = new(); // 2026-07-05
+    private readonly PaymentService _service;
+    private readonly Guid _tenantId = Guid.NewGuid();
+    private readonly Student _student;
+    private readonly PaymentPlan _plan;
+
+    public PaymentServiceTests()
+    {
+        _db = new TestDb(new FakeTenantProvider { TenantId = _tenantId });
+        _student = new Student { TenantId = _tenantId, FirstName = "Ali", LastName = "A", EnrollmentDateUtc = _clock.UtcNow };
+        _plan = new PaymentPlan { TenantId = _tenantId, Name = "Monthly 1200", Amount = 1200, BillingCycle = BillingCycle.Monthly };
+        _db.Context.AddRange(_student, _plan);
+        _db.Context.SaveChanges();
+
+        _service = new PaymentService(
+            _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
+            _db.Repo<Student>(), _db.UnitOfWork,
+            new FakeCurrentUser { TenantId = _tenantId }, _clock,
+            new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
+    }
+
+    private Task Subscribe(DateTime start) =>
+        _service.SubscribeAsync(_student.Id, new SubscribeRequest(_plan.Id, start));
+
+    private Task Pay(decimal amount, Guid? subscriptionId = null) =>
+        _service.RecordAsync(new RecordPaymentRequest(_student.Id, subscriptionId, amount, "Cash", null, null));
+
+    [Fact]
+    public async Task NoSubscription_StatusIsNoPlan()
+    {
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal("NoPlan", status.Status);
+        Assert.Equal(0, status.Balance);
+    }
+
+    [Fact]
+    public async Task ThreeMonthsElapsed_NothingPaid_IsUnpaidWithFullBalance()
+    {
+        await Subscribe(new DateTime(2026, 5, 10, 0, 0, 0, DateTimeKind.Utc)); // May, Jun, Jul = 3 periods
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+
+        Assert.Equal("Unpaid", status.Status);
+        Assert.Equal(3600, status.ExpectedTotal);
+        Assert.Equal(3600, status.Balance);
+    }
+
+    [Fact]
+    public async Task PartialPayment_IsPartial_AndBalanceCorrect()
+    {
+        await Subscribe(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)); // Jun, Jul = 2 periods
+        await Pay(1200);
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+
+        Assert.Equal("Partial", status.Status);
+        Assert.Equal(2400, status.ExpectedTotal);
+        Assert.Equal(1200, status.Balance);
+    }
+
+    [Fact]
+    public async Task FullyPaid_IsPaid_AndNotInOverdueList()
+    {
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)); // Jul only
+        await Pay(1200);
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal("Paid", status.Status);
+
+        var overdue = await _service.GetOverdueAsync();
+        Assert.Empty(overdue);
+    }
+
+    [Fact]
+    public async Task OverdueList_ContainsUnpaidStudents_SortedByBalance()
+    {
+        await Subscribe(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var overdue = await _service.GetOverdueAsync();
+
+        var entry = Assert.Single(overdue);
+        Assert.Equal(_student.Id, entry.StudentId);
+        Assert.Equal(2400, entry.Balance);
+    }
+
+    [Fact]
+    public async Task EndedSubscription_StopsAccruing()
+    {
+        await Subscribe(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var subscription = _db.Context.StudentSubscriptions.Single();
+        subscription.Status = SubscriptionStatus.Ended;
+        subscription.EndDateUtc = new DateTime(2026, 4, 15, 0, 0, 0, DateTimeKind.Utc); // Mar, Apr = 2 periods
+        _db.Context.SaveChanges();
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(2400, status.ExpectedTotal);
+    }
+
+    [Fact]
+    public async Task QuarterlyPlan_AccruesPerQuarter()
+    {
+        var quarterly = new PaymentPlan { TenantId = _tenantId, Name = "Quarterly", Amount = 3000, BillingCycle = BillingCycle.Quarterly };
+        _db.Context.PaymentPlans.Add(quarterly);
+        _db.Context.SaveChanges();
+        await _service.SubscribeAsync(_student.Id, new SubscribeRequest(quarterly.Id, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc)));
+
+        // Mar..Jul = 5 months → 2 quarters
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(6000, status.ExpectedTotal);
+    }
+
+    [Fact]
+    public async Task DuplicateActiveSubscription_IsRejected()
+    {
+        await Subscribe(_clock.UtcNow);
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(() => Subscribe(_clock.UtcNow));
+    }
+
+    public void Dispose() => _db.Dispose();
+}

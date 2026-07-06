@@ -1,0 +1,295 @@
+# TeacherOS — Technical Documentation
+
+**Audience:** developers and operators.
+**Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · Entity Framework Core.
+**Architecture:** clean-architecture modular monolith, multi-tenant SaaS.
+
+---
+
+## 1. Solution layout
+
+```
+TeacherOS/
+├── src/
+│   ├── TeacherOS.Domain/          Entities and enums only. Zero dependencies.
+│   ├── TeacherOS.Application/     Use cases, DTOs, FluentValidation, port interfaces.
+│   ├── TeacherOS.Infrastructure/  EF Core/SQL Server, JWT, licensing, storage, AI, SMTP.
+│   └── TeacherOS.Api/             Controllers, middleware, composition root.
+├── web/                           Angular 21 SPA (standalone components, signals, zoneless).
+├── tools/TeacherOS.LicenseGen/    Vendor-side serial-number generator (holds private key).
+├── tests/TeacherOS.UnitTests/     73 xUnit tests over the critical business rules.
+├── docs/                          This documentation, user manuals, promotion.
+└── docker-compose.yml             SQL Server 2022 for local development.
+```
+
+Dependency direction is strictly inward: `Api → Infrastructure → Application → Domain`.
+The Application layer defines **ports** (interfaces); Infrastructure provides the
+**adapters**. Swapping SQL Server, the AI vendor, file storage, or the email channel is
+a DI registration, not a rewrite.
+
+### Domain modules
+
+| Module | Entities |
+|---|---|
+| Tenancy / Identity | `Tenant`, `User`, `Role`, `UserRole`, `RefreshToken`, `TeacherProfile` |
+| Students / Parents | `Student`, `Parent`, `StudentParent`, `StudentQrCode` |
+| Academics | `Subject`, `Course`, `Group`, `GroupStudent` |
+| Lessons | `Lesson`, `LessonResource` |
+| Attendance | `AttendanceSession`, `AttendanceRecord` |
+| Assessments | `Assignment`, `AssignmentSubmission`, `Exam`, `ExamQuestion`, `ExamOption`, `ExamAttempt`, `ExamAnswer` |
+| Payments | `PaymentPlan`, `StudentSubscription`, `PaymentTransaction` |
+| Notifications | `Notification`, `NotificationRecipient` |
+| AI | `AiGeneration` |
+
+Six EF Core migrations build the schema incrementally:
+`InitialCreate` → `AddAcademicStructure` → `AddLessonsAndAttendance` →
+`AddAssessments` → `AddPaymentsAndNotifications` → `AddAiGenerations`.
+Migrations apply automatically at API startup (`DbSeeder.SeedAsync`), which also seeds
+roles, a platform admin, and (outside Production) a demo tenant.
+
+---
+
+## 2. Cross-cutting design
+
+### Multi-tenancy — isolation by construction
+
+Entities opt in via marker interfaces:
+
+- `ITenantOwned` — `AppDbContext` applies a **global query filter** binding every read
+  to the caller's `tenant_id` JWT claim (`TenantProvider`). No service can forget a
+  `TenantId` predicate; a foreign id simply comes back as 404.
+- `ISoftDeletable` — deletes are converted to `IsDeleted = true` by the
+  `AuditSaveChangesInterceptor`, and filtered out globally.
+- `PlatformAdmin` bypasses the tenant filter (`ITenantProvider.BypassTenantScope`).
+
+The same interceptor stamps `CreatedAtUtc/CreatedBy/UpdatedAtUtc/UpdatedBy` on every
+`IAuditable` entity from the authenticated principal.
+
+### Generic repository + unit of work
+
+`IRepository<TEntity>` (query/get/add/remove) and `IUnitOfWork` (save) are the only
+persistence surface Application services see. `Repository<T>.Query()` returns a filtered
+`IQueryable` so services keep full LINQ power while tenant/soft-delete rules stay
+centralized. Lookups use `FirstOrDefaultAsync` rather than `FindAsync` so the global
+filters always apply.
+
+### Validation & error handling
+
+- FluentValidation validators are injected into services and run with
+  `ValidateAndThrowAsync` — validation lives in the Application layer, not controllers.
+- One `GlobalExceptionHandler` maps exceptions to RFC 9457 ProblemDetails:
+  `ValidationException` → 400 with per-field errors, `NotFoundException` → 404,
+  `ConflictException` → 409, `ForbiddenAccessException` → 403,
+  `AuthenticationFailedException` → 401, everything else → opaque 500 (internals never
+  leak; the exception is logged with the request path).
+
+### Authentication & authorization
+
+- **JWT access tokens** (60 min, HMAC-SHA256, custom claims `sub`/`email`/`tenant_id`/`role`,
+  inbound claim mapping disabled) + **rotating refresh tokens** (14 days, stored as
+  SHA-256 hashes, revoked and replaced on every refresh; replay of a revoked token is
+  logged as a security event).
+- Passwords: ASP.NET Identity PBKDF2 hasher. Login failures are identical for unknown
+  email vs wrong password (no account enumeration) and are audit-logged.
+- **RBAC:** roles `PlatformAdmin`, `CenterAdmin`, `Teacher`, `Student`, `Parent` enforced
+  by controller attributes and mirrored by Angular route guards. Note: ASP.NET **ANDs**
+  controller-level and action-level `[Authorize]` attributes — mixed-audience controllers
+  (e.g. `LessonsController`) use a permissive class attribute with explicit per-action roles.
+- Portal queries (student/parent) resolve the caller's own profile from `UserId`
+  server-side — ids in URLs can never reach another person's data.
+
+### Licensing — 3-month serial numbers
+
+Serial format: `TOS1.<base64url(payload-json)>.<base64url(signature)>` where the payload
+carries product, customer, issue and expiry dates (issue + 3 months) and the signature is
+**ECDSA P-256**. The API ships only the public key (`License:PublicKey`); serials are
+minted by `tools/TeacherOS.LicenseGen`, which holds the private key — customers cannot
+forge or extend a serial. `LicenseEnforcementMiddleware` rejects all API traffic with a
+ProblemDetails 403 when the serial is missing/tampered/expired (health, docs, and
+`/api/v1/license/status` stay reachable so operators can diagnose). The SPA shows a
+renewal banner during the last 14 days.
+
+```bash
+dotnet run --project tools/TeacherOS.LicenseGen -- keygen
+dotnet run --project tools/TeacherOS.LicenseGen -- issue --private-key <b64> --customer "Center name"   # 3 months default
+dotnet run --project tools/TeacherOS.LicenseGen -- inspect --serial <serial>
+```
+
+### Student QR passes — monthly rotation
+
+Each student gets an opaque 256-bit token valid for one calendar month
+(`StudentQrCodes`). Renewal is lazy: the first request in a new month mints a fresh
+token; all older tokens fall outside their validity window and fail on scan. Passes can
+be revoked/regenerated instantly. Scanning (`TOSQR1:<token>` payload, rendered by
+QRCoder) resolves the student and can mark them Present in an open attendance session.
+
+### Protected lesson content (videos, PDFs)
+
+Server-side rules (in `LessonResourceService` / `LocalFileStorage`):
+
+1. Files live under a private storage root (`Storage:RootPath`) with random GUID names —
+   never mapped to any public URL; path traversal is structurally impossible.
+2. Playback requires a **grant**: teachers within their tenant; students only for
+   published lessons of groups they're actively enrolled in.
+3. Grants are HMAC-SHA256 tokens bound to `(resource, user)` with a 2-hour lifetime
+   (`HmacStreamTokenService`, key derived from the JWT signing key, constant-time
+   comparison). A shared URL dies within hours; a tampered one fails verification.
+4. Streaming supports HTTP Range (video seeking) and serves inline only — a download
+   endpoint for media deliberately does not exist. Uploads are whitelisted by extension
+   with server-assigned content types (500 MB cap).
+
+Client-side deterrence (`ProtectedPlayer`): no download control, no PiP, context menu
+blocked, and a **moving watermark of the viewer's email** over video/images. Grants
+auto-renew mid-playback preserving position. *Honest limit:* screen recording cannot be
+prevented without platform DRM; this design ensures there is no stealable URL and any
+capture identifies the leaker.
+
+### Rate limiting & hardening
+
+- `auth` policy: 15 req/min per IP on all `/api/v1/auth/*` (brute-force protection).
+- `ai` policy: 10 generations/min per user.
+- `ProductionGuards` refuses to boot in Production with dev secrets (JWT key, SA
+  password, empty serial, default admin password) — fail-fast with named offenders.
+- HSTS + `RequireHttpsMetadata` outside Development; forwarded-headers support for
+  reverse proxies; security headers on every response (nosniff, DENY, no-referrer,
+  deny-all CSP); Swagger is Development-only.
+
+### Notifications
+
+`INotificationService` persists in-app rows (`NotificationRecipients` = the inbox) and
+then calls `INotificationDispatcher` for extra channels. The shipped dispatcher is
+`SmtpNotificationDispatcher` (off by default; BCC delivery; best-effort — SMTP failure
+never breaks the triggering request). Flows: announcements (group or tenant-wide),
+payment reminders (overdue families), homework reminders (non-submitters), and
+**automatic absence alerts to parents** fired only on transitions into Absent.
+
+### AI tools
+
+`IAiCompletionProvider` is the vendor seam. `AnthropicCompletionProvider` uses the
+official Anthropic C# SDK (default model `claude-opus-4-8`, adaptive thinking); a
+deterministic `StubCompletionProvider` serves clearly-labeled samples when no key is
+configured, keeping the feature demoable offline. `AiToolsService` builds the prompts
+(exam generation demands strict JSON parsed into the exam builder's payload; fences and
+type-spelling variations are tolerated), grounds parent messages/insights in the
+student's **live** attendance/grades/payment facts, and records every generation
+(success or failure) in `AiGenerations`. Output language follows a request parameter
+(`en`/`ar`). All output is a draft the teacher edits — nothing auto-publishes.
+
+---
+
+## 3. API surface (route groups)
+
+Base: `/api/v1`. All routes JWT-protected unless noted; teacher routes require
+Teacher/CenterAdmin/PlatformAdmin.
+
+| Group | Highlights |
+|---|---|
+| `auth` | register, login, refresh (rotation), logout — anonymous, rate-limited |
+| `dashboard` | teacher summary (live overdue-payments + missing-homework counts) |
+| `students` | CRUD, parents link/unlink, monthly QR (`/qr-code`, `/qr-code/image`, `/qr-code/regenerate`), payment status, subscriptions, portal-account |
+| `parents` | CRUD, children, portal-account |
+| `subjects`, `courses`, `groups` | CRUD; group enrollment (`/groups/{id}/students`, idempotent, capacity-enforced, drop preserves history) |
+| `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |
+| `attendance` | sessions CRUD-lite, bulk mark (upsert), `/sessions/{id}/qr-checkin`, `/student/{id}` summary, standalone `/qr-checkin` |
+| `assignments` | CRUD, submissions roster (missing students included), grade, `/submit` (Student role), `/remind` |
+| `exams` | builder CRUD (questions freeze once attempted), `/start` + `/submit` (Student), `/results`, attempt review + `/grade/{questionId}` |
+| `grades` | per-student combined summary |
+| `payments` | plans, record, transactions, `/overdue` (computed live), `/send-reminders` |
+| `notifications` | `/my`, unread-count, mark read, `/announcements` |
+| `reports` | `/groups` (attendance %, homework completion %, exam average) |
+| `ai` | 5 generators + `/history` — rate-limited |
+| `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
+| `license` | `/status` (anonymous — powers the renewal banner) |
+
+Interactive docs: `/swagger` (Development only).
+
+---
+
+## 4. Frontend architecture
+
+- Angular 21, standalone components, **signals + zoneless** change detection, lazy
+  routes per feature.
+- `core/` holds the typed API clients (`api.services.ts`), models, `TokenStore`,
+  `AuthService` (signal state + role-aware `homeUrl()`), an auth interceptor (bearer +
+  single-flight 401 refresh), guards (`authGuard`, `guestGuard`, `roleGuard` —
+  wrong-role users bounce to their own home), the notification bell, and **i18n**.
+- **i18n/RTL:** runtime dictionaries (~450 keys × en/ar) in `core/i18n.ts`, exposed via
+  the impure `| t` pipe; switching language flips `document.dir`/`lang` and persists.
+  Add new UI strings in both dictionaries.
+- Three layouts: teacher sidebar shell (`/`), student portal (`/portal`), parent portal
+  (`/family`). `ProtectedPlayer` handles all protected media (grants, renewal, watermark).
+- Dev proxy-free: `environment.apiUrl` points at `http://localhost:5080/api/v1`;
+  production builds should point at the public API origin.
+
+---
+
+## 5. Configuration reference
+
+Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
+
+| Section | Keys | Notes |
+|---|---|---|
+| `ConnectionStrings` | `Default` | SQL Server; dev default targets docker-compose |
+| `Jwt` | `Issuer`, `Audience`, `SigningKey` (≥32 chars, validated at start), `AccessTokenMinutes` | Signing key also derives the stream-token key |
+| `License` | `PublicKey`, `SerialNumber` | From TeacherOS.LicenseGen |
+| `Storage` | `RootPath` | Private content root — never expose statically |
+| `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
+| `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
+| `Seed` | `AdminEmail`, `AdminPassword` | First-boot platform admin |
+| `Cors` | `AllowedOrigins` | SPA origins |
+| `Serilog` | standard | Console + rolling files `logs/teacheros-*.log`, 14-day retention, UserId/TenantId on request lines |
+
+---
+
+## 6. Operations
+
+**Run locally**
+
+```bash
+docker compose up -d                                # SQL Server 2022
+dotnet run --project src/TeacherOS.Api              # http://localhost:5080 (+ /swagger)
+cd web && npm start                                 # http://localhost:4200
+dotnet test                                         # 73 tests
+```
+
+Migrations + seeding run at API startup. Seeded logins:
+`admin@teacheros.local/Admin123!`, `teacher@demo.local/Teacher123!`, and demo portal
+accounts `ali@student.local/Student123`, `mona@parent.local/Parent123`.
+
+**Health & logs** — `GET /health` includes SQL connectivity. Logs: console + `logs/`
+(daily rolling, 14 files). Failed logins, revoked-token replays, and email dispatch
+failures are logged explicitly.
+
+**Backups** — snapshot the Docker volume `teacheros-sql-data` and the `storage/`
+directory **together** (resource rows reference stored paths). Keep the license private
+key offline.
+
+**Production deployment** — see the checklist in the repository README (env vars the
+boot guard enforces, TLS at the reverse proxy, SPA build).
+
+---
+
+## 7. Testing
+
+73 xUnit tests (EF InMemory + real service implementations) covering the rules that
+would hurt most if silently broken: license signature/expiry/tampering (incl. the exact
+3-month boundary), QR monthly rotation and revocation, auth flows and refresh rotation,
+group enrollment (idempotency, capacity, tenant safety, drop/reactivate), attendance
+upsert + QR marking + summary math, exam auto-grading per question type, manual-grade
+recompute, attempt windows, assignment late/resubmit/grading rules, payment dues
+computation per billing cycle, and AI exam-JSON parsing.
+
+---
+
+## 8. Extension points
+
+| Port | Shipped adapter | Swap for |
+|---|---|---|
+| `IAiCompletionProvider` | Anthropic SDK / offline stub | any LLM vendor |
+| `INotificationDispatcher` | SMTP (off by default) | WhatsApp/SMS/push |
+| `IFileStorage` | Local disk | S3/Azure Blob (streaming endpoint needs a ranged-read variant) |
+| `IQrCodeImageGenerator` | QRCoder PNG | any renderer |
+| `ILicenseService` / `IStreamTokenService` | ECDSA / HMAC | alternative schemes |
+
+Deliberately deferred (schema-compatible via a future migration): `CourseTeachers`
+multi-teacher assignment, lesson files on cloud storage, exports, WhatsApp channel.

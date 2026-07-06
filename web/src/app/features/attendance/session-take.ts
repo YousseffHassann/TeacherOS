@@ -1,0 +1,187 @@
+import { Component, effect, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { AttendanceApi } from '../../core/api.services';
+import { I18n, TPipe } from '../../core/i18n';
+import { AttendanceStatus, SessionDetail, SessionRosterEntry } from '../../core/models';
+
+interface RosterRow {
+  studentId: string;
+  fullName: string;
+  gradeLevel: string | null;
+  status: AttendanceStatus | null;
+  note: string | null;
+  method: string | null;
+}
+
+/** Fast-entry attendance grid: one tap per student, QR quick-scan, one save for the class. */
+@Component({
+  selector: 'app-session-take',
+  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  template: `
+    @if (detail(); as d) {
+      <div class="page-head">
+        <div>
+          <h1>{{ d.session.courseTitle }} — {{ d.session.groupName }}</h1>
+          <p class="muted">{{ d.session.sessionDateUtc | date: 'medium' }}
+            @if (d.session.notes) { · {{ d.session.notes }} }
+          </p>
+        </div>
+        <a class="btn btn-outline" routerLink="/attendance">{{ 'common.back' | t }}</a>
+      </div>
+
+      @if (message()) {
+        <div class="alert" [class.alert-ok]="!isError()" [class.alert-danger]="isError()">{{ message() }}</div>
+      }
+
+      <div class="card scan-card no-print">
+        <p class="muted">{{ 'attendance.scanHint' | t }}</p>
+        <form class="scan-row" (ngSubmit)="scan()">
+          <input dir="ltr" [placeholder]="'attendance.scanPlaceholder' | t" [(ngModel)]="scanToken" name="scanToken" autocomplete="off" />
+          <button class="btn" type="submit" [disabled]="!scanToken.trim()">{{ 'attendance.mark' | t }}</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ 'parents.student' | t }}</th>
+              <th>{{ 'common.grade' | t }}</th>
+              <th>{{ 'common.status' | t }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.studentId) {
+              <tr>
+                <td>
+                  {{ row.fullName }}
+                  @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
+                </td>
+                <td>{{ row.gradeLevel ?? '—' }}</td>
+                <td class="status-cell">
+                  @for (status of statuses; track status) {
+                    <button
+                      type="button"
+                      class="status-btn"
+                      [class.selected]="row.status === status"
+                      [class.present]="status === 'Present'"
+                      [class.absent]="status === 'Absent'"
+                      [class.late]="status === 'Late'"
+                      [class.excused]="status === 'Excused'"
+                      (click)="setStatus(row, status)"
+                    >
+                      {{ 'att.' + status | t }}
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="3" class="muted">{{ 'groups.noStudents' | t }}</td></tr>
+            }
+          </tbody>
+        </table>
+
+        <div class="save-row no-print">
+          <button class="btn" [disabled]="busy()" (click)="saveAll()">
+            {{ (busy() ? 'common.saving' : 'attendance.saveMarks') | t }}
+          </button>
+        </div>
+      </div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .scan-card { margin-bottom: 1rem; }
+    .scan-row { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
+    .scan-row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .status-cell { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .status-btn {
+      border: 1px solid var(--line); background: #fff; border-radius: 999px;
+      padding: 0.22rem 0.7rem; font-size: 0.82rem; cursor: pointer; color: var(--ink-soft);
+    }
+    .status-btn.selected.present { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+    .status-btn.selected.absent { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+    .status-btn.selected.late { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+    .status-btn.selected.excused { background: #eef2fb; color: var(--brand); border-color: var(--brand); }
+    .save-row { margin-top: 1rem; display: flex; justify-content: flex-end; }
+  `,
+})
+export class SessionTakePage {
+  readonly id = input.required<string>();
+
+  private readonly api = inject(AttendanceApi);
+  private readonly i18n = inject(I18n);
+
+  protected readonly detail = signal<SessionDetail | null>(null);
+  protected readonly rows = signal<RosterRow[]>([]);
+  protected readonly busy = signal(false);
+  protected readonly message = signal<string | null>(null);
+  protected readonly isError = signal(false);
+  protected scanToken = '';
+
+  protected readonly statuses: AttendanceStatus[] = ['Present', 'Absent', 'Late', 'Excused'];
+
+  constructor() {
+    effect(() => this.reload(this.id()));
+  }
+
+  setStatus(row: RosterRow, status: AttendanceStatus): void {
+    this.rows.update((rows) =>
+      rows.map((r) => (r.studentId === row.studentId ? { ...r, status, method: 'Manual' } : r)),
+    );
+  }
+
+  saveAll(): void {
+    const marked = this.rows().filter((r) => r.status !== null);
+    if (marked.length === 0) return;
+    this.busy.set(true);
+    this.api
+      .mark(this.id(), marked.map((r) => ({ studentId: r.studentId, status: r.status!, note: r.note })))
+      .subscribe({
+        next: (detail) => {
+          this.apply(detail);
+          this.notify('attendance.saved', false);
+        },
+        error: () => this.notify('common.error', true),
+      });
+  }
+
+  scan(): void {
+    const token = this.scanToken.trim();
+    if (!token) return;
+    this.api.qrSessionCheckin(this.id(), token).subscribe({
+      next: (result) => {
+        this.scanToken = '';
+        this.notifyRaw(`✓ ${result.studentName}`, false);
+        this.reload(this.id());
+      },
+      error: (response) => {
+        this.scanToken = '';
+        this.notifyRaw(response.error?.reason ?? 'Check-in failed.', true);
+      },
+    });
+  }
+
+  private reload(sessionId: string): void {
+    this.api.session(sessionId).subscribe((detail) => this.apply(detail));
+  }
+
+  private apply(detail: SessionDetail): void {
+    this.detail.set(detail);
+    this.rows.set(detail.roster.map((entry: SessionRosterEntry) => ({ ...entry })));
+    this.busy.set(false);
+  }
+
+  private notify(key: string, error: boolean): void {
+    this.notifyRaw(this.i18n.t(key), error);
+  }
+
+  private notifyRaw(text: string, error: boolean): void {
+    this.message.set(text);
+    this.isError.set(error);
+    this.busy.set(false);
+  }
+}

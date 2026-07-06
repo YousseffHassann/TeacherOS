@@ -1,0 +1,679 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
+import {
+  AiHistoryItem,
+  AssessmentStatus,
+  Assignment,
+  AssignmentListItem,
+  Attempt,
+  AttemptResult,
+  AttemptReview,
+  AttendanceSession,
+  AttendanceStatus,
+  Child,
+  GeneratedExam,
+  GeneratedText,
+  Exam,
+  ExamListItem,
+  ExamResults,
+  GroupReport,
+  MyAssignment,
+  MyExam,
+  MyNotification,
+  ParentDashboard,
+  PaymentPlan,
+  PaymentTransactionInfo,
+  PortalAccount,
+  QuestionType,
+  StudentDashboard,
+  StudentGradeSummary,
+  StudentPaymentStatus,
+  SubmissionRosterEntry,
+  Course,
+  EnrollStudentsResult,
+  Group,
+  GroupStudent,
+  Lesson,
+  LessonListItem,
+  LessonResource,
+  LicenseStatus,
+  PagedResult,
+  Parent,
+  QrCheckinResult,
+  QrSessionCheckinResult,
+  RelationshipType,
+  ResourceAccess,
+  SessionDetail,
+  Student,
+  StudentAttendanceSummary,
+  StudentListItem,
+  StudentQrCode,
+  Subject,
+  TeacherDashboard,
+} from './models';
+
+export interface StudentPayload {
+  firstName: string;
+  lastName: string;
+  gradeLevel: string | null;
+  phoneNumber: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  notes: string | null;
+  externalCode: string | null;
+  isActive?: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class StudentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/students`;
+
+  list(page: number, pageSize: number, search?: string): Observable<PagedResult<StudentListItem>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (search) params = params.set('search', search);
+    return this.http.get<PagedResult<StudentListItem>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Student> {
+    return this.http.get<Student>(`${this.base}/${id}`);
+  }
+
+  create(payload: StudentPayload): Observable<Student> {
+    return this.http.post<Student>(this.base, payload);
+  }
+
+  update(id: string, payload: StudentPayload): Observable<Student> {
+    return this.http.put<Student>(`${this.base}/${id}`, payload);
+  }
+
+  delete(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${id}`);
+  }
+
+  qrCode(id: string): Observable<StudentQrCode> {
+    return this.http.get<StudentQrCode>(`${this.base}/${id}/qr-code`);
+  }
+
+  regenerateQrCode(id: string): Observable<StudentQrCode> {
+    return this.http.post<StudentQrCode>(`${this.base}/${id}/qr-code/regenerate`, {});
+  }
+
+  parents(id: string): Observable<Parent[]> {
+    return this.http.get<Parent[]>(`${this.base}/${id}/parents`);
+  }
+
+  linkParent(
+    id: string,
+    parentId: string,
+    relationshipType: RelationshipType,
+    isPrimaryContact: boolean,
+  ): Observable<void> {
+    return this.http.post<void>(`${this.base}/${id}/parents/${parentId}`, {
+      relationshipType,
+      isPrimaryContact,
+    });
+  }
+
+  unlinkParent(id: string, parentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${id}/parents/${parentId}`);
+  }
+
+  portalAccount(id: string): Observable<PortalAccount> {
+    return this.http.get<PortalAccount>(`${this.base}/${id}/portal-account`);
+  }
+
+  createPortalAccount(id: string, email: string, password: string): Observable<PortalAccount> {
+    return this.http.post<PortalAccount>(`${this.base}/${id}/portal-account`, { email, password });
+  }
+}
+
+export interface ParentPayload {
+  firstName: string;
+  lastName: string;
+  phoneNumber: string | null;
+  email: string | null;
+  preferredContactMethod: string | null;
+  notes: string | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ParentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/parents`;
+
+  list(page: number, pageSize: number, search?: string): Observable<PagedResult<Parent>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (search) params = params.set('search', search);
+    return this.http.get<PagedResult<Parent>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Parent> {
+    return this.http.get<Parent>(`${this.base}/${id}`);
+  }
+
+  create(payload: ParentPayload): Observable<Parent> {
+    return this.http.post<Parent>(this.base, payload);
+  }
+
+  update(id: string, payload: ParentPayload): Observable<Parent> {
+    return this.http.put<Parent>(`${this.base}/${id}`, payload);
+  }
+
+  children(id: string): Observable<Child[]> {
+    return this.http.get<Child[]>(`${this.base}/${id}/children`);
+  }
+
+  portalAccount(id: string): Observable<PortalAccount> {
+    return this.http.get<PortalAccount>(`${this.base}/${id}/portal-account`);
+  }
+
+  createPortalAccount(id: string, email: string, password: string): Observable<PortalAccount> {
+    return this.http.post<PortalAccount>(`${this.base}/${id}/portal-account`, { email, password });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class SubjectsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/subjects`;
+
+  list(): Observable<Subject[]> {
+    return this.http.get<Subject[]>(this.base);
+  }
+
+  create(name: string, description?: string): Observable<Subject> {
+    return this.http.post<Subject>(this.base, { name, description: description ?? null });
+  }
+}
+
+export interface CoursePayload {
+  subjectId: string;
+  title: string;
+  description: string | null;
+  gradeLevel: string | null;
+  isActive?: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class CoursesApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/courses`;
+
+  list(page: number, pageSize: number, search?: string): Observable<PagedResult<Course>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (search) params = params.set('search', search);
+    return this.http.get<PagedResult<Course>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Course> {
+    return this.http.get<Course>(`${this.base}/${id}`);
+  }
+
+  create(payload: CoursePayload): Observable<Course> {
+    return this.http.post<Course>(this.base, payload);
+  }
+
+  update(id: string, payload: CoursePayload): Observable<Course> {
+    return this.http.put<Course>(`${this.base}/${id}`, payload);
+  }
+}
+
+export interface GroupPayload {
+  courseId?: string;
+  name: string;
+  capacity: number | null;
+  scheduleSummary: string | null;
+  isActive?: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class GroupsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/groups`;
+
+  list(page: number, pageSize: number, courseId?: string): Observable<PagedResult<Group>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (courseId) params = params.set('courseId', courseId);
+    return this.http.get<PagedResult<Group>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Group> {
+    return this.http.get<Group>(`${this.base}/${id}`);
+  }
+
+  create(payload: GroupPayload): Observable<Group> {
+    return this.http.post<Group>(this.base, payload);
+  }
+
+  update(id: string, payload: GroupPayload): Observable<Group> {
+    return this.http.put<Group>(`${this.base}/${id}`, payload);
+  }
+
+  students(id: string): Observable<GroupStudent[]> {
+    return this.http.get<GroupStudent[]>(`${this.base}/${id}/students`);
+  }
+
+  enroll(id: string, studentIds: string[]): Observable<EnrollStudentsResult> {
+    return this.http.post<EnrollStudentsResult>(`${this.base}/${id}/students`, { studentIds });
+  }
+
+  removeStudent(id: string, studentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${id}/students/${studentId}`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class AttendanceApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/attendance`;
+
+  qrCheckin(token: string): Observable<QrCheckinResult> {
+    return this.http.post<QrCheckinResult>(`${this.base}/qr-checkin`, { token });
+  }
+
+  createSession(groupId: string, notes?: string | null): Observable<AttendanceSession> {
+    return this.http.post<AttendanceSession>(`${this.base}/sessions`, {
+      groupId,
+      sessionDateUtc: null,
+      notes: notes ?? null,
+      lessonId: null,
+    });
+  }
+
+  sessions(page: number, pageSize: number, groupId?: string): Observable<PagedResult<AttendanceSession>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (groupId) params = params.set('groupId', groupId);
+    return this.http.get<PagedResult<AttendanceSession>>(`${this.base}/sessions`, { params });
+  }
+
+  session(id: string): Observable<SessionDetail> {
+    return this.http.get<SessionDetail>(`${this.base}/sessions/${id}`);
+  }
+
+  mark(
+    sessionId: string,
+    records: { studentId: string; status: AttendanceStatus; note: string | null }[],
+  ): Observable<SessionDetail> {
+    return this.http.post<SessionDetail>(`${this.base}/sessions/${sessionId}/records`, { records });
+  }
+
+  qrSessionCheckin(sessionId: string, token: string): Observable<QrSessionCheckinResult> {
+    return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
+  }
+
+  studentSummary(studentId: string): Observable<StudentAttendanceSummary> {
+    return this.http.get<StudentAttendanceSummary>(`${this.base}/student/${studentId}`);
+  }
+}
+
+export interface LessonPayload {
+  courseId?: string;
+  groupId: string | null;
+  title: string;
+  description: string | null;
+  summary: string | null;
+  topic: string | null;
+  lessonDateUtc: string | null;
+  isPublished: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class LessonsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/lessons`;
+
+  list(page: number, pageSize: number, courseId?: string): Observable<PagedResult<LessonListItem>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (courseId) params = params.set('courseId', courseId);
+    return this.http.get<PagedResult<LessonListItem>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Lesson> {
+    return this.http.get<Lesson>(`${this.base}/${id}`);
+  }
+
+  create(payload: LessonPayload): Observable<Lesson> {
+    return this.http.post<Lesson>(this.base, payload);
+  }
+
+  update(id: string, payload: LessonPayload): Observable<Lesson> {
+    return this.http.put<Lesson>(`${this.base}/${id}`, payload);
+  }
+
+  upload(lessonId: string, file: File): Observable<LessonResource> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<LessonResource>(`${this.base}/${lessonId}/resources`, form);
+  }
+
+  addLink(lessonId: string, url: string, title: string): Observable<LessonResource> {
+    return this.http.post<LessonResource>(`${this.base}/${lessonId}/resources/link`, { url, title });
+  }
+
+  deleteResource(lessonId: string, resourceId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${lessonId}/resources/${resourceId}`);
+  }
+
+  /** Requests a short-lived, user-bound playback grant for a protected resource. */
+  grantAccess(resourceId: string): Observable<ResourceAccess> {
+    return this.http.post<ResourceAccess>(`${this.base}/resources/${resourceId}/access`, {});
+  }
+}
+
+export interface AssignmentPayload {
+  courseId: string;
+  groupId: string | null;
+  title: string;
+  instructions: string | null;
+  dueDateUtc: string | null;
+  maxScore: number;
+  status: AssessmentStatus;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AssignmentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/assignments`;
+
+  list(page: number, pageSize: number): Observable<PagedResult<AssignmentListItem>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<AssignmentListItem>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Assignment> {
+    return this.http.get<Assignment>(`${this.base}/${id}`);
+  }
+
+  create(payload: AssignmentPayload): Observable<Assignment> {
+    return this.http.post<Assignment>(this.base, payload);
+  }
+
+  update(id: string, payload: AssignmentPayload): Observable<Assignment> {
+    return this.http.put<Assignment>(`${this.base}/${id}`, payload);
+  }
+
+  submissions(id: string): Observable<SubmissionRosterEntry[]> {
+    return this.http.get<SubmissionRosterEntry[]>(`${this.base}/${id}/submissions`);
+  }
+
+  grade(id: string, studentId: string, score: number, feedback: string | null): Observable<void> {
+    return this.http.post<void>(`${this.base}/${id}/grade/${studentId}`, { score, feedback });
+  }
+}
+
+export interface ExamQuestionPayload {
+  questionType: QuestionType;
+  questionText: string;
+  points: number;
+  correctAnswer: string | null;
+  explanation: string | null;
+  options: { optionText: string; isCorrect: boolean }[];
+}
+
+export interface ExamPayload {
+  courseId: string;
+  groupId: string | null;
+  title: string;
+  description: string | null;
+  durationMinutes: number;
+  availableFromUtc: string | null;
+  availableToUtc: string | null;
+  status: AssessmentStatus;
+  questions: ExamQuestionPayload[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class ExamsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/exams`;
+
+  list(page: number, pageSize: number): Observable<PagedResult<ExamListItem>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<ExamListItem>>(this.base, { params });
+  }
+
+  get(id: string): Observable<Exam> {
+    return this.http.get<Exam>(`${this.base}/${id}`);
+  }
+
+  create(payload: ExamPayload): Observable<Exam> {
+    return this.http.post<Exam>(this.base, payload);
+  }
+
+  update(id: string, payload: ExamPayload): Observable<Exam> {
+    return this.http.put<Exam>(`${this.base}/${id}`, payload);
+  }
+
+  results(id: string): Observable<ExamResults> {
+    return this.http.get<ExamResults>(`${this.base}/${id}/results`);
+  }
+
+  attempt(attemptId: string): Observable<AttemptReview> {
+    return this.http.get<AttemptReview>(`${this.base}/attempts/${attemptId}`);
+  }
+
+  gradeAnswer(attemptId: string, questionId: string, awardedPoints: number, teacherComment: string | null): Observable<AttemptReview> {
+    return this.http.post<AttemptReview>(`${this.base}/attempts/${attemptId}/grade/${questionId}`, {
+      awardedPoints,
+      teacherComment,
+    });
+  }
+
+  // --- Student attempt flow ---
+
+  start(examId: string): Observable<Attempt> {
+    return this.http.post<Attempt>(`${this.base}/${examId}/start`, {});
+  }
+
+  submitAttempt(
+    examId: string,
+    answers: { questionId: string; answerText: string | null; selectedOptionId: string | null }[],
+  ): Observable<AttemptResult> {
+    return this.http.post<AttemptResult>(`${this.base}/${examId}/submit`, { answers });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class StudentPortalApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/student-portal`;
+
+  dashboard(): Observable<StudentDashboard> {
+    return this.http.get<StudentDashboard>(`${this.base}/dashboard`);
+  }
+
+  lessons(): Observable<LessonListItem[]> {
+    return this.http.get<LessonListItem[]>(`${this.base}/lessons`);
+  }
+
+  lesson(id: string): Observable<Lesson> {
+    return this.http.get<Lesson>(`${this.base}/lessons/${id}`);
+  }
+
+  assignments(): Observable<MyAssignment[]> {
+    return this.http.get<MyAssignment[]>(`${this.base}/assignments`);
+  }
+
+  exams(): Observable<MyExam[]> {
+    return this.http.get<MyExam[]>(`${this.base}/exams`);
+  }
+
+  grades(): Observable<StudentGradeSummary> {
+    return this.http.get<StudentGradeSummary>(`${this.base}/grades`);
+  }
+
+  submitAssignment(assignmentId: string, textAnswer: string): Observable<void> {
+    return this.http.post<void>(`${environment.apiUrl}/assignments/${assignmentId}/submit`, { textAnswer });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class ParentPortalApi {
+  private readonly http = inject(HttpClient);
+
+  dashboard(): Observable<ParentDashboard> {
+    return this.http.get<ParentDashboard>(`${environment.apiUrl}/parent-portal/dashboard`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PaymentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/payments`;
+
+  plans(): Observable<PaymentPlan[]> {
+    return this.http.get<PaymentPlan[]>(`${this.base}/plans`);
+  }
+
+  createPlan(name: string, amount: number, billingCycle: string): Observable<PaymentPlan> {
+    return this.http.post<PaymentPlan>(`${this.base}/plans`, {
+      name,
+      amount,
+      currencyCode: 'EGP',
+      billingCycle,
+    });
+  }
+
+  record(studentId: string, amount: number, paymentMethod: string | null, referenceNumber: string | null): Observable<PaymentTransactionInfo> {
+    return this.http.post<PaymentTransactionInfo>(`${this.base}/record`, {
+      studentId,
+      studentSubscriptionId: null,
+      amount,
+      paymentMethod,
+      referenceNumber,
+      notes: null,
+    });
+  }
+
+  transactions(page: number, pageSize: number): Observable<PagedResult<PaymentTransactionInfo>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<PaymentTransactionInfo>>(this.base, { params });
+  }
+
+  overdue(): Observable<StudentPaymentStatus[]> {
+    return this.http.get<StudentPaymentStatus[]>(`${this.base}/overdue`);
+  }
+
+  sendReminders(): Observable<{ notifiedUsers: number }> {
+    return this.http.post<{ notifiedUsers: number }>(`${this.base}/send-reminders`, {});
+  }
+
+  studentStatus(studentId: string): Observable<StudentPaymentStatus> {
+    return this.http.get<StudentPaymentStatus>(`${environment.apiUrl}/students/${studentId}/payment-status`);
+  }
+
+  subscribe(studentId: string, paymentPlanId: string): Observable<void> {
+    return this.http.post<void>(`${environment.apiUrl}/students/${studentId}/subscriptions`, {
+      paymentPlanId,
+      startDateUtc: null,
+    });
+  }
+
+  endSubscription(subscriptionId: string): Observable<void> {
+    return this.http.delete<void>(`${environment.apiUrl}/students/subscriptions/${subscriptionId}`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class NotificationsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/notifications`;
+
+  my(page = 1, pageSize = 20): Observable<PagedResult<MyNotification>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<MyNotification>>(`${this.base}/my`, { params });
+  }
+
+  unreadCount(): Observable<number> {
+    return this.http.get<number>(`${this.base}/my/unread-count`);
+  }
+
+  markRead(id: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/${id}/read`, {});
+  }
+
+  markAllRead(): Observable<void> {
+    return this.http.post<void>(`${this.base}/read-all`, {});
+  }
+
+  announce(groupId: string | null, title: string, body: string): Observable<{ notifiedUsers: number }> {
+    return this.http.post<{ notifiedUsers: number }>(`${this.base}/announcements`, { groupId, title, body });
+  }
+
+  remindHomework(assignmentId: string): Observable<{ notifiedUsers: number }> {
+    return this.http.post<{ notifiedUsers: number }>(
+      `${environment.apiUrl}/assignments/${assignmentId}/remind`, {});
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class ReportsApi {
+  private readonly http = inject(HttpClient);
+
+  groups(): Observable<GroupReport[]> {
+    return this.http.get<GroupReport[]>(`${environment.apiUrl}/reports/groups`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class AiApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/ai`;
+
+  generateExam(request: {
+    subject: string; gradeLevel: string; topic: string; difficulty: string;
+    questionCount: number; questionTypes: string[]; language: string;
+  }): Observable<GeneratedExam> {
+    return this.http.post<GeneratedExam>(`${this.base}/generate-exam`, request);
+  }
+
+  generateHomework(request: {
+    subject: string; gradeLevel: string; topic: string; difficulty: string;
+    taskCount: number; language: string;
+  }): Observable<GeneratedText> {
+    return this.http.post<GeneratedText>(`${this.base}/generate-homework`, request);
+  }
+
+  generateSummary(request: {
+    subject: string; gradeLevel: string; topic: string; lessonText: string; language: string;
+  }): Observable<GeneratedText> {
+    return this.http.post<GeneratedText>(`${this.base}/generate-summary`, request);
+  }
+
+  generateParentMessage(request: {
+    studentId: string; messageType: string; tone: string;
+    extraContext: string | null; language: string;
+  }): Observable<GeneratedText> {
+    return this.http.post<GeneratedText>(`${this.base}/generate-parent-message`, request);
+  }
+
+  generateInsight(studentId: string, language: string): Observable<GeneratedText> {
+    return this.http.post<GeneratedText>(`${this.base}/generate-student-insight`, { studentId, language });
+  }
+
+  history(page = 1, pageSize = 20): Observable<PagedResult<AiHistoryItem>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<AiHistoryItem>>(`${this.base}/history`, { params });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class DashboardApi {
+  private readonly http = inject(HttpClient);
+
+  teacher(): Observable<TeacherDashboard> {
+    return this.http.get<TeacherDashboard>(`${environment.apiUrl}/dashboard/teacher`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class LicenseApi {
+  private readonly http = inject(HttpClient);
+
+  status(): Observable<LicenseStatus> {
+    return this.http.get<LicenseStatus>(`${environment.apiUrl}/license/status`);
+  }
+}

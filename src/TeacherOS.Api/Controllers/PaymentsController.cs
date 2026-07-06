@@ -1,0 +1,45 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Notifications;
+using TeacherOS.Application.Payments;
+using TeacherOS.Domain.Identity;
+
+namespace TeacherOS.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/payments")]
+[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}")]
+public sealed class PaymentsController(
+    IPaymentService paymentService,
+    INotificationService notificationService) : ControllerBase
+{
+    [HttpGet("plans")]
+    public async Task<ActionResult<IReadOnlyList<PlanDto>>> GetPlans(CancellationToken ct) =>
+        Ok(await paymentService.GetPlansAsync(ct));
+
+    [HttpPost("plans")]
+    public async Task<ActionResult<PlanDto>> CreatePlan(CreatePlanRequest request, CancellationToken ct) =>
+        Ok(await paymentService.CreatePlanAsync(request, ct));
+
+    [HttpPost("record")]
+    public async Task<ActionResult<PaymentTransactionDto>> Record(RecordPaymentRequest request, CancellationToken ct) =>
+        Ok(await paymentService.RecordAsync(request, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<PagedResult<PaymentTransactionDto>>> GetTransactions(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? studentId = null,
+        CancellationToken ct = default) =>
+        Ok(await paymentService.GetTransactionsAsync(page, pageSize, studentId, ct));
+
+    [HttpGet("overdue")]
+    public async Task<ActionResult<IReadOnlyList<StudentPaymentStatusDto>>> GetOverdue(CancellationToken ct) =>
+        Ok(await paymentService.GetOverdueAsync(ct));
+
+    /// <summary>Notifies every overdue family (in-app; other channels via the dispatcher).</summary>
+    [HttpPost("send-reminders")]
+    public async Task<ActionResult<ReminderResultDto>> SendReminders(CancellationToken ct) =>
+        Ok(await notificationService.SendPaymentRemindersAsync(ct));
+}

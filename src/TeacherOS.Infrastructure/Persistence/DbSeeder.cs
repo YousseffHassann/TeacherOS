@@ -1,0 +1,93 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Teachers;
+using TeacherOS.Domain.Tenancy;
+
+namespace TeacherOS.Infrastructure.Persistence;
+
+/// <summary>
+/// Applies pending migrations and seeds baseline data: roles, a platform admin,
+/// and (in development) a demo tenant with a teacher and sample students.
+/// All lookups use IgnoreQueryFilters because seeding runs without a tenant context.
+/// </summary>
+public static class DbSeeder
+{
+    public static async Task SeedAsync(IServiceProvider services, bool seedDemoData)
+    {
+        using var scope = services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasherService>();
+        var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbSeeder");
+
+        await context.Database.MigrateAsync();
+
+        // 1) Roles
+        var existingRoles = await context.Roles.Select(r => r.Name).ToListAsync();
+        foreach (var roleName in RoleNames.All.Except(existingRoles))
+            context.Roles.Add(new Role { Name = roleName });
+        await context.SaveChangesAsync();
+        var roles = await context.Roles.ToDictionaryAsync(r => r.Name);
+
+        // 2) Platform admin
+        var adminEmail = (config["Seed:AdminEmail"] ?? "admin@teacheros.local").ToLowerInvariant();
+        if (!await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == adminEmail))
+        {
+            var admin = new User
+            {
+                FirstName = "Platform",
+                LastName = "Admin",
+                Email = adminEmail,
+                PasswordHash = hasher.Hash(config["Seed:AdminPassword"] ?? "Admin123!")
+            };
+            context.Users.Add(admin);
+            context.UserRoles.Add(new UserRole { UserId = admin.Id, RoleId = roles[RoleNames.PlatformAdmin].Id });
+            logger.LogInformation("Seeded platform admin {Email}", adminEmail);
+        }
+
+        // 3) Demo tenant with teacher + students (development only)
+        if (seedDemoData && !await context.Tenants.AnyAsync(t => t.Slug == "demo-physics-academy"))
+        {
+            var tenant = new Tenant { Name = "Demo Physics Academy", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher };
+            context.Tenants.Add(tenant);
+
+            var teacher = new User
+            {
+                TenantId = tenant.Id,
+                FirstName = "Youssef",
+                LastName = "Hassan",
+                Email = "teacher@demo.local",
+                PasswordHash = hasher.Hash("Teacher123!")
+            };
+            context.Users.Add(teacher);
+            context.UserRoles.AddRange(
+                new UserRole { UserId = teacher.Id, RoleId = roles[RoleNames.Teacher].Id },
+                new UserRole { UserId = teacher.Id, RoleId = roles[RoleNames.CenterAdmin].Id });
+            context.TeacherProfiles.Add(new TeacherProfile
+            {
+                TenantId = tenant.Id, UserId = teacher.Id, Specialization = "Physics"
+            });
+
+            string[][] sampleStudents = [["Ali", "Ahmed"], ["Mona", "Samir"], ["Omar", "Khaled"]];
+            foreach (var name in sampleStudents)
+            {
+                context.Students.Add(new Student
+                {
+                    TenantId = tenant.Id,
+                    FirstName = name[0],
+                    LastName = name[1],
+                    GradeLevel = "Grade 11",
+                    EnrollmentDateUtc = DateTime.UtcNow
+                });
+            }
+            logger.LogInformation("Seeded demo tenant with teacher teacher@demo.local");
+        }
+
+        await context.SaveChangesAsync();
+    }
+}

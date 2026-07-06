@@ -1,0 +1,141 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Lessons;
+
+namespace TeacherOS.Application.Lessons;
+
+public interface ILessonService
+{
+    Task<PagedResult<LessonListItemDto>> GetPagedAsync(int page, int pageSize, Guid? courseId, Guid? groupId, bool? published, CancellationToken ct = default);
+    Task<LessonDto> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<LessonDto> CreateAsync(CreateLessonRequest request, CancellationToken ct = default);
+    Task<LessonDto> UpdateAsync(Guid id, UpdateLessonRequest request, CancellationToken ct = default);
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
+}
+
+public sealed class LessonService(
+    IRepository<Lesson> lessons,
+    IRepository<Course> courses,
+    IRepository<Group> groups,
+    IUnitOfWork unitOfWork,
+    ICurrentUser currentUser,
+    IValidator<CreateLessonRequest> createValidator,
+    IValidator<UpdateLessonRequest> updateValidator) : ILessonService
+{
+    public async Task<PagedResult<LessonListItemDto>> GetPagedAsync(
+        int page, int pageSize, Guid? courseId, Guid? groupId, bool? published, CancellationToken ct = default)
+    {
+        var query = lessons.Query();
+        if (courseId is not null) query = query.Where(l => l.CourseId == courseId);
+        if (groupId is not null) query = query.Where(l => l.GroupId == groupId);
+        if (published is not null) query = query.Where(l => l.IsPublished == published);
+
+        return await query
+            .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
+            .Select(l => new LessonListItemDto(
+                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count))
+            .ToPagedResultAsync(page, pageSize, ct);
+    }
+
+    public async Task<LessonDto> GetByIdAsync(Guid id, CancellationToken ct = default)
+    {
+        var dto = await lessons.Query()
+            .Where(l => l.Id == id)
+            .Select(l => new LessonDto(
+                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
+                l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
+                    r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
+                    r.ExternalUrl, r.SortOrder)).ToList()))
+            .FirstOrDefaultAsync(ct);
+        return dto ?? throw new NotFoundException(nameof(Lesson), id);
+    }
+
+    public async Task<LessonDto> CreateAsync(CreateLessonRequest request, CancellationToken ct = default)
+    {
+        await createValidator.ValidateAndThrowAsync(request, ct);
+
+        var course = await courses.GetByIdAsync(request.CourseId, ct)
+            ?? throw new NotFoundException(nameof(Course), request.CourseId);
+        await EnsureGroupBelongsToCourse(request.GroupId, course.Id, ct);
+
+        var lesson = new Lesson
+        {
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            CourseId = course.Id,
+            GroupId = request.GroupId,
+            Title = request.Title.Trim(),
+            Description = request.Description,
+            Summary = request.Summary,
+            Topic = request.Topic,
+            LessonDateUtc = request.LessonDateUtc,
+            IsPublished = request.IsPublished
+        };
+        await lessons.AddAsync(lesson, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetByIdAsync(lesson.Id, ct);
+    }
+
+    public async Task<LessonDto> UpdateAsync(Guid id, UpdateLessonRequest request, CancellationToken ct = default)
+    {
+        await updateValidator.ValidateAndThrowAsync(request, ct);
+
+        var lesson = await lessons.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(nameof(Lesson), id);
+        await EnsureGroupBelongsToCourse(request.GroupId, lesson.CourseId, ct);
+
+        lesson.GroupId = request.GroupId;
+        lesson.Title = request.Title.Trim();
+        lesson.Description = request.Description;
+        lesson.Summary = request.Summary;
+        lesson.Topic = request.Topic;
+        lesson.LessonDateUtc = request.LessonDateUtc;
+        lesson.IsPublished = request.IsPublished;
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetByIdAsync(id, ct);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        var lesson = await lessons.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(nameof(Lesson), id);
+        lessons.Remove(lesson);
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    private async Task EnsureGroupBelongsToCourse(Guid? groupId, Guid courseId, CancellationToken ct)
+    {
+        if (groupId is null) return;
+        var belongs = await groups.Query().AnyAsync(g => g.Id == groupId && g.CourseId == courseId, ct);
+        if (!belongs)
+            throw new NotFoundException(nameof(Group), groupId);
+    }
+}
+
+public sealed class CreateLessonRequestValidator : AbstractValidator<CreateLessonRequest>
+{
+    public CreateLessonRequestValidator()
+    {
+        RuleFor(x => x.CourseId).NotEmpty();
+        RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Description).MaximumLength(4000);
+        RuleFor(x => x.Summary).MaximumLength(4000);
+        RuleFor(x => x.Topic).MaximumLength(200);
+    }
+}
+
+public sealed class UpdateLessonRequestValidator : AbstractValidator<UpdateLessonRequest>
+{
+    public UpdateLessonRequestValidator()
+    {
+        RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Description).MaximumLength(4000);
+        RuleFor(x => x.Summary).MaximumLength(4000);
+        RuleFor(x => x.Topic).MaximumLength(200);
+    }
+}

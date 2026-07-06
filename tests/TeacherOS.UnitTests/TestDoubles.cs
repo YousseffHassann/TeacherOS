@@ -1,0 +1,77 @@
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Domain.Common;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Infrastructure.Persistence;
+
+namespace TeacherOS.UnitTests;
+
+public sealed class FakeClock : IClock
+{
+    public DateTime UtcNow { get; set; } = new(2026, 7, 5, 12, 0, 0, DateTimeKind.Utc);
+}
+
+public sealed class FakeCurrentUser : ICurrentUser
+{
+    public bool IsAuthenticated { get; set; } = true;
+    public Guid? UserId { get; set; } = Guid.NewGuid();
+    public string? Email { get; set; } = "test@teacheros.local";
+    public Guid? TenantId { get; set; }
+    public IReadOnlyCollection<string> Roles { get; set; } = [RoleNames.Teacher];
+    public bool IsInRole(string role) => Roles.Contains(role);
+}
+
+public sealed class FakeTenantProvider : ITenantProvider
+{
+    public Guid? TenantId { get; set; }
+    public bool BypassTenantScope { get; set; }
+}
+
+public sealed class FakeJwtTokenService : IJwtTokenService
+{
+    public AccessTokenResult CreateAccessToken(User user, IReadOnlyCollection<string> roles) =>
+        new($"fake-token-{user.Id:N}", 3600);
+}
+
+public sealed class FakeNotificationService : TeacherOS.Application.Notifications.INotificationService
+{
+    public List<(Guid StudentId, DateTime Date)> AbsenceAlerts { get; } = [];
+
+    public Task<TeacherOS.Application.Common.PagedResult<TeacherOS.Application.Notifications.MyNotificationDto>> GetMyAsync(int page, int pageSize, CancellationToken ct = default) =>
+        Task.FromResult(new TeacherOS.Application.Common.PagedResult<TeacherOS.Application.Notifications.MyNotificationDto>([], 1, pageSize, 0));
+    public Task<int> GetMyUnreadCountAsync(CancellationToken ct = default) => Task.FromResult(0);
+    public Task MarkReadAsync(Guid notificationId, CancellationToken ct = default) => Task.CompletedTask;
+    public Task MarkAllReadAsync(CancellationToken ct = default) => Task.CompletedTask;
+    public Task<TeacherOS.Application.Notifications.ReminderResultDto> AnnounceAsync(TeacherOS.Application.Notifications.AnnouncementRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new TeacherOS.Application.Notifications.ReminderResultDto(0));
+    public Task<TeacherOS.Application.Notifications.ReminderResultDto> SendPaymentRemindersAsync(CancellationToken ct = default) =>
+        Task.FromResult(new TeacherOS.Application.Notifications.ReminderResultDto(0));
+    public Task<TeacherOS.Application.Notifications.ReminderResultDto> SendHomeworkRemindersAsync(Guid assignmentId, CancellationToken ct = default) =>
+        Task.FromResult(new TeacherOS.Application.Notifications.ReminderResultDto(0));
+    public Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default)
+    {
+        AbsenceAlerts.Add((studentId, sessionDateUtc));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>
+public sealed class TestDb : IDisposable
+{
+    public AppDbContext Context { get; }
+    public FakeTenantProvider TenantProvider { get; }
+
+    public TestDb(FakeTenantProvider? tenantProvider = null)
+    {
+        TenantProvider = tenantProvider ?? new FakeTenantProvider();
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"teacheros-tests-{Guid.NewGuid():N}")
+            .Options;
+        Context = new AppDbContext(options, TenantProvider);
+    }
+
+    public IRepository<TEntity> Repo<TEntity>() where TEntity : BaseEntity => new Repository<TEntity>(Context);
+    public IUnitOfWork UnitOfWork => new UnitOfWork(Context);
+
+    public void Dispose() => Context.Dispose();
+}

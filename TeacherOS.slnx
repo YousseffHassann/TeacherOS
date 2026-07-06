@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TeacherOS.Api/TeacherOS.Api.csproj" />
+    <Project Path="src/TeacherOS.Application/TeacherOS.Application.csproj" />
+    <Project Path="src/TeacherOS.Domain/TeacherOS.Domain.csproj" />
+    <Project Path="src/TeacherOS.Infrastructure/TeacherOS.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TeacherOS.UnitTests/TeacherOS.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/TeacherOS.LicenseGen/TeacherOS.LicenseGen.csproj" />
+  </Folder>
+</Solution>

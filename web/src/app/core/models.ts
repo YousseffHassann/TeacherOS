@@ -1,0 +1,598 @@
+export interface UserSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  roles: string[];
+  tenantId: string | null;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: UserSummary;
+}
+
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
+export interface StudentListItem {
+  id: string;
+  fullName: string;
+  gradeLevel: string | null;
+  phoneNumber: string | null;
+  isActive: boolean;
+}
+
+export interface Student {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  gradeLevel: string | null;
+  phoneNumber: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  notes: string | null;
+  externalCode: string | null;
+  isActive: boolean;
+  enrollmentDateUtc: string;
+}
+
+export interface StudentQrCode {
+  studentId: string;
+  studentName: string;
+  token: string;
+  periodYear: number;
+  periodMonth: number;
+  validFromUtc: string;
+  validToUtc: string;
+  pngBase64: string;
+}
+
+export interface QrCheckinResult {
+  isValid: boolean;
+  reason: string | null;
+  studentId: string | null;
+  studentName: string | null;
+  gradeLevel: string | null;
+}
+
+export interface LicenseStatus {
+  isValid: boolean;
+  customer: string | null;
+  issuedAtUtc: string | null;
+  expiresAtUtc: string | null;
+  failureReason: string | null;
+  daysRemaining: number;
+}
+
+export interface TeacherDashboard {
+  totalStudents: number;
+  activeStudents: number;
+  overduePaymentsCount: number;
+  missingHomeworkCount: number;
+  license: LicenseStatus;
+}
+
+/** RFC 9457 ProblemDetails as returned by the API's global exception handler. */
+export interface ApiProblem {
+  title?: string;
+  detail?: string;
+  status?: number;
+  errors?: Record<string, string[]>;
+}
+
+// --- Phase 2: parents, subjects, courses, groups ---
+
+export interface Parent {
+  id: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  phoneNumber: string | null;
+  email: string | null;
+  preferredContactMethod: string | null;
+  notes: string | null;
+}
+
+export type RelationshipType = 'Father' | 'Mother' | 'Guardian' | 'Other';
+
+export interface Child {
+  studentId: string;
+  fullName: string;
+  gradeLevel: string | null;
+  relationshipType: RelationshipType;
+  isPrimaryContact: boolean;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  description: string | null;
+}
+
+export interface Course {
+  id: string;
+  subjectId: string;
+  subjectName: string;
+  title: string;
+  description: string | null;
+  gradeLevel: string | null;
+  isActive: boolean;
+  groupCount: number;
+}
+
+export interface Group {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  name: string;
+  capacity: number | null;
+  scheduleSummary: string | null;
+  isActive: boolean;
+  activeStudentCount: number;
+}
+
+export type GroupStudentStatus = 'Active' | 'Dropped' | 'Completed';
+
+export interface GroupStudent {
+  studentId: string;
+  fullName: string;
+  gradeLevel: string | null;
+  status: GroupStudentStatus;
+  enrolledAtUtc: string;
+}
+
+export interface EnrollStudentsResult {
+  enrolledCount: number;
+  skippedCount: number;
+}
+
+// --- Phase 3: lessons (protected content) + attendance ---
+
+export type LessonResourceType = 'Video' | 'Pdf' | 'Document' | 'Image' | 'Link' | 'Other';
+
+export interface LessonResource {
+  id: string;
+  resourceType: LessonResourceType;
+  fileName: string;
+  contentType: string | null;
+  fileSizeBytes: number | null;
+  externalUrl: string | null;
+  sortOrder: number;
+}
+
+export interface LessonListItem {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  groupId: string | null;
+  groupName: string | null;
+  title: string;
+  topic: string | null;
+  lessonDateUtc: string | null;
+  isPublished: boolean;
+  resourceCount: number;
+}
+
+export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {
+  description: string | null;
+  summary: string | null;
+  resources: LessonResource[];
+}
+
+export interface ResourceAccess {
+  resourceId: string;
+  resourceType: LessonResourceType;
+  streamUrl: string;
+  expiresInSeconds: number;
+}
+
+export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
+export type CheckinMethod = 'Manual' | 'Qr';
+
+export interface AttendanceSession {
+  id: string;
+  groupId: string;
+  groupName: string;
+  courseTitle: string;
+  sessionDateUtc: string;
+  notes: string | null;
+  presentCount: number;
+  totalMarked: number;
+}
+
+export interface SessionRosterEntry {
+  studentId: string;
+  fullName: string;
+  gradeLevel: string | null;
+  status: AttendanceStatus | null;
+  note: string | null;
+  method: CheckinMethod | null;
+}
+
+export interface SessionDetail {
+  session: AttendanceSession;
+  roster: SessionRosterEntry[];
+}
+
+export interface QrSessionCheckinResult {
+  isValid: boolean;
+  reason: string | null;
+  studentId: string | null;
+  studentName: string | null;
+  marked: boolean;
+}
+
+export interface StudentAttendanceSummary {
+  totalSessions: number;
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  attendanceRate: number;
+}
+
+// --- Phase 4: assignments & exams ---
+
+export type AssessmentStatus = 'Draft' | 'Published' | 'Closed';
+export type QuestionType = 'Mcq' | 'TrueFalse' | 'ShortAnswer' | 'Essay';
+export type AttemptStatus = 'InProgress' | 'Submitted' | 'Graded';
+export type SubmissionStatus = 'Submitted' | 'Late';
+
+export interface AssignmentListItem {
+  id: string;
+  title: string;
+  courseTitle: string;
+  groupName: string | null;
+  dueDateUtc: string | null;
+  maxScore: number;
+  status: AssessmentStatus;
+  submittedCount: number;
+  gradedCount: number;
+}
+
+export interface Assignment {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  groupId: string | null;
+  groupName: string | null;
+  title: string;
+  instructions: string | null;
+  dueDateUtc: string | null;
+  maxScore: number;
+  status: AssessmentStatus;
+}
+
+export interface SubmissionRosterEntry {
+  studentId: string;
+  studentName: string;
+  submissionId: string | null;
+  submittedAtUtc: string | null;
+  status: SubmissionStatus | null;
+  textAnswer: string | null;
+  score: number | null;
+  feedback: string | null;
+}
+
+export interface ExamOption {
+  id: string;
+  optionText: string;
+  isCorrect: boolean;
+  sortOrder: number;
+}
+
+export interface ExamQuestion {
+  id: string;
+  questionType: QuestionType;
+  questionText: string;
+  points: number;
+  sortOrder: number;
+  correctAnswer: string | null;
+  explanation: string | null;
+  options: ExamOption[];
+}
+
+export interface Exam {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  groupId: string | null;
+  groupName: string | null;
+  title: string;
+  description: string | null;
+  durationMinutes: number;
+  availableFromUtc: string | null;
+  availableToUtc: string | null;
+  status: AssessmentStatus;
+  maxScore: number;
+  questions: ExamQuestion[];
+}
+
+export interface ExamListItem {
+  id: string;
+  title: string;
+  courseTitle: string;
+  groupName: string | null;
+  availableFromUtc: string | null;
+  availableToUtc: string | null;
+  status: AssessmentStatus;
+  questionCount: number;
+  maxScore: number;
+  attemptCount: number;
+}
+
+export interface AttemptSummary {
+  attemptId: string;
+  studentId: string;
+  studentName: string;
+  startedAtUtc: string;
+  submittedAtUtc: string | null;
+  status: AttemptStatus;
+  totalScore: number | null;
+}
+
+export interface QuestionStat {
+  questionId: string;
+  questionText: string;
+  questionType: QuestionType;
+  answered: number;
+  correct: number;
+}
+
+export interface ExamResults {
+  examId: string;
+  title: string;
+  maxScore: number;
+  attemptCount: number;
+  submittedCount: number;
+  averageScore: number | null;
+  highestScore: number | null;
+  attempts: AttemptSummary[];
+  questionStats: QuestionStat[];
+}
+
+export interface AnswerReview {
+  questionId: string;
+  questionType: QuestionType;
+  questionText: string;
+  points: number;
+  answerText: string | null;
+  selectedOptionId: string | null;
+  selectedOptionText: string | null;
+  isCorrect: boolean | null;
+  awardedPoints: number | null;
+  teacherComment: string | null;
+  correctAnswer: string | null;
+}
+
+export interface AttemptReview {
+  summary: AttemptSummary;
+  answers: AnswerReview[];
+}
+
+export interface PortalAccount {
+  studentId: string;
+  email: string;
+  hasAccount: boolean;
+}
+
+// --- Phase 5: portals ---
+
+export interface StudentDashboard {
+  studentName: string;
+  pendingAssignments: number;
+  upcomingExams: number;
+  publishedLessons: number;
+  averageGradePercent: number | null;
+  attendance: StudentAttendanceSummary;
+}
+
+export type MyAssignmentStatus = 'Missing' | 'Submitted' | 'Late' | 'Graded';
+
+export interface MyAssignment {
+  id: string;
+  title: string;
+  courseTitle: string;
+  instructions: string | null;
+  dueDateUtc: string | null;
+  maxScore: number;
+  myStatus: MyAssignmentStatus;
+  score: number | null;
+  feedback: string | null;
+  myAnswer: string | null;
+}
+
+export type MyExamStatus = 'NotStarted' | 'InProgress' | 'Submitted' | 'Graded';
+
+export interface MyExam {
+  id: string;
+  title: string;
+  courseTitle: string;
+  durationMinutes: number;
+  availableFromUtc: string | null;
+  availableToUtc: string | null;
+  questionCount: number;
+  maxScore: number;
+  myStatus: MyExamStatus;
+  totalScore: number | null;
+}
+
+export interface TakeOption {
+  id: string;
+  optionText: string;
+}
+
+export interface TakeQuestion {
+  id: string;
+  questionType: QuestionType;
+  questionText: string;
+  points: number;
+  sortOrder: number;
+  options: TakeOption[];
+}
+
+export interface Attempt {
+  attemptId: string;
+  examId: string;
+  examTitle: string;
+  durationMinutes: number;
+  startedAtUtc: string;
+  deadlineUtc: string;
+  questions: TakeQuestion[];
+}
+
+export interface AttemptResult {
+  attemptId: string;
+  status: AttemptStatus;
+  totalScore: number | null;
+  maxScore: number;
+  pendingManualGrading: boolean;
+}
+
+export interface GradeEntry {
+  sourceType: 'Assignment' | 'Exam';
+  sourceId: string;
+  title: string;
+  dateUtc: string | null;
+  score: number | null;
+  maxScore: number;
+}
+
+export interface StudentGradeSummary {
+  studentId: string;
+  studentName: string;
+  assignmentsGraded: number;
+  examsGraded: number;
+  averagePercent: number | null;
+  entries: GradeEntry[];
+}
+
+export interface ChildOverview {
+  studentId: string;
+  fullName: string;
+  gradeLevel: string | null;
+  attendance: StudentAttendanceSummary;
+  missingAssignments: number;
+  averageGradePercent: number | null;
+  latestGrades: GradeEntry[];
+  overduePayments: number;
+}
+
+export interface ParentDashboard {
+  parentName: string;
+  children: ChildOverview[];
+}
+
+// --- Phase 6: payments, notifications, reports ---
+
+export type BillingCycle = 'Monthly' | 'Quarterly' | 'OneTime';
+
+export interface PaymentPlan {
+  id: string;
+  name: string;
+  amount: number;
+  currencyCode: string;
+  billingCycle: BillingCycle;
+}
+
+export interface SubscriptionStatusInfo {
+  subscriptionId: string;
+  planName: string;
+  planAmount: number;
+  billingCycle: BillingCycle;
+  startDateUtc: string;
+  periodsElapsed: number;
+  expected: number;
+  paid: number;
+  balance: number;
+}
+
+export interface StudentPaymentStatus {
+  studentId: string;
+  studentName: string;
+  expectedTotal: number;
+  paidTotal: number;
+  balance: number;
+  status: 'Paid' | 'Partial' | 'Unpaid' | 'NoPlan';
+  subscriptions: SubscriptionStatusInfo[];
+}
+
+export interface PaymentTransactionInfo {
+  id: string;
+  studentId: string;
+  studentName: string;
+  amount: number;
+  currencyCode: string;
+  paymentDateUtc: string;
+  paymentMethod: string | null;
+  referenceNumber: string | null;
+}
+
+export type NotificationKind =
+  | 'Announcement'
+  | 'PaymentReminder'
+  | 'HomeworkReminder'
+  | 'AbsenceAlert'
+  | 'GradePosted'
+  | 'System';
+
+export interface MyNotification {
+  id: string;
+  type: NotificationKind;
+  title: string;
+  message: string;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+
+export interface GroupReport {
+  groupId: string;
+  groupName: string;
+  courseTitle: string;
+  activeStudents: number;
+  sessionCount: number;
+  attendanceRate: number;
+  homeworkCompletionRate: number;
+  examAveragePercent: number | null;
+}
+
+// --- Phase 7: AI tools ---
+
+export interface GeneratedExam {
+  generationId: string;
+  modelName: string;
+  questions: {
+    questionType: QuestionType;
+    questionText: string;
+    points: number;
+    correctAnswer: string | null;
+    explanation: string | null;
+    options: { optionText: string; isCorrect: boolean }[];
+  }[];
+  rawText: string;
+}
+
+export interface GeneratedText {
+  generationId: string;
+  modelName: string;
+  text: string;
+}
+
+export type AiGenerationKind = 'Exam' | 'Homework' | 'Summary' | 'ParentMessage' | 'Insight';
+
+export interface AiHistoryItem {
+  id: string;
+  type: AiGenerationKind;
+  outputText: string | null;
+  modelName: string | null;
+  status: 'Completed' | 'Failed';
+  createdAtUtc: string;
+}

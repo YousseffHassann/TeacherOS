@@ -1,0 +1,107 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { StudentsApi } from '../../core/api.services';
+import { TPipe } from '../../core/i18n';
+import { PagedResult, StudentListItem } from '../../core/models';
+
+@Component({
+  selector: 'app-student-list',
+  imports: [RouterLink, FormsModule, TPipe],
+  template: `
+    <div class="page-head">
+      <h1>{{ 'students.title' | t }}</h1>
+      <a class="btn" routerLink="/students/new">{{ 'students.add' | t }}</a>
+    </div>
+
+    <div class="card">
+      <input
+        class="search"
+        type="search"
+        [placeholder]="'students.searchPlaceholder' | t"
+        [ngModel]="search()"
+        (ngModelChange)="onSearch($event)"
+      />
+
+      @if (result(); as r) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ 'common.name' | t }}</th>
+              <th>{{ 'common.grade' | t }}</th>
+              <th>{{ 'common.phone' | t }}</th>
+              <th>{{ 'common.status' | t }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (student of r.items; track student.id) {
+              <tr>
+                <td>{{ student.fullName }}</td>
+                <td>{{ student.gradeLevel ?? '—' }}</td>
+                <td>{{ student.phoneNumber ?? '—' }}</td>
+                <td>
+                  <span class="badge" [class.badge-ok]="student.isActive" [class.badge-off]="!student.isActive">
+                    {{ (student.isActive ? 'common.active' : 'common.inactive') | t }}
+                  </span>
+                </td>
+                <td class="actions">
+                  <a [routerLink]="['/students', student.id, 'qr']">{{ 'students.qrPass' | t }}</a>
+                  <a [routerLink]="['/students', student.id, 'edit']">{{ 'common.edit' | t }}</a>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="muted">{{ 'students.empty' | t }}</td></tr>
+            }
+          </tbody>
+        </table>
+
+        <div class="pager">
+          <button class="btn btn-outline" [disabled]="r.page <= 1" (click)="goTo(r.page - 1)">
+            {{ 'common.previous' | t }}
+          </button>
+          <span class="muted">
+            {{ 'common.page' | t }} {{ r.page }} {{ 'common.of' | t }} {{ r.totalPages || 1 }} ·
+            {{ r.totalCount }} {{ 'students.count' | t }}
+          </span>
+          <button class="btn btn-outline" [disabled]="r.page >= r.totalPages" (click)="goTo(r.page + 1)">
+            {{ 'common.next' | t }}
+          </button>
+        </div>
+      } @else {
+        <p class="muted">{{ 'common.loading' | t }}</p>
+      }
+    </div>
+  `,
+  styles: `
+    .search { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
+    .actions { display: flex; gap: 0.9rem; }
+    .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
+  `,
+})
+export class StudentListPage {
+  private readonly api = inject(StudentsApi);
+
+  protected readonly result = signal<PagedResult<StudentListItem> | null>(null);
+  protected readonly search = signal('');
+
+  private searchDebounce?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    this.load(1);
+  }
+
+  onSearch(term: string): void {
+    this.search.set(term);
+    clearTimeout(this.searchDebounce);
+    this.searchDebounce = setTimeout(() => this.load(1), 300);
+  }
+
+  goTo(page: number): void {
+    this.load(page);
+  }
+
+  private load(page: number): void {
+    this.api.list(page, 20, this.search() || undefined).subscribe((r) => this.result.set(r));
+  }
+}

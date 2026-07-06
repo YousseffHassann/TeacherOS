@@ -1,0 +1,170 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Assessments;
+using TeacherOS.Application.Attendance;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Payments;
+using TeacherOS.Application.Students;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.Students;
+
+namespace TeacherOS.Application.Portal;
+
+// --- Parent portal accounts (teacher-side management) ---
+
+public interface IParentPortalService
+{
+    Task<PortalAccountDto> CreateAccountAsync(Guid parentId, CreatePortalAccountRequest request, CancellationToken ct = default);
+    Task<PortalAccountDto> GetAccountStatusAsync(Guid parentId, CancellationToken ct = default);
+}
+
+public sealed class ParentPortalService(
+    IRepository<Parent> parents,
+    IRepository<User> users,
+    IRepository<Role> roles,
+    IRepository<UserRole> userRoles,
+    IUnitOfWork unitOfWork,
+    IPasswordHasherService passwordHasher,
+    IValidator<CreatePortalAccountRequest> validator) : IParentPortalService
+{
+    public async Task<PortalAccountDto> CreateAccountAsync(
+        Guid parentId, CreatePortalAccountRequest request, CancellationToken ct = default)
+    {
+        await validator.ValidateAndThrowAsync(request, ct);
+
+        var parent = await parents.GetByIdAsync(parentId, ct)
+            ?? throw new NotFoundException(nameof(Parent), parentId);
+        if (parent.UserId is not null)
+            throw new ConflictException("This parent already has a portal account.");
+
+        var email = request.Email.Trim().ToLowerInvariant();
+        if (await users.Query().AnyAsync(u => u.Email == email, ct))
+            throw new ConflictException("An account with this email already exists.");
+
+        var user = new User
+        {
+            TenantId = parent.TenantId,
+            FirstName = parent.FirstName,
+            LastName = parent.LastName,
+            Email = email,
+            PasswordHash = passwordHasher.Hash(request.Password)
+        };
+        await users.AddAsync(user, ct);
+
+        var parentRole = await roles.Query().FirstAsync(r => r.Name == RoleNames.Parent, ct);
+        await userRoles.AddAsync(new UserRole { UserId = user.Id, RoleId = parentRole.Id }, ct);
+
+        parent.UserId = user.Id;
+        await unitOfWork.SaveChangesAsync(ct);
+        return new PortalAccountDto(parent.Id, email, true);
+    }
+
+    public async Task<PortalAccountDto> GetAccountStatusAsync(Guid parentId, CancellationToken ct = default)
+    {
+        var parent = await parents.GetByIdAsync(parentId, ct)
+            ?? throw new NotFoundException(nameof(Parent), parentId);
+        if (parent.UserId is null)
+            return new PortalAccountDto(parent.Id, "", false);
+
+        var email = await users.Query()
+            .Where(u => u.Id == parent.UserId)
+            .Select(u => u.Email)
+            .FirstOrDefaultAsync(ct);
+        return new PortalAccountDto(parent.Id, email ?? "", email is not null);
+    }
+}
+
+// --- Parent portal queries (parent-side reads) ---
+
+public sealed record ChildOverviewDto(
+    Guid StudentId,
+    string FullName,
+    string? GradeLevel,
+    StudentAttendanceSummaryDto Attendance,
+    int MissingAssignments,
+    decimal? AverageGradePercent,
+    IReadOnlyList<GradeEntryDto> LatestGrades,
+    int OverduePayments); // payments land in Phase 6; shape is stable already
+
+public sealed record ParentDashboardDto(string ParentName, IReadOnlyList<ChildOverviewDto> Children);
+
+public interface IParentPortalQueries
+{
+    Task<ParentDashboardDto> GetDashboardAsync(CancellationToken ct = default);
+}
+
+/// <summary>
+/// Parent portal reads. Children are resolved strictly through StudentParent links of
+/// the caller's own parent profile — a parent can never query an arbitrary student id.
+/// </summary>
+public sealed class ParentPortalQueries(
+    IRepository<Parent> parents,
+    IRepository<StudentParent> links,
+    IRepository<Student> students,
+    IRepository<Assignment> assignments,
+    IRepository<AssignmentSubmission> submissions,
+    IRepository<GroupStudent> enrollments,
+    IAttendanceService attendanceService,
+    IGradeService gradeService,
+    IPaymentService paymentService,
+    ICurrentUser currentUser) : IParentPortalQueries
+{
+    public async Task<ParentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
+    {
+        var parent = await parents.Query()
+            .FirstOrDefaultAsync(p => p.UserId == currentUser.UserId, ct)
+            ?? throw new ForbiddenAccessException("No parent profile is linked to this account.");
+
+        var childIds = await links.Query()
+            .Where(l => l.ParentId == parent.Id)
+            .Select(l => l.StudentId)
+            .ToListAsync(ct);
+
+        var children = new List<ChildOverviewDto>();
+        foreach (var studentId in childIds)
+        {
+            var student = await students.GetByIdAsync(studentId, ct);
+            if (student is null) continue;
+
+            var attendance = await attendanceService.GetStudentSummaryAsync(studentId, ct);
+            var grades = await gradeService.GetStudentSummaryAsync(studentId, ct);
+            var missing = await CountMissingAssignmentsAsync(studentId, ct);
+            var payments = await paymentService.GetStudentStatusAsync(studentId, ct);
+
+            children.Add(new ChildOverviewDto(
+                student.Id, student.FullName, student.GradeLevel,
+                attendance, missing, grades.AveragePercent,
+                grades.Entries.Take(5).ToList(),
+                OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0)));
+        }
+
+        return new ParentDashboardDto(parent.FullName, children);
+    }
+
+    private async Task<int> CountMissingAssignmentsAsync(Guid studentId, CancellationToken ct)
+    {
+        var scope = await enrollments.Query()
+            .Where(e => e.StudentId == studentId && e.Status == GroupStudentStatus.Active)
+            .Select(e => new { e.GroupId, e.Group!.CourseId })
+            .ToListAsync(ct);
+        var groupIds = scope.Select(s => s.GroupId).ToHashSet();
+        var courseIds = scope.Select(s => s.CourseId).ToHashSet();
+
+        var targeted = await assignments.Query()
+            .Where(a => a.Status == AssessmentStatus.Published &&
+                (a.GroupId == null ? courseIds.Contains(a.CourseId) : groupIds.Contains(a.GroupId.Value)))
+            .Select(a => a.Id)
+            .ToListAsync(ct);
+
+        var submitted = await submissions.Query()
+            .Where(s => s.StudentId == studentId && targeted.Contains(s.AssignmentId))
+            .Select(s => s.AssignmentId)
+            .ToListAsync(ct);
+
+        return targeted.Except(submitted).Count();
+    }
+}

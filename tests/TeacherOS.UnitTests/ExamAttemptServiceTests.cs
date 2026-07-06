@@ -1,0 +1,218 @@
+using TeacherOS.Application.Assessments;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Students;
+using Xunit;
+
+namespace TeacherOS.UnitTests;
+
+public class ExamAttemptServiceTests : IDisposable
+{
+    private readonly TestDb _db;
+    private readonly FakeClock _clock = new();
+    private readonly ExamAttemptService _service;
+    private readonly Guid _tenantId = Guid.NewGuid();
+    private readonly Student _student;
+    private readonly Exam _exam;
+    private readonly ExamQuestion _mcq;
+    private readonly ExamOption _mcqCorrect;
+    private readonly ExamOption _mcqWrong;
+    private readonly ExamQuestion _trueFalse;
+    private readonly ExamQuestion _shortAnswer;
+    private readonly ExamQuestion _essay;
+
+    public ExamAttemptServiceTests()
+    {
+        _db = new TestDb(new FakeTenantProvider { TenantId = _tenantId });
+
+        var subject = new Subject { TenantId = _tenantId, Name = "Physics" };
+        var course = new Course { TenantId = _tenantId, SubjectId = subject.Id, Title = "Physics 11" };
+        var group = new Group { TenantId = _tenantId, CourseId = course.Id, Name = "Group A" };
+
+        var user = new User { TenantId = _tenantId, FirstName = "Ali", LastName = "Ahmed", Email = "ali@demo.local", PasswordHash = "x" };
+        _student = new Student
+        {
+            TenantId = _tenantId, UserId = user.Id, FirstName = "Ali", LastName = "Ahmed",
+            EnrollmentDateUtc = _clock.UtcNow
+        };
+
+        _exam = new Exam
+        {
+            TenantId = _tenantId, CourseId = course.Id, GroupId = group.Id,
+            Title = "Quiz 1", DurationMinutes = 30, Status = AssessmentStatus.Published
+        };
+        _mcqCorrect = new ExamOption { OptionText = "Resistance to change in motion", IsCorrect = true, SortOrder = 1 };
+        _mcqWrong = new ExamOption { OptionText = "A type of force", IsCorrect = false, SortOrder = 2 };
+        _mcq = new ExamQuestion
+        {
+            ExamId = _exam.Id, QuestionType = QuestionType.Mcq, QuestionText = "What is inertia?",
+            Points = 2, SortOrder = 1, Options = { _mcqCorrect, _mcqWrong }
+        };
+        _trueFalse = new ExamQuestion
+        {
+            ExamId = _exam.Id, QuestionType = QuestionType.TrueFalse,
+            QuestionText = "Force equals mass times acceleration.", Points = 1, SortOrder = 2, CorrectAnswer = "true"
+        };
+        _shortAnswer = new ExamQuestion
+        {
+            ExamId = _exam.Id, QuestionType = QuestionType.ShortAnswer,
+            QuestionText = "Unit of force?", Points = 2, SortOrder = 3, CorrectAnswer = "Newton"
+        };
+        _essay = new ExamQuestion
+        {
+            ExamId = _exam.Id, QuestionType = QuestionType.Essay,
+            QuestionText = "Explain Newton's first law.", Points = 5, SortOrder = 4
+        };
+        _exam.Questions.Add(_mcq);
+        _exam.Questions.Add(_trueFalse);
+        _exam.Questions.Add(_shortAnswer);
+        _exam.Questions.Add(_essay);
+
+        _db.Context.AddRange(subject, course, group, user, _student, _exam);
+        _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
+        _db.Context.SaveChanges();
+
+        _service = new ExamAttemptService(
+            _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
+            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
+            new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
+            _clock);
+    }
+
+    [Fact]
+    public async Task Start_HidesCorrectAnswers()
+    {
+        var attempt = await _service.StartAsync(_exam.Id);
+
+        Assert.Equal(4, attempt.Questions.Count);
+        // The student-facing shape has no IsCorrect/CorrectAnswer members at all;
+        // verify options come through for MCQ.
+        var mcq = attempt.Questions.Single(q => q.QuestionType == QuestionType.Mcq);
+        Assert.Equal(2, mcq.Options.Count);
+    }
+
+    [Fact]
+    public async Task Submit_AutoGradesObjectiveQuestions_EssayStaysPending()
+    {
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),            // +2
+            new SubmitAnswerItem(_trueFalse.Id, "TRUE", null),              // +1 (case-insensitive)
+            new SubmitAnswerItem(_shortAnswer.Id, "  newton ", null),       // +2 (trim + case-insensitive)
+            new SubmitAnswerItem(_essay.Id, "Objects keep their state...", null) // pending
+        ]));
+
+        Assert.Equal(AttemptStatus.Submitted, result.Status);
+        Assert.True(result.PendingManualGrading);
+        Assert.Equal(5m, result.TotalScore);
+        Assert.Equal(10m, result.MaxScore);
+    }
+
+    [Fact]
+    public async Task Submit_WrongAnswers_ScoreZero_AndFullyGradedWithoutEssay()
+    {
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "false", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Joule", null)
+        ]));
+
+        Assert.Equal(AttemptStatus.Graded, result.Status); // no essay answered → nothing manual
+        Assert.False(result.PendingManualGrading);
+        Assert.Equal(0m, result.TotalScore);
+    }
+
+    [Fact]
+    public async Task ManualGrading_EssayCompletesAttempt_AndTotalRecomputes()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),   // +2
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)   // manual
+        ]));
+
+        var review = await _service.GradeAnswerAsync(
+            submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, "Good, missed one point"));
+
+        Assert.Equal(AttemptStatus.Graded, review.Summary.Status);
+        Assert.Equal(6m, review.Summary.TotalScore); // 2 auto + 4 manual
+        var essay = review.Answers.Single(a => a.QuestionType == QuestionType.Essay);
+        Assert.Equal("Good, missed one point", essay.TeacherComment);
+    }
+
+    [Fact]
+    public async Task GradeAnswer_OverMaxPoints_IsRejected()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "Answer", null)
+        ]));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(6, null)));
+    }
+
+    [Fact]
+    public async Task Submit_Twice_IsRejected()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([]));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([])));
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Submit_AfterDurationExpires_IsRejected()
+    {
+        await _service.StartAsync(_exam.Id);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(40); // duration 30 + grace 2 exceeded
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([])));
+    }
+
+    [Fact]
+    public async Task Start_OutsideAvailabilityWindow_IsRejected()
+    {
+        _exam.AvailableFromUtc = _clock.UtcNow.AddHours(1);
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Start_DraftExam_IsRejected()
+    {
+        _exam.Status = AssessmentStatus.Draft;
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Results_AggregateScoresAndQuestionStats()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "false", null)
+        ]));
+
+        var results = await _service.GetResultsAsync(_exam.Id);
+
+        Assert.Equal(1, results.SubmittedCount);
+        Assert.Equal(2m, results.AverageScore);
+        var mcqStat = results.QuestionStats.Single(s => s.QuestionId == _mcq.Id);
+        Assert.Equal(1, mcqStat.Answered);
+        Assert.Equal(1, mcqStat.Correct);
+        var tfStat = results.QuestionStats.Single(s => s.QuestionId == _trueFalse.Id);
+        Assert.Equal(0, tfStat.Correct);
+    }
+
+    public void Dispose() => _db.Dispose();
+}

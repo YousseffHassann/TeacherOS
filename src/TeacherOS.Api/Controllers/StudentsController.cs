@@ -1,0 +1,126 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Parents;
+using TeacherOS.Application.Payments;
+using TeacherOS.Application.Students;
+using TeacherOS.Domain.Identity;
+
+namespace TeacherOS.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/students")]
+[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}")]
+public sealed class StudentsController(
+    IStudentService studentService,
+    IStudentQrCodeService qrCodeService,
+    IParentService parentService) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<PagedResult<StudentListItemDto>>> GetPaged(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? search = null,
+        [FromQuery] bool? isActive = null,
+        CancellationToken ct = default) =>
+        Ok(await studentService.GetPagedAsync(page, pageSize, search, isActive, ct));
+
+    [HttpGet("{studentId:guid}")]
+    public async Task<ActionResult<StudentDto>> GetById(Guid studentId, CancellationToken ct) =>
+        Ok(await studentService.GetByIdAsync(studentId, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<StudentDto>> Create(CreateStudentRequest request, CancellationToken ct)
+    {
+        var student = await studentService.CreateAsync(request, ct);
+        return CreatedAtAction(nameof(GetById), new { studentId = student.Id }, student);
+    }
+
+    [HttpPut("{studentId:guid}")]
+    public async Task<ActionResult<StudentDto>> Update(Guid studentId, UpdateStudentRequest request, CancellationToken ct) =>
+        Ok(await studentService.UpdateAsync(studentId, request, ct));
+
+    [HttpDelete("{studentId:guid}")]
+    public async Task<IActionResult> Delete(Guid studentId, CancellationToken ct)
+    {
+        await studentService.DeleteAsync(studentId, ct);
+        return NoContent();
+    }
+
+    // --- Parents linking ---
+
+    [HttpGet("{studentId:guid}/parents")]
+    public async Task<ActionResult<IReadOnlyList<ParentDto>>> GetParents(Guid studentId, CancellationToken ct) =>
+        Ok(await parentService.GetForStudentAsync(studentId, ct));
+
+    [HttpPost("{studentId:guid}/parents/{parentId:guid}")]
+    public async Task<IActionResult> LinkParent(Guid studentId, Guid parentId, LinkParentRequest request, CancellationToken ct)
+    {
+        await parentService.LinkToStudentAsync(studentId, parentId, request, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("{studentId:guid}/parents/{parentId:guid}")]
+    public async Task<IActionResult> UnlinkParent(Guid studentId, Guid parentId, CancellationToken ct)
+    {
+        await parentService.UnlinkFromStudentAsync(studentId, parentId, ct);
+        return NoContent();
+    }
+
+    // --- Portal account ---
+
+    [HttpGet("{studentId:guid}/portal-account")]
+    public async Task<ActionResult<PortalAccountDto>> GetPortalAccount(
+        Guid studentId, [FromServices] IStudentPortalService portalService, CancellationToken ct) =>
+        Ok(await portalService.GetAccountStatusAsync(studentId, ct));
+
+    [HttpPost("{studentId:guid}/portal-account")]
+    public async Task<ActionResult<PortalAccountDto>> CreatePortalAccount(
+        Guid studentId, CreatePortalAccountRequest request,
+        [FromServices] IStudentPortalService portalService, CancellationToken ct) =>
+        Ok(await portalService.CreateAccountAsync(studentId, request, ct));
+
+    // --- Payments ---
+
+    [HttpGet("{studentId:guid}/payment-status")]
+    public async Task<ActionResult<StudentPaymentStatusDto>> GetPaymentStatus(
+        Guid studentId, [FromServices] IPaymentService paymentService, CancellationToken ct) =>
+        Ok(await paymentService.GetStudentStatusAsync(studentId, ct));
+
+    [HttpPost("{studentId:guid}/subscriptions")]
+    public async Task<IActionResult> Subscribe(
+        Guid studentId, SubscribeRequest request,
+        [FromServices] IPaymentService paymentService, CancellationToken ct)
+    {
+        await paymentService.SubscribeAsync(studentId, request, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("subscriptions/{subscriptionId:guid}")]
+    public async Task<IActionResult> EndSubscription(
+        Guid subscriptionId, [FromServices] IPaymentService paymentService, CancellationToken ct)
+    {
+        await paymentService.EndSubscriptionAsync(subscriptionId, ct);
+        return NoContent();
+    }
+
+    // --- Monthly QR pass ---
+
+    /// <summary>Current month's QR pass (created on first request each month).</summary>
+    [HttpGet("{studentId:guid}/qr-code")]
+    public async Task<ActionResult<StudentQrCodeDto>> GetQrCode(Guid studentId, CancellationToken ct) =>
+        Ok(await qrCodeService.GetOrCreateCurrentAsync(studentId, ct));
+
+    /// <summary>The same pass as a printable PNG.</summary>
+    [HttpGet("{studentId:guid}/qr-code/image")]
+    public async Task<IActionResult> GetQrCodeImage(Guid studentId, CancellationToken ct)
+    {
+        var dto = await qrCodeService.GetOrCreateCurrentAsync(studentId, ct);
+        return File(Convert.FromBase64String(dto.PngBase64), "image/png");
+    }
+
+    /// <summary>Revokes the current code and issues a fresh one (compromised/lost pass).</summary>
+    [HttpPost("{studentId:guid}/qr-code/regenerate")]
+    public async Task<ActionResult<StudentQrCodeDto>> RegenerateQrCode(Guid studentId, CancellationToken ct) =>
+        Ok(await qrCodeService.RegenerateAsync(studentId, ct));
+}

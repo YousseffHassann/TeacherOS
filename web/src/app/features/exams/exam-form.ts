@@ -1,0 +1,331 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { CoursesApi, ExamsApi, GroupsApi } from '../../core/api.services';
+import { TPipe } from '../../core/i18n';
+import { ApiProblem, AssessmentStatus, Course, Group, QuestionType } from '../../core/models';
+
+interface OptionDraft {
+  optionText: string;
+  isCorrect: boolean;
+}
+
+interface QuestionDraft {
+  questionType: QuestionType;
+  questionText: string;
+  points: number;
+  correctAnswer: string | null;
+  explanation: string | null;
+  options: OptionDraft[];
+}
+
+/** Exam builder: template-driven drafts keep the dynamic question list simple. */
+@Component({
+  selector: 'app-exam-form',
+  imports: [FormsModule, RouterLink, TPipe],
+  template: `
+    <div class="page-head">
+      <h1>{{ (id() ? 'exams.edit' : 'exams.new') | t }}</h1>
+      <a class="btn btn-outline" routerLink="/exams">{{ 'common.back' | t }}</a>
+    </div>
+
+    <div class="card form-card">
+      @if (error()) {
+        <div class="alert alert-danger">{{ error() }}</div>
+      }
+      @if (frozen()) {
+        <div class="alert alert-warn">{{ 'exams.frozen' | t }}</div>
+      }
+
+      @if (!id()) {
+        <div class="field">
+          <label for="courseId">{{ 'groups.course' | t }}</label>
+          <select id="courseId" [(ngModel)]="courseId" (ngModelChange)="groupId = null">
+            <option value="" disabled>{{ 'groups.selectCourse' | t }}</option>
+            @for (course of courses(); track course.id) {
+              <option [value]="course.id">{{ course.title }}</option>
+            }
+          </select>
+        </div>
+      }
+
+      <div class="field">
+        <label for="groupId">{{ 'lessons.group' | t }}</label>
+        <select id="groupId" [(ngModel)]="groupId">
+          <option [ngValue]="null">{{ 'lessons.wholeCourse' | t }}</option>
+          @for (group of courseGroups(); track group.id) {
+            <option [ngValue]="group.id">{{ group.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="grid">
+        <div class="field">
+          <label for="title">{{ 'courses.titleField' | t }}</label>
+          <input id="title" [(ngModel)]="title" />
+        </div>
+        <div class="field">
+          <label for="duration">{{ 'exams.duration' | t }}</label>
+          <input id="duration" type="number" min="1" max="600" [(ngModel)]="durationMinutes" />
+        </div>
+        <div class="field">
+          <label for="from">{{ 'exams.availableFrom' | t }}</label>
+          <input id="from" type="datetime-local" [(ngModel)]="availableFrom" />
+        </div>
+        <div class="field">
+          <label for="to">{{ 'exams.availableTo' | t }}</label>
+          <input id="to" type="datetime-local" [(ngModel)]="availableTo" />
+        </div>
+        <div class="field">
+          <label for="status">{{ 'common.status' | t }}</label>
+          <select id="status" [(ngModel)]="status">
+            <option value="Draft">{{ 'assess.Draft' | t }}</option>
+            <option value="Published">{{ 'assess.Published' | t }}</option>
+            <option value="Closed">{{ 'assess.Closed' | t }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="description">{{ 'courses.description' | t }}</label>
+        <textarea id="description" [(ngModel)]="description" rows="2"></textarea>
+      </div>
+    </div>
+
+    @if (!frozen()) {
+      <div class="questions-head">
+        <h2>{{ 'exams.questions' | t }} <span class="muted">({{ totalPoints() }} {{ 'exams.points' | t }})</span></h2>
+        <button class="btn btn-outline" (click)="addQuestion()">{{ 'exams.addQuestion' | t }}</button>
+      </div>
+
+      @for (q of questions(); track $index; let qi = $index) {
+        <div class="card question-card">
+          <div class="q-head">
+            <strong>Q{{ qi + 1 }}</strong>
+            <select [(ngModel)]="q.questionType" (ngModelChange)="onTypeChange(q)">
+              <option value="Mcq">{{ 'exams.type.Mcq' | t }}</option>
+              <option value="TrueFalse">{{ 'exams.type.TrueFalse' | t }}</option>
+              <option value="ShortAnswer">{{ 'exams.type.ShortAnswer' | t }}</option>
+              <option value="Essay">{{ 'exams.type.Essay' | t }}</option>
+            </select>
+            <input class="points" type="number" min="0.5" step="0.5" [(ngModel)]="q.points"
+                   [attr.aria-label]="'exams.points' | t" />
+            <button class="btn btn-outline btn-small danger" (click)="removeQuestion(qi)">
+              {{ 'exams.remove' | t }}
+            </button>
+          </div>
+
+          <textarea rows="2" [(ngModel)]="q.questionText" [placeholder]="'exams.questionText' | t"></textarea>
+
+          @switch (q.questionType) {
+            @case ('Mcq') {
+              <div class="options">
+                <span class="muted small">{{ 'exams.options' | t }}</span>
+                @for (option of q.options; track $index; let oi = $index) {
+                  <div class="option-row">
+                    <input type="radio" [name]="'correct-' + qi" [checked]="option.isCorrect"
+                           (change)="setCorrect(q, oi)" [attr.aria-label]="'exams.correct' | t" />
+                    <input class="option-text" [(ngModel)]="option.optionText" />
+                    <button class="btn btn-outline btn-small danger" (click)="q.options.splice(oi, 1)">×</button>
+                  </div>
+                }
+                <button class="btn btn-outline btn-small" (click)="q.options.push({ optionText: '', isCorrect: false })">
+                  {{ 'exams.addOption' | t }}
+                </button>
+              </div>
+            }
+            @case ('TrueFalse') {
+              <div class="field inline">
+                <label>{{ 'exams.correctAnswer' | t }}</label>
+                <select [(ngModel)]="q.correctAnswer">
+                  <option value="true">{{ 'exams.correct' | t }} ✓ (True)</option>
+                  <option value="false">✗ (False)</option>
+                </select>
+              </div>
+            }
+            @case ('ShortAnswer') {
+              <div class="field inline">
+                <label>{{ 'exams.expectedAnswer' | t }}</label>
+                <input [(ngModel)]="q.correctAnswer" />
+              </div>
+            }
+          }
+        </div>
+      }
+    }
+
+    <div class="save-row">
+      <button class="btn" [disabled]="!valid() || saving()" (click)="submit()">
+        {{ (saving() ? 'common.saving' : 'exams.save') | t }}
+      </button>
+    </div>
+  `,
+  styles: `
+    .form-card { max-width: 780px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
+    .field textarea, .field input, .field select { width: 100%; }
+    .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; max-width: 780px; }
+    .question-card { max-width: 780px; margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }
+    .q-head { display: flex; gap: 0.6rem; align-items: center; }
+    .q-head select { border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+    .q-head .points { width: 80px; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+    .q-head .danger { margin-inline-start: auto; }
+    textarea { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; font-family: inherit; }
+    .options { display: grid; gap: 0.4rem; }
+    .option-row { display: flex; gap: 0.5rem; align-items: center; }
+    .option-text { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
+    .danger { color: var(--danger); border-color: var(--danger); }
+    .inline { margin: 0; }
+    .small { font-size: 0.8rem; }
+    .save-row { max-width: 780px; display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+  `,
+})
+export class ExamFormPage {
+  readonly id = input<string | undefined>();
+
+  private readonly api = inject(ExamsApi);
+  private readonly coursesApi = inject(CoursesApi);
+  private readonly groupsApi = inject(GroupsApi);
+  private readonly router = inject(Router);
+
+  protected readonly saving = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly courses = signal<Course[]>([]);
+  protected readonly allGroups = signal<Group[]>([]);
+  protected readonly questions = signal<QuestionDraft[]>([]);
+  protected readonly frozen = signal(false);
+
+  protected courseId = '';
+  protected groupId: string | null = null;
+  protected title = '';
+  protected description: string | null = null;
+  protected durationMinutes = 30;
+  protected availableFrom: string | null = null;
+  protected availableTo: string | null = null;
+  protected status: AssessmentStatus = 'Draft';
+
+  protected readonly courseGroups = computed(() =>
+    this.allGroups().filter((g) => g.courseId === this.courseId),
+  );
+
+  protected totalPoints(): number {
+    return this.questions().reduce((sum, q) => sum + (Number(q.points) || 0), 0);
+  }
+
+  protected valid(): boolean {
+    if (!this.title.trim() || !this.courseId) return false;
+    if (this.frozen()) return true;
+    return this.questions().every((q) => {
+      if (!q.questionText.trim() || q.points <= 0) return false;
+      if (q.questionType === 'Mcq')
+        return q.options.length >= 2 &&
+          q.options.filter((o) => o.isCorrect).length === 1 &&
+          q.options.every((o) => o.optionText.trim());
+      if (q.questionType === 'TrueFalse') return q.correctAnswer === 'true' || q.correctAnswer === 'false';
+      return true;
+    });
+  }
+
+  constructor() {
+    this.coursesApi.list(1, 100).subscribe((r) => this.courses.set(r.items));
+    this.groupsApi.list(1, 100).subscribe((r) => this.allGroups.set(r.items));
+
+    effect(() => {
+      const examId = this.id();
+      if (!examId) return;
+      this.api.get(examId).subscribe((exam) => {
+        this.courseId = exam.courseId;
+        this.groupId = exam.groupId;
+        this.title = exam.title;
+        this.description = exam.description;
+        this.durationMinutes = exam.durationMinutes;
+        this.availableFrom = exam.availableFromUtc?.slice(0, 16) ?? null;
+        this.availableTo = exam.availableToUtc?.slice(0, 16) ?? null;
+        this.status = exam.status;
+        this.questions.set(exam.questions.map((q) => ({
+          questionType: q.questionType,
+          questionText: q.questionText,
+          points: q.points,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          options: q.options.map((o) => ({ optionText: o.optionText, isCorrect: o.isCorrect })),
+        })));
+      });
+      this.api.results(examId).subscribe((r) => this.frozen.set(r.attemptCount > 0));
+    });
+  }
+
+  addQuestion(): void {
+    this.questions.update((list) => [
+      ...list,
+      {
+        questionType: 'Mcq',
+        questionText: '',
+        points: 1,
+        correctAnswer: null,
+        explanation: null,
+        options: [
+          { optionText: '', isCorrect: true },
+          { optionText: '', isCorrect: false },
+        ],
+      },
+    ]);
+  }
+
+  removeQuestion(index: number): void {
+    this.questions.update((list) => list.filter((_, i) => i !== index));
+  }
+
+  onTypeChange(question: QuestionDraft): void {
+    if (question.questionType === 'Mcq' && question.options.length === 0) {
+      question.options = [
+        { optionText: '', isCorrect: true },
+        { optionText: '', isCorrect: false },
+      ];
+    }
+    if (question.questionType === 'TrueFalse') question.correctAnswer = 'true';
+    if (question.questionType === 'Essay') question.correctAnswer = null;
+  }
+
+  setCorrect(question: QuestionDraft, optionIndex: number): void {
+    question.options = question.options.map((o, i) => ({ ...o, isCorrect: i === optionIndex }));
+  }
+
+  submit(): void {
+    if (!this.valid()) return;
+    this.saving.set(true);
+    this.error.set(null);
+
+    const payload = {
+      courseId: this.courseId,
+      groupId: this.groupId,
+      title: this.title.trim(),
+      description: this.description,
+      durationMinutes: Number(this.durationMinutes),
+      availableFromUtc: this.availableFrom ? new Date(this.availableFrom).toISOString() : null,
+      availableToUtc: this.availableTo ? new Date(this.availableTo).toISOString() : null,
+      status: this.status,
+      questions: this.frozen() ? [] : this.questions().map((q) => ({
+        questionType: q.questionType,
+        questionText: q.questionText.trim(),
+        points: Number(q.points),
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+        options: q.questionType === 'Mcq' ? q.options : [],
+      })),
+    };
+    const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);
+
+    request.subscribe({
+      next: (exam) => void this.router.navigate(['/exams', exam.id, 'results']),
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        const fieldError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : null;
+        this.error.set(fieldError ?? problem?.detail ?? problem?.title ?? 'Saving failed.');
+        this.saving.set(false);
+      },
+    });
+  }
+}

@@ -1,0 +1,264 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Payments;
+using TeacherOS.Domain.Students;
+
+namespace TeacherOS.Application.Payments;
+
+public sealed record CreatePlanRequest(string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
+public sealed record PlanDto(Guid Id, string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
+
+public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc);
+
+public sealed record RecordPaymentRequest(
+    Guid StudentId, Guid? StudentSubscriptionId, decimal Amount,
+    string? PaymentMethod, string? ReferenceNumber, string? Notes);
+
+public sealed record PaymentTransactionDto(
+    Guid Id, Guid StudentId, string StudentName, decimal Amount, string CurrencyCode,
+    DateTime PaymentDateUtc, string? PaymentMethod, string? ReferenceNumber);
+
+/// <summary>Computed live from subscriptions and transactions — never a stale flag.</summary>
+public sealed record StudentPaymentStatusDto(
+    Guid StudentId,
+    string StudentName,
+    decimal ExpectedTotal,
+    decimal PaidTotal,
+    decimal Balance,
+    string Status, // Paid | Partial | Unpaid | NoPlan
+    IReadOnlyList<SubscriptionStatusDto> Subscriptions);
+
+public sealed record SubscriptionStatusDto(
+    Guid SubscriptionId, string PlanName, decimal PlanAmount, BillingCycle BillingCycle,
+    DateTime StartDateUtc, int PeriodsElapsed, decimal Expected, decimal Paid, decimal Balance);
+
+public interface IPaymentService
+{
+    Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default);
+    Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default);
+    Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default);
+    Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default);
+    Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default);
+    Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
+    Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default);
+    Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default);
+}
+
+public sealed class PaymentService(
+    IRepository<PaymentPlan> plans,
+    IRepository<StudentSubscription> subscriptions,
+    IRepository<PaymentTransaction> transactions,
+    IRepository<Student> students,
+    IUnitOfWork unitOfWork,
+    ICurrentUser currentUser,
+    IClock clock,
+    IValidator<CreatePlanRequest> planValidator,
+    IValidator<RecordPaymentRequest> recordValidator) : IPaymentService
+{
+    public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>
+        await plans.Query()
+            .OrderBy(p => p.Name)
+            .Select(p => new PlanDto(p.Id, p.Name, p.Amount, p.CurrencyCode, p.BillingCycle))
+            .ToListAsync(ct);
+
+    public async Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default)
+    {
+        await planValidator.ValidateAndThrowAsync(request, ct);
+        var plan = new PaymentPlan
+        {
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            Name = request.Name.Trim(),
+            Amount = request.Amount,
+            CurrencyCode = request.CurrencyCode.ToUpperInvariant(),
+            BillingCycle = request.BillingCycle
+        };
+        await plans.AddAsync(plan, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return new PlanDto(plan.Id, plan.Name, plan.Amount, plan.CurrencyCode, plan.BillingCycle);
+    }
+
+    public async Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct)
+            ?? throw new NotFoundException(nameof(Student), studentId);
+        var plan = await plans.GetByIdAsync(request.PaymentPlanId, ct)
+            ?? throw new NotFoundException(nameof(PaymentPlan), request.PaymentPlanId);
+
+        var duplicate = await subscriptions.Query().AnyAsync(s =>
+            s.StudentId == studentId && s.PaymentPlanId == plan.Id && s.Status == SubscriptionStatus.Active, ct);
+        if (duplicate)
+            throw new ConflictException("The student already has an active subscription to this plan.");
+
+        await subscriptions.AddAsync(new StudentSubscription
+        {
+            TenantId = student.TenantId,
+            StudentId = student.Id,
+            PaymentPlanId = plan.Id,
+            StartDateUtc = request.StartDateUtc ?? clock.UtcNow
+        }, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default)
+    {
+        var subscription = await subscriptions.GetByIdAsync(subscriptionId, ct)
+            ?? throw new NotFoundException(nameof(StudentSubscription), subscriptionId);
+        subscription.Status = SubscriptionStatus.Ended;
+        subscription.EndDateUtc = clock.UtcNow;
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default)
+    {
+        await recordValidator.ValidateAndThrowAsync(request, ct);
+        var student = await students.GetByIdAsync(request.StudentId, ct)
+            ?? throw new NotFoundException(nameof(Student), request.StudentId);
+
+        if (request.StudentSubscriptionId is { } subscriptionId)
+        {
+            var owns = await subscriptions.Query()
+                .AnyAsync(s => s.Id == subscriptionId && s.StudentId == student.Id, ct);
+            if (!owns)
+                throw new NotFoundException(nameof(StudentSubscription), subscriptionId);
+        }
+
+        var transaction = new PaymentTransaction
+        {
+            TenantId = student.TenantId,
+            StudentId = student.Id,
+            StudentSubscriptionId = request.StudentSubscriptionId,
+            Amount = request.Amount,
+            PaymentDateUtc = clock.UtcNow,
+            PaymentMethod = request.PaymentMethod,
+            ReferenceNumber = request.ReferenceNumber,
+            Notes = request.Notes
+        };
+        await transactions.AddAsync(transaction, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return new PaymentTransactionDto(
+            transaction.Id, student.Id, student.FullName, transaction.Amount,
+            transaction.CurrencyCode, transaction.PaymentDateUtc,
+            transaction.PaymentMethod, transaction.ReferenceNumber);
+    }
+
+    public async Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(
+        int page, int pageSize, Guid? studentId, CancellationToken ct = default)
+    {
+        var query = transactions.Query();
+        if (studentId is not null) query = query.Where(t => t.StudentId == studentId);
+
+        return await query
+            .OrderByDescending(t => t.PaymentDateUtc)
+            .Select(t => new PaymentTransactionDto(
+                t.Id, t.StudentId, t.Student!.FirstName + " " + t.Student.LastName,
+                t.Amount, t.CurrencyCode, t.PaymentDateUtc, t.PaymentMethod, t.ReferenceNumber))
+            .ToPagedResultAsync(page, pageSize, ct);
+    }
+
+    public async Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct)
+            ?? throw new NotFoundException(nameof(Student), studentId);
+        return await ComputeStatusAsync(student.Id, student.FullName, ct);
+    }
+
+    public async Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default)
+    {
+        var subscribed = await subscriptions.Query()
+            .Where(s => s.Status == SubscriptionStatus.Active)
+            .Select(s => new { s.StudentId, Name = s.Student!.FirstName + " " + s.Student.LastName })
+            .Distinct()
+            .ToListAsync(ct);
+
+        var result = new List<StudentPaymentStatusDto>();
+        foreach (var entry in subscribed)
+        {
+            var status = await ComputeStatusAsync(entry.StudentId, entry.Name, ct);
+            if (status.Balance > 0)
+                result.Add(status);
+        }
+        return result.OrderByDescending(s => s.Balance).ToList();
+    }
+
+    private async Task<StudentPaymentStatusDto> ComputeStatusAsync(Guid studentId, string studentName, CancellationToken ct)
+    {
+        var subs = await subscriptions.Query()
+            .Include(s => s.Plan)
+            .Where(s => s.StudentId == studentId)
+            .ToListAsync(ct);
+        var paidBySubscription = await transactions.Query()
+            .Where(t => t.StudentId == studentId)
+            .GroupBy(t => t.StudentSubscriptionId)
+            .Select(g => new { SubscriptionId = g.Key, Total = g.Sum(t => t.Amount) })
+            .ToListAsync(ct);
+        var unlinkedPaid = paidBySubscription.FirstOrDefault(p => p.SubscriptionId == null)?.Total ?? 0m;
+
+        var now = clock.UtcNow;
+        var details = new List<SubscriptionStatusDto>();
+        foreach (var subscription in subs)
+        {
+            var periods = PeriodsElapsed(subscription, now);
+            var expected = periods * subscription.Plan!.Amount;
+            var paid = paidBySubscription.FirstOrDefault(p => p.SubscriptionId == subscription.Id)?.Total ?? 0m;
+            details.Add(new SubscriptionStatusDto(
+                subscription.Id, subscription.Plan.Name, subscription.Plan.Amount,
+                subscription.Plan.BillingCycle, subscription.StartDateUtc,
+                periods, expected, paid, expected - paid));
+        }
+
+        var expectedTotal = details.Sum(d => d.Expected);
+        // Unlinked payments still count toward the student's overall balance.
+        var paidTotal = details.Sum(d => d.Paid) + unlinkedPaid;
+        var balance = expectedTotal - paidTotal;
+        var status = details.Count == 0 ? "NoPlan"
+            : balance <= 0 ? "Paid"
+            : paidTotal > 0 ? "Partial"
+            : "Unpaid";
+
+        return new StudentPaymentStatusDto(
+            studentId, studentName, expectedTotal, paidTotal, Math.Max(0, balance), status, details);
+    }
+
+    /// <summary>Billing periods from the subscription start through "now" (inclusive).</summary>
+    internal static int PeriodsElapsed(StudentSubscription subscription, DateTime nowUtc)
+    {
+        var start = subscription.StartDateUtc;
+        var end = subscription.Status == SubscriptionStatus.Ended && subscription.EndDateUtc is { } ended && ended < nowUtc
+            ? ended
+            : nowUtc;
+        if (end < start) return 0;
+
+        var months = (end.Year - start.Year) * 12 + end.Month - start.Month + 1;
+        return subscription.Plan!.BillingCycle switch
+        {
+            BillingCycle.Monthly => months,
+            BillingCycle.Quarterly => (months + 2) / 3,
+            BillingCycle.OneTime => 1,
+            _ => months
+        };
+    }
+}
+
+public sealed class CreatePlanRequestValidator : AbstractValidator<CreatePlanRequest>
+{
+    public CreatePlanRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+        RuleFor(x => x.Amount).GreaterThan(0);
+        RuleFor(x => x.CurrencyCode).NotEmpty().Length(3);
+    }
+}
+
+public sealed class RecordPaymentRequestValidator : AbstractValidator<RecordPaymentRequest>
+{
+    public RecordPaymentRequestValidator()
+    {
+        RuleFor(x => x.StudentId).NotEmpty();
+        RuleFor(x => x.Amount).GreaterThan(0);
+        RuleFor(x => x.PaymentMethod).MaximumLength(50);
+        RuleFor(x => x.ReferenceNumber).MaximumLength(100);
+        RuleFor(x => x.Notes).MaximumLength(1000);
+    }
+}

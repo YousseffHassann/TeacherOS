@@ -1,0 +1,115 @@
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Ai;
+using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Common;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Notifications;
+using TeacherOS.Domain.Payments;
+using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Teachers;
+using TeacherOS.Domain.Tenancy;
+
+namespace TeacherOS.Infrastructure.Persistence;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvider tenantProvider)
+    : DbContext(options)
+{
+    private readonly ITenantProvider _tenantProvider = tenantProvider;
+
+    // Referenced from query filter lambdas; EF re-binds them to the current
+    // context instance per query, which makes the filters per-request dynamic.
+    private Guid CurrentTenantId => _tenantProvider.TenantId ?? Guid.Empty;
+    private bool BypassTenantScope => _tenantProvider.BypassTenantScope;
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<TeacherProfile> TeacherProfiles => Set<TeacherProfile>();
+    public DbSet<Student> Students => Set<Student>();
+    public DbSet<Parent> Parents => Set<Parent>();
+    public DbSet<StudentParent> StudentParents => Set<StudentParent>();
+    public DbSet<StudentQrCode> StudentQrCodes => Set<StudentQrCode>();
+    public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<Course> Courses => Set<Course>();
+    public DbSet<Group> Groups => Set<Group>();
+    public DbSet<GroupStudent> GroupStudents => Set<GroupStudent>();
+    public DbSet<Lesson> Lessons => Set<Lesson>();
+    public DbSet<LessonResource> LessonResources => Set<LessonResource>();
+    public DbSet<AttendanceSession> AttendanceSessions => Set<AttendanceSession>();
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+    public DbSet<AssignmentSubmission> AssignmentSubmissions => Set<AssignmentSubmission>();
+    public DbSet<Exam> Exams => Set<Exam>();
+    public DbSet<ExamQuestion> ExamQuestions => Set<ExamQuestion>();
+    public DbSet<ExamOption> ExamOptions => Set<ExamOption>();
+    public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
+    public DbSet<ExamAnswer> ExamAnswers => Set<ExamAnswer>();
+    public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();
+    public DbSet<StudentSubscription> StudentSubscriptions => Set<StudentSubscription>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
+    public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        ApplyGlobalFilters(modelBuilder);
+    }
+
+    /// <summary>
+    /// Applies soft-delete and tenant-scoping query filters to every entity that opts in
+    /// through <see cref="ISoftDeletable"/> / <see cref="ITenantOwned"/>. Centralizing this
+    /// here means no service can forget a TenantId predicate.
+    /// </summary>
+    private void ApplyGlobalFilters(ModelBuilder modelBuilder)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            var clrType = entityType.ClrType;
+            var softDeletable = typeof(ISoftDeletable).IsAssignableFrom(clrType);
+            var tenantOwned = typeof(ITenantOwned).IsAssignableFrom(clrType);
+
+            // Users are looked up at login before any tenant context exists,
+            // so they are soft-delete filtered only (TenantId is checked in services).
+            if (clrType == typeof(User)) tenantOwned = false;
+
+            if (!softDeletable && !tenantOwned) continue;
+
+            var method = typeof(AppDbContext)
+                .GetMethod(nameof(SetEntityFilter), BindingFlags.NonPublic | BindingFlags.Instance)!
+                .MakeGenericMethod(clrType);
+            method.Invoke(this, [modelBuilder, softDeletable, tenantOwned]);
+        }
+    }
+
+    private void SetEntityFilter<TEntity>(ModelBuilder modelBuilder, bool softDeletable, bool tenantOwned)
+        where TEntity : class
+    {
+        if (softDeletable && tenantOwned)
+        {
+            modelBuilder.Entity<TEntity>().HasQueryFilter(e =>
+                !EF.Property<bool>(e, nameof(ISoftDeletable.IsDeleted)) &&
+                (BypassTenantScope || EF.Property<Guid>(e, nameof(ITenantOwned.TenantId)) == CurrentTenantId));
+        }
+        else if (softDeletable)
+        {
+            modelBuilder.Entity<TEntity>().HasQueryFilter(e =>
+                !EF.Property<bool>(e, nameof(ISoftDeletable.IsDeleted)));
+        }
+        else
+        {
+            modelBuilder.Entity<TEntity>().HasQueryFilter(e =>
+                BypassTenantScope || EF.Property<Guid>(e, nameof(ITenantOwned.TenantId)) == CurrentTenantId);
+        }
+    }
+}

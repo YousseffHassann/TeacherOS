@@ -1,0 +1,231 @@
+# TeacherOS
+
+Multi-tenant SaaS for private teachers and small education centers.
+**Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · EF Core.
+
+**Documentation:** [technical docs](docs/TECHNICAL.md) ·
+[teacher manual](docs/manuals/teacher-manual.md) ·
+[student manual (EN/AR)](docs/manuals/student-manual.md) ·
+[parent manual (EN/AR)](docs/manuals/parent-manual.md) ·
+[promotion kit](docs/PROMOTION.md)
+
+## Repository layout
+
+```
+├── src/
+│   ├── TeacherOS.Domain/           # Entities, enums, domain rules (no dependencies)
+│   ├── TeacherOS.Application/      # Use cases, DTOs, FluentValidation, abstractions (ports)
+│   ├── TeacherOS.Infrastructure/   # EF Core/SQL Server, JWT, ECDSA licensing, QR codes (adapters)
+│   └── TeacherOS.Api/              # Controllers, middleware, composition root
+├── web/                            # Angular 21 SPA (standalone components, signals, zoneless)
+├── tools/TeacherOS.LicenseGen/     # Vendor tool: signs 3-month serial numbers
+├── tests/TeacherOS.UnitTests/      # xUnit: licensing, auth, QR rotation
+└── docker-compose.yml              # SQL Server 2022
+```
+
+## Run it
+
+```bash
+# 1. SQL Server
+docker compose up -d
+
+# 2. API (http://localhost:5080, Swagger UI at /swagger)
+dotnet run --project src/TeacherOS.Api
+
+# 3. SPA (http://localhost:4200)
+cd web && npm start
+```
+
+Migrations and seed data run automatically at API startup.
+
+**Seeded accounts**
+
+| Account | Email | Password |
+|---|---|---|
+| Platform admin | `admin@teacheros.local` | `Admin123!` |
+| Demo teacher | `teacher@demo.local` | `Teacher123!` |
+
+## Security architecture
+
+- **JWT access tokens (60 min) + rotating refresh tokens (14 days).** Refresh tokens are
+  stored as SHA-256 hashes and revoked on every rotation; login failures never reveal
+  whether the email exists.
+- **Multi-tenancy by construction.** Entities marked `ITenantOwned` get an EF Core global
+  query filter bound to the caller's `tenant_id` claim — no service can forget a
+  `TenantId` predicate. `PlatformAdmin` bypasses the scope, soft-deleted rows are
+  filtered the same way.
+- **RBAC.** Roles: PlatformAdmin, CenterAdmin, Teacher, Student, Parent — enforced by
+  controller policies and mirrored by Angular route guards.
+- **Central error handling.** All exceptions map to RFC 9457 ProblemDetails
+  (validation → 400 with field errors, not-found → 404, conflicts → 409); internals never
+  leak in 500s.
+
+## Serial-number licensing (3-month renewal)
+
+Serials are ECDSA-P256-signed: `TOS1.<payload>.<signature>` where the payload embeds
+customer, issue date and expiry (issue + 3 months). The API ships only the **public key**
+(`License:PublicKey`); serials are minted by the vendor tool holding the private key, so
+customers cannot forge or extend them. `LicenseEnforcementMiddleware` rejects all API
+traffic with a ProblemDetails 403 once the serial expires (health/docs/license-status
+stay reachable), and the SPA shows a renewal banner in the last 14 days.
+
+```bash
+# one-time: create a key pair
+dotnet run --project tools/TeacherOS.LicenseGen -- keygen
+
+# issue a serial valid for 3 months, then paste into appsettings License:SerialNumber
+dotnet run --project tools/TeacherOS.LicenseGen -- issue --private-key <base64> --customer "Center name"
+```
+
+A dev key pair is checked in under `tools/keys/` (gitignored) and a dev serial is wired
+into `appsettings.json`. **Production:** keep the private key offline, ship serials per
+customer, and prefer environment variables / user-secrets for the serial.
+
+## Student QR passes (monthly renewal)
+
+Each student has a QR pass valid for one calendar month
+(`GET /api/v1/students/{id}/qr-code`, printable PNG at `…/qr-code/image`). The code
+embeds an opaque 256-bit token (`TOSQR1:<token>`) — no student data. Renewal is lazy:
+the first request in a new month mints a fresh token; every older token is outside its
+validity window and rejected on scan. Lost/leaked passes can be revoked instantly via
+`POST …/qr-code/regenerate`. Teachers validate scans at
+`POST /api/v1/attendance/qr-checkin` (UI: **QR Check-in** page).
+
+## Protected lesson content (videos, PDFs, documents)
+
+Uploaded lesson files are protected against link-sharing and casual downloading:
+
+- Files live in a **private storage root** (`Storage:RootPath`, gitignored) under random
+  GUID names — no static-file middleware ever serves them, so there is **no direct URL**.
+- Playback requires a **grant**: `POST /api/v1/lessons/resources/{id}/access` checks the
+  caller (teachers: tenant scope; students: active enrollment in the lesson's group and
+  the lesson must be published) and returns a stream URL carrying an **HMAC token bound
+  to that resource and that user, valid for 2 hours**. A shared URL dies the same
+  afternoon; a tampered one fails constant-time signature checks.
+- The stream endpoint supports HTTP Range (seeking) and serves inline only — there is
+  deliberately **no download endpoint** for media. Uploads are whitelisted by extension
+  (mp4/webm/pdf/docx/pptx/images, 500 MB cap) with server-assigned content types.
+- The Angular player blocks context menu / download control / picture-in-picture and
+  overlays a **moving watermark of the viewer's email**, deterring screen recording.
+
+Honest limit: nothing on the open web can stop a determined screen recorder — that would
+need platform DRM (Widevine/FairPlay). This design ensures there is simply no stealable
+file URL, and any capture is watermarked with the viewer's identity.
+
+## Arabic / English (i18n + RTL)
+
+The SPA is fully bilingual. A runtime dictionary service ([i18n.ts](web/src/app/core/i18n.ts))
+drives every label through the `| t` pipe; the toggle in the sidebar (and on the login
+page) switches language instantly, persists the choice, and flips the whole document to
+**RTL** for Arabic (`dir="rtl"` + logical CSS properties). Add keys in one file to extend.
+
+## Tests
+
+```bash
+dotnet test          # 22 tests: license signature/expiry/tampering, QR rotation, auth flows
+```
+
+## Roadmap status
+
+**Phase 1 — done:** auth + refresh rotation, tenancy, RBAC, error handling, serial-number
+licensing, monthly student QR passes, student CRUD.
+
+**Phase 2 — done:** full parent CRUD + student↔parent linking (with relationship types),
+subjects, course CRUD, group CRUD with capacity + schedule, bulk student enrollment
+(idempotent, capacity-enforced, drop/re-activate with history), Angular pages for all of
+it. Deferred: `CourseTeachers` assignment (solo-teacher tenants don't need it; add via
+migration when center multi-teacher management lands).
+
+**Phase 3 — done:** lessons (CRUD, publish/draft, group or course-wide visibility),
+protected resource uploads + token-guarded streaming (see above), external links,
+attendance sessions with a fast-entry roster grid, bulk mark upsert, QR-scan check-in
+that marks Present directly in a session, per-student attendance summary widget.
+Plus cross-cutting: full Arabic/English UI with RTL.
+
+**Phase 4 — done:** assignments (CRUD, due dates, text submissions with late detection,
+resubmit-until-graded, grading roster including missing students, score+feedback) and the
+exam engine (builder with MCQ / true-false / short-answer / essay, availability windows,
+duration with deadline enforcement, one-attempt rule, auto-grading of objective questions,
+manual grading with total recompute, results analytics with per-question stats). Student
+portal accounts can be created from the student page (Student role, tenant-bound). Grade
+summaries combine assignment + exam percentages. Exam questions freeze once attempts exist.
+
+**Phase 5 — done:** student portal (`/portal`: dashboard, published lessons with the
+protected watermarked player, assignment submission with resubmit-until-graded, exam
+taking with a live countdown + auto-submit at the deadline, grades) and parent portal
+(`/family`: per-child attendance, missing-homework count, average grade, latest grades,
+payment placeholder). Portal accounts for students *and* parents are created from the
+teacher app. Routing is role-aware: each role lands on and is confined to its own area
+(staff → `/dashboard`, Student → `/portal`, Parent → `/family`). Every portal query
+resolves the caller's own profile server-side — ids in URLs can't reach other people's
+data.
+
+| Demo portal logins | Email | Password |
+|---|---|---|
+| Student (Ali) | `ali@student.local` | `Student123` |
+| Parent (Mona) | `mona@parent.local` | `Parent123` |
+
+**Phase 6 — done:** payments (plans with monthly/quarterly/one-time cycles, student
+subscriptions, transaction recording, **live-computed** paid/partial/unpaid status and
+overdue list — expected = elapsed periods × plan amount, never a stale flag),
+notifications (in-app inbox with bell in all three layouts behind an
+`INotificationDispatcher` abstraction for future email/WhatsApp; announcements to a group
+or everyone; payment reminders to overdue families; homework reminders to non-submitters;
+**automatic absence alerts to parents** on transitions into Absent), and reports
+(per-group attendance rate, homework completion, exam average). Teacher dashboard and
+parent portal overdue/missing counts are now real.
+
+**Phase 7 — done:** AI tools behind a provider abstraction (`IAiCompletionProvider`):
+exam generator (strict-JSON output parsed straight into the exam builder as a **Draft**),
+homework generator (creates a draft assignment), lesson summary generator, parent-message
+drafts and student insights (both grounded in the student's **live** attendance/grades/
+payment facts). Every output is editable before use — nothing auto-publishes or
+auto-sends. All generations are stored as history. Endpoints are rate-limited
+(10 generations/min/user). Output language follows the UI (Arabic or English).
+
+**AI provider:** the real integration uses the official Anthropic C# SDK
+(model `claude-opus-4-8`, adaptive thinking). Set `ANTHROPIC_API_KEY` (or `Ai:ApiKey`)
+to enable it; without a key a deterministic **stub provider** returns clearly-labeled
+sample output so the whole flow works offline. `Ai:Provider` can force
+`Anthropic`/`Stub`/`Auto`.
+
+**Phase 8 — done:** production hardening on top of what the architecture already
+guaranteed (tenant isolation, RBAC, validation, ProblemDetails, audit columns):
+
+- **Fail-fast production guards** — the app refuses to boot with
+  `ASPNETCORE_ENVIRONMENT=Production` while any development secret is still in place
+  (dev JWT signing key, dev SA password, empty license serial, default admin password),
+  naming each offender. Crashing loudly beats running exposed.
+- **Transport & headers** — HSTS outside Development, `RequireHttpsMetadata` in
+  production, forwarded-headers support for nginx/traefik, and baseline security headers
+  on every response (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  deny-all CSP). Swagger/OpenAPI is Development-only.
+- **Brute-force protection** — `/api/v1/auth/*` is rate-limited to 15 requests/min per
+  IP (verified: 429 after the window fills). AI endpoints stay at 10 generations/min/user.
+- **Email channel** — `SmtpNotificationDispatcher` behind the existing
+  `INotificationDispatcher` (config section `Smtp`, off by default, BCC delivery,
+  best-effort: SMTP failure logs and never breaks the triggering request).
+- **Observability** — `/health` now checks SQL connectivity; Serilog writes rolling
+  daily files to `logs/` (14-day retention) with `UserId`/`TenantId` stamped on every
+  request-completion line; failed logins and revoked-refresh-token replays are logged
+  as security audit events.
+
+## Production deployment checklist
+
+Set these as environment variables (never in appsettings.json) — the boot guard enforces
+the first four:
+
+| Variable | Value |
+|---|---|
+| `Jwt__SigningKey` | random 64+ chars |
+| `ConnectionStrings__Default` | production SQL Server, non-SA login |
+| `Seed__AdminPassword` | strong initial admin password |
+| `License__SerialNumber` | serial issued by `TeacherOS.LicenseGen` |
+| `ANTHROPIC_API_KEY` | for real AI generation (optional) |
+| `Smtp__Enabled` + `Smtp__Host` … | to turn on email notifications (optional) |
+| `Cors__AllowedOrigins__0` | your SPA's public origin |
+
+Also: terminate TLS at a reverse proxy (forwarded headers are already honored), back up
+the SQL volume (`teacheros-sql-data`) and the `storage/` directory together, keep the
+license private key offline, and build the SPA with `npm run build` pointing
+`environment.apiUrl` at the public API origin.

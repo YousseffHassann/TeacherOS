@@ -1,0 +1,125 @@
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Students;
+
+namespace TeacherOS.Application.Students;
+
+public interface IStudentQrCodeService
+{
+    /// <summary>Returns the student's QR pass for the current month, creating it if the month rolled over.</summary>
+    Task<StudentQrCodeDto> GetOrCreateCurrentAsync(Guid studentId, CancellationToken ct = default);
+
+    /// <summary>Revokes the current month's code and issues a fresh one (e.g. if a card leaked).</summary>
+    Task<StudentQrCodeDto> RegenerateAsync(Guid studentId, CancellationToken ct = default);
+
+    /// <summary>Validates a scanned QR token and resolves the student (for attendance check-in).</summary>
+    Task<QrCheckinResult> ValidateTokenAsync(string token, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Monthly-rotating student QR passes. Validity is bound to the calendar month, so
+/// renewal is automatic and lazy: the first request in a new month mints a new token
+/// and every previously issued token is already outside its validity window.
+/// </summary>
+public sealed class StudentQrCodeService(
+    IRepository<Student> students,
+    IRepository<StudentQrCode> qrCodes,
+    IUnitOfWork unitOfWork,
+    IQrCodeImageGenerator qrImageGenerator,
+    IClock clock) : IStudentQrCodeService
+{
+    /// <summary>Payload prefix so scanners can recognize TeacherOS codes; versioned for future formats.</summary>
+    public const string PayloadPrefix = "TOSQR1:";
+
+    public async Task<StudentQrCodeDto> GetOrCreateCurrentAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct)
+            ?? throw new NotFoundException(nameof(Student), studentId);
+
+        var now = clock.UtcNow;
+        var current = await qrCodes.Query()
+            .Where(q => q.StudentId == studentId
+                        && q.PeriodYear == now.Year
+                        && q.PeriodMonth == now.Month
+                        && !q.IsRevoked)
+            .FirstOrDefaultAsync(ct);
+
+        if (current is null)
+        {
+            current = await IssueAsync(student, now, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+
+        return ToDto(student, current);
+    }
+
+    public async Task<StudentQrCodeDto> RegenerateAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct)
+            ?? throw new NotFoundException(nameof(Student), studentId);
+
+        var now = clock.UtcNow;
+        var actives = await qrCodes.Query()
+            .Where(q => q.StudentId == studentId && !q.IsRevoked && q.ValidToUtc > now)
+            .ToListAsync(ct);
+        foreach (var code in actives)
+            code.IsRevoked = true;
+
+        var fresh = await IssueAsync(student, now, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return ToDto(student, fresh);
+    }
+
+    public async Task<QrCheckinResult> ValidateTokenAsync(string token, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return new QrCheckinResult(false, "Empty QR payload.", null, null, null);
+
+        // Accept both the raw token and the full scanned payload with prefix.
+        if (token.StartsWith(PayloadPrefix, StringComparison.Ordinal))
+            token = token[PayloadPrefix.Length..];
+
+        var code = await qrCodes.Query()
+            .Include(q => q.Student)
+            .FirstOrDefaultAsync(q => q.Token == token, ct);
+
+        if (code?.Student is null)
+            return new QrCheckinResult(false, "Unknown QR code.", null, null, null);
+        if (code.IsRevoked)
+            return new QrCheckinResult(false, "QR code has been revoked.", null, null, null);
+        if (!code.IsValidAt(clock.UtcNow))
+            return new QrCheckinResult(false, "QR code has expired. Ask for the renewed monthly code.", null, null, null);
+        if (!code.Student.IsActive)
+            return new QrCheckinResult(false, "Student is inactive.", null, null, null);
+
+        return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.GradeLevel);
+    }
+
+    private async Task<StudentQrCode> IssueAsync(Student student, DateTime utcNow, CancellationToken ct)
+    {
+        var periodStart = new DateTime(utcNow.Year, utcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var code = new StudentQrCode
+        {
+            TenantId = student.TenantId,
+            StudentId = student.Id,
+            Token = TokenGenerator.CreateUrlSafeToken(32),
+            PeriodYear = utcNow.Year,
+            PeriodMonth = utcNow.Month,
+            ValidFromUtc = periodStart,
+            ValidToUtc = periodStart.AddMonths(1),
+            CreatedAtUtc = utcNow
+        };
+        await qrCodes.AddAsync(code, ct);
+        return code;
+    }
+
+    private StudentQrCodeDto ToDto(Student student, StudentQrCode code)
+    {
+        var png = qrImageGenerator.GeneratePng(PayloadPrefix + code.Token);
+        return new StudentQrCodeDto(
+            student.Id, student.FullName, code.Token,
+            code.PeriodYear, code.PeriodMonth, code.ValidFromUtc, code.ValidToUtc,
+            Convert.ToBase64String(png));
+    }
+}

@@ -1,0 +1,74 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { Observable, tap } from 'rxjs';
+import { environment } from '../../environments/environment';
+import { AuthResponse, UserSummary } from './models';
+import { TokenStore } from './token-store';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly http = inject(HttpClient);
+  private readonly store = inject(TokenStore);
+  private readonly router = inject(Router);
+
+  private readonly userSignal = signal<UserSummary | null>(this.store.user);
+
+  readonly user = this.userSignal.asReadonly();
+  readonly isAuthenticated = computed(() => this.userSignal() !== null);
+
+  login(email: string, password: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/login`, { email, password })
+      .pipe(tap((response) => this.persist(response)));
+  }
+
+  register(payload: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    password: string;
+    tenantName: string;
+  }): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/register`, payload)
+      .pipe(tap((response) => this.persist(response)));
+  }
+
+  refresh(): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/refresh`, {
+        refreshToken: this.store.refreshToken,
+      })
+      .pipe(tap((response) => this.persist(response)));
+  }
+
+  logout(): void {
+    const refreshToken = this.store.refreshToken;
+    if (refreshToken) {
+      // Best-effort server-side revocation; local state is cleared regardless.
+      this.http.post(`${environment.apiUrl}/auth/logout`, { refreshToken }).subscribe();
+    }
+    this.store.clear();
+    this.userSignal.set(null);
+    void this.router.navigateByUrl('/login');
+  }
+
+  hasRole(...roles: string[]): boolean {
+    const user = this.userSignal();
+    return !!user && roles.some((role) => user.roles.includes(role));
+  }
+
+  /** Landing page by role: staff → teacher app, students → portal, parents → family view. */
+  homeUrl(): string {
+    if (this.hasRole('Teacher', 'CenterAdmin', 'PlatformAdmin')) return '/dashboard';
+    if (this.hasRole('Student')) return '/portal';
+    if (this.hasRole('Parent')) return '/family';
+    return '/login';
+  }
+
+  private persist(response: AuthResponse): void {
+    this.store.save(response.accessToken, response.refreshToken, response.user);
+    this.userSignal.set(response.user);
+  }
+}

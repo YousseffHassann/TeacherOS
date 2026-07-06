@@ -1,0 +1,243 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Students;
+
+namespace TeacherOS.Application.Assessments;
+
+public sealed record AssignmentPayload(
+    Guid CourseId,
+    Guid? GroupId,
+    string Title,
+    string? Instructions,
+    DateTime? DueDateUtc,
+    decimal MaxScore,
+    AssessmentStatus Status);
+
+public sealed record AssignmentListItemDto(
+    Guid Id, string Title, string CourseTitle, string? GroupName,
+    DateTime? DueDateUtc, decimal MaxScore, AssessmentStatus Status,
+    int SubmittedCount, int GradedCount);
+
+public sealed record AssignmentDto(
+    Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
+    string Title, string? Instructions, DateTime? DueDateUtc, decimal MaxScore, AssessmentStatus Status);
+
+public sealed record SubmitAssignmentRequest(string TextAnswer);
+
+public sealed record GradeSubmissionRequest(decimal Score, string? Feedback);
+
+/// <summary>One roster row on the grading screen: every targeted student, submitted or not.</summary>
+public sealed record SubmissionRosterEntry(
+    Guid StudentId, string StudentName, Guid? SubmissionId,
+    DateTime? SubmittedAtUtc, SubmissionStatus? Status, string? TextAnswer,
+    decimal? Score, string? Feedback);
+
+public interface IAssignmentService
+{
+    Task<PagedResult<AssignmentListItemDto>> GetPagedAsync(int page, int pageSize, Guid? courseId, Guid? groupId, CancellationToken ct = default);
+    Task<AssignmentDto> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<AssignmentDto> CreateAsync(AssignmentPayload payload, CancellationToken ct = default);
+    Task<AssignmentDto> UpdateAsync(Guid id, AssignmentPayload payload, CancellationToken ct = default);
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<SubmissionRosterEntry>> GetSubmissionsAsync(Guid assignmentId, CancellationToken ct = default);
+    Task GradeAsync(Guid assignmentId, Guid studentId, GradeSubmissionRequest request, CancellationToken ct = default);
+
+    /// <summary>Student endpoint: submit (or resubmit before grading) a text answer.</summary>
+    Task SubmitAsync(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct = default);
+}
+
+public sealed class AssignmentService(
+    IRepository<Assignment> assignments,
+    IRepository<AssignmentSubmission> submissions,
+    IRepository<Course> courses,
+    IRepository<GroupStudent> enrollments,
+    IRepository<Student> students,
+    IUnitOfWork unitOfWork,
+    ICurrentUser currentUser,
+    IClock clock,
+    IValidator<AssignmentPayload> validator) : IAssignmentService
+{
+    public async Task<PagedResult<AssignmentListItemDto>> GetPagedAsync(
+        int page, int pageSize, Guid? courseId, Guid? groupId, CancellationToken ct = default)
+    {
+        var query = assignments.Query();
+        if (courseId is not null) query = query.Where(a => a.CourseId == courseId);
+        if (groupId is not null) query = query.Where(a => a.GroupId == groupId);
+
+        return await query
+            .OrderByDescending(a => a.DueDateUtc ?? a.CreatedAtUtc)
+            .Select(a => new AssignmentListItemDto(
+                a.Id, a.Title, a.Course!.Title, a.Group!.Name,
+                a.DueDateUtc, a.MaxScore, a.Status,
+                a.Submissions.Count,
+                a.Submissions.Count(s => s.Score != null)))
+            .ToPagedResultAsync(page, pageSize, ct);
+    }
+
+    public async Task<AssignmentDto> GetByIdAsync(Guid id, CancellationToken ct = default) =>
+        await assignments.Query()
+            .Where(a => a.Id == id)
+            .Select(a => new AssignmentDto(
+                a.Id, a.CourseId, a.Course!.Title, a.GroupId, a.Group!.Name,
+                a.Title, a.Instructions, a.DueDateUtc, a.MaxScore, a.Status))
+            .FirstOrDefaultAsync(ct)
+        ?? throw new NotFoundException(nameof(Assignment), id);
+
+    public async Task<AssignmentDto> CreateAsync(AssignmentPayload payload, CancellationToken ct = default)
+    {
+        await validator.ValidateAndThrowAsync(payload, ct);
+        _ = await courses.GetByIdAsync(payload.CourseId, ct)
+            ?? throw new NotFoundException(nameof(Course), payload.CourseId);
+
+        var assignment = new Assignment
+        {
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            CourseId = payload.CourseId,
+            GroupId = payload.GroupId,
+            Title = payload.Title.Trim(),
+            Instructions = payload.Instructions,
+            DueDateUtc = payload.DueDateUtc,
+            MaxScore = payload.MaxScore,
+            Status = payload.Status
+        };
+        await assignments.AddAsync(assignment, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetByIdAsync(assignment.Id, ct);
+    }
+
+    public async Task<AssignmentDto> UpdateAsync(Guid id, AssignmentPayload payload, CancellationToken ct = default)
+    {
+        await validator.ValidateAndThrowAsync(payload, ct);
+        var assignment = await assignments.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(nameof(Assignment), id);
+
+        assignment.GroupId = payload.GroupId;
+        assignment.Title = payload.Title.Trim();
+        assignment.Instructions = payload.Instructions;
+        assignment.DueDateUtc = payload.DueDateUtc;
+        assignment.MaxScore = payload.MaxScore;
+        assignment.Status = payload.Status;
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetByIdAsync(id, ct);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        var assignment = await assignments.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(nameof(Assignment), id);
+        assignments.Remove(assignment);
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<SubmissionRosterEntry>> GetSubmissionsAsync(Guid assignmentId, CancellationToken ct = default)
+    {
+        var assignment = await assignments.GetByIdAsync(assignmentId, ct)
+            ?? throw new NotFoundException(nameof(Assignment), assignmentId);
+
+        var targeted = await TargetedStudentsQuery(assignment)
+            .Select(s => new { s.Id, Name = s.FirstName + " " + s.LastName })
+            .OrderBy(s => s.Name)
+            .ToListAsync(ct);
+
+        var submitted = await submissions.Query()
+            .Where(s => s.AssignmentId == assignmentId)
+            .ToDictionaryAsync(s => s.StudentId, ct);
+
+        return targeted.Select(s => submitted.TryGetValue(s.Id, out var sub)
+                ? new SubmissionRosterEntry(s.Id, s.Name, sub.Id, sub.SubmittedAtUtc, sub.Status,
+                    sub.TextAnswer, sub.Score, sub.Feedback)
+                : new SubmissionRosterEntry(s.Id, s.Name, null, null, null, null, null, null))
+            .ToList();
+    }
+
+    public async Task GradeAsync(Guid assignmentId, Guid studentId, GradeSubmissionRequest request, CancellationToken ct = default)
+    {
+        var assignment = await assignments.GetByIdAsync(assignmentId, ct)
+            ?? throw new NotFoundException(nameof(Assignment), assignmentId);
+        if (request.Score < 0 || request.Score > assignment.MaxScore)
+            throw new ConflictException($"Score must be between 0 and {assignment.MaxScore}.");
+
+        var submission = await submissions.Query()
+            .FirstOrDefaultAsync(s => s.AssignmentId == assignmentId && s.StudentId == studentId, ct)
+            ?? throw new NotFoundException("Submission", studentId);
+
+        submission.Score = request.Score;
+        submission.Feedback = request.Feedback;
+        submission.GradedAtUtc = clock.UtcNow;
+        submission.GradedByUserId = currentUser.UserId;
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task SubmitAsync(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.TextAnswer))
+            throw new ConflictException("The answer must not be empty.");
+
+        var assignment = await assignments.GetByIdAsync(assignmentId, ct)
+            ?? throw new NotFoundException(nameof(Assignment), assignmentId);
+        if (assignment.Status != AssessmentStatus.Published)
+            throw new ForbiddenAccessException("This assignment is not accepting submissions.");
+
+        var student = await students.Query()
+            .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
+            ?? throw new ForbiddenAccessException("No student profile is linked to this account.");
+
+        var targeted = await TargetedStudentsQuery(assignment).AnyAsync(s => s.Id == student.Id, ct);
+        if (!targeted)
+            throw new ForbiddenAccessException("You are not enrolled in this assignment's group.");
+
+        var now = clock.UtcNow;
+        var status = assignment.DueDateUtc is { } due && now > due
+            ? SubmissionStatus.Late
+            : SubmissionStatus.Submitted;
+
+        var existing = await submissions.Query()
+            .FirstOrDefaultAsync(s => s.AssignmentId == assignmentId && s.StudentId == student.Id, ct);
+        if (existing is not null)
+        {
+            if (existing.Score is not null)
+                throw new ConflictException("This submission has already been graded.");
+            existing.TextAnswer = request.TextAnswer;
+            existing.SubmittedAtUtc = now;
+            existing.Status = status;
+        }
+        else
+        {
+            await submissions.AddAsync(new AssignmentSubmission
+            {
+                AssignmentId = assignmentId,
+                StudentId = student.Id,
+                TextAnswer = request.TextAnswer,
+                SubmittedAtUtc = now,
+                Status = status
+            }, ct);
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Students targeted by an assignment: the group's active roster, or the whole course.</summary>
+    private IQueryable<Student> TargetedStudentsQuery(Assignment assignment) =>
+        enrollments.Query()
+            .Where(e => e.Status == GroupStudentStatus.Active &&
+                (assignment.GroupId == null
+                    ? e.Group!.CourseId == assignment.CourseId
+                    : e.GroupId == assignment.GroupId))
+            .Select(e => e.Student!)
+            .Distinct();
+}
+
+public sealed class AssignmentPayloadValidator : AbstractValidator<AssignmentPayload>
+{
+    public AssignmentPayloadValidator()
+    {
+        RuleFor(x => x.CourseId).NotEmpty();
+        RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Instructions).MaximumLength(4000);
+        RuleFor(x => x.MaxScore).GreaterThan(0).LessThanOrEqualTo(1000);
+    }
+}

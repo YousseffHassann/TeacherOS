@@ -1,0 +1,45 @@
+using TeacherOS.Domain.Common;
+
+namespace TeacherOS.Domain.Identity;
+
+public class User : AuditableEntity, ISoftDeletable
+{
+    /// <summary>Null for platform administrators, who are not bound to a tenant.</summary>
+    public Guid? TenantId { get; set; }
+    public required string FirstName { get; set; }
+    public required string LastName { get; set; }
+    public required string Email { get; set; }
+    public string? PhoneNumber { get; set; }
+    public required string PasswordHash { get; set; }
+    public bool IsActive { get; set; } = true;
+    public bool IsDeleted { get; set; }
+    public DateTime? LastLoginAtUtc { get; set; }
+
+    public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
+
+    public string FullName => $"{FirstName} {LastName}";
+}
+
+public class Role : BaseEntity
+{
+    public required string Name { get; set; }
+}
+
+public class UserRole : BaseEntity
+{
+    public Guid UserId { get; set; }
+    public Guid RoleId { get; set; }
+    public Role? Role { get; set; }
+}
+
+/// <summary>Well-known role names. Seeded at startup.</summary>
+public static class RoleNames
+{
+    public const string PlatformAdmin = "PlatformAdmin";
+    public const string CenterAdmin = "CenterAdmin";
+    public const string Teacher = "Teacher";
+    public const string Student = "Student";
+    public const string Parent = "Parent";
+
+    public static readonly string[] All = [PlatformAdmin, CenterAdmin, Teacher, Student, Parent];
+}
