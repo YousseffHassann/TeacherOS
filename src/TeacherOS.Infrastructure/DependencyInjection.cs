@@ -72,6 +72,10 @@ public static class DependencyInjection
                 : new StubCompletionProvider();
         });
 
+        // Teacher copilot (agent loop with tools). No stub path — IsAvailable gates the feature.
+        services.AddSingleton<AssistantRuntime>();
+        services.AddScoped<IAssistantAgent, AnthropicAssistantAgent>();
+
         return services;
     }
 }

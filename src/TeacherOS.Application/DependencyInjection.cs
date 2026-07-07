@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IAssistantTools, AssistantTools>();
 
         return services;
     }
