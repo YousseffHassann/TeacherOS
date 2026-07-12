@@ -11,8 +11,8 @@ dist/
 # License signing keys — never commit real private keys
 tools/keys/
 
-# Protected lesson files (private storage root)
-storage/
+# Protected lesson files (private storage root only — a bare `storage/` pattern
+# would also ignore the Storage/ source folder on case-insensitive systems)
 src/TeacherOS.Api/storage/
 
 # OS / IDE
