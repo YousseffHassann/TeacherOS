@@ -143,6 +143,13 @@ public sealed class ExamService(
                 questions.Remove(question);
             exam.Questions.Clear();
             ApplyQuestions(exam, payload.Questions);
+
+            // The new entities carry client-generated ids, so navigation discovery
+            // on the tracked exam would mark them Modified (an UPDATE hitting 0
+            // rows → DbUpdateConcurrencyException). Explicit adds mark each new
+            // question and its options as inserts.
+            foreach (var question in exam.Questions)
+                await questions.AddAsync(question, ct);
         }
 
         await unitOfWork.SaveChangesAsync(ct);
