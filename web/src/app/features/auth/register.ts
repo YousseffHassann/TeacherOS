@@ -1,0 +1,109 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { ApiProblem } from '../../core/models';
+import { AuthService } from '../../core/auth.service';
+import { I18n, TPipe } from '../../core/i18n';
+
+/** Self-service onboarding: creates the tenant + its owner account and signs in. */
+@Component({
+  selector: 'app-register',
+  imports: [ReactiveFormsModule, RouterLink, TPipe],
+  template: `
+    <div class="login-wrap">
+      <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
+        <div class="lang-row">
+          <button type="button" class="lang" (click)="i18n.toggle()">
+            {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
+          </button>
+        </div>
+        <h1>{{ 'auth.registerTitle' | t }}</h1>
+        <p class="muted">{{ 'auth.registerSubtitle' | t }}</p>
+
+        @if (error()) {
+          <div class="alert alert-danger">{{ error() }}</div>
+        }
+
+        <div class="field">
+          <label for="tenantName">{{ 'auth.centerName' | t }}</label>
+          <input id="tenantName" formControlName="tenantName" />
+        </div>
+        <div class="name-row">
+          <div class="field">
+            <label for="firstName">{{ 'auth.firstName' | t }}</label>
+            <input id="firstName" formControlName="firstName" />
+          </div>
+          <div class="field">
+            <label for="lastName">{{ 'auth.lastName' | t }}</label>
+            <input id="lastName" formControlName="lastName" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="email">{{ 'auth.email' | t }}</label>
+          <input id="email" type="email" formControlName="email" autocomplete="username" dir="ltr" />
+        </div>
+        <div class="field">
+          <label for="password">{{ 'auth.password' | t }}</label>
+          <input id="password" type="password" formControlName="password"
+                 autocomplete="new-password" dir="ltr" />
+          <small class="muted">{{ 'auth.passwordHint' | t }}</small>
+        </div>
+
+        <button class="btn" type="submit" [disabled]="form.invalid || loading()">
+          {{ (loading() ? 'auth.registering' : 'auth.register') | t }}
+        </button>
+
+        <a class="muted switch-link" routerLink="/login">{{ 'auth.haveAccount' | t }}</a>
+      </form>
+    </div>
+  `,
+  styles: `
+    .login-wrap { min-height: 100dvh; display: grid; place-items: center; }
+    .login-card { width: min(440px, 92vw); display: flex; flex-direction: column; padding: 2rem 2.2rem 1.8rem; }
+    .name-row { display: flex; gap: 0.8rem; }
+    .name-row .field { flex: 1; min-width: 0; }
+    .name-row input { width: 100%; }
+    .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
+    .switch-link { margin-top: 0.9rem; text-align: center; font-size: 0.85rem; }
+    .lang-row { display: flex; justify-content: flex-end; }
+    .lang {
+      background: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 0.25rem 0.7rem; cursor: pointer; color: var(--ink-soft);
+    }
+    small { display: block; margin-top: 0.3rem; }
+  `,
+})
+export class RegisterPage {
+  private readonly fb = inject(FormBuilder);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  protected readonly i18n = inject(I18n);
+
+  protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  protected readonly form = this.fb.nonNullable.group({
+    tenantName: ['', Validators.required],
+    firstName: ['', Validators.required],
+    lastName: ['', Validators.required],
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required, Validators.minLength(8)]],
+  });
+
+  submit(): void {
+    if (this.form.invalid) return;
+    this.loading.set(true);
+    this.error.set(null);
+
+    this.auth.register(this.form.getRawValue()).subscribe({
+      next: () => void this.router.navigateByUrl(this.auth.homeUrl()),
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        const validation = problem?.errors ? Object.values(problem.errors).flat()[0] : null;
+        this.error.set(validation ?? problem?.detail ?? this.i18n.t('common.error'));
+        this.loading.set(false);
+      },
+    });
+  }
+}

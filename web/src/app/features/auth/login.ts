@@ -50,6 +50,7 @@ import { ThemeService } from '../../core/theme';
         </button>
 
         <a class="muted forgot-link" routerLink="/forgot-password">{{ 'auth.forgot' | t }}</a>
+        <a class="muted forgot-link" routerLink="/register">{{ 'auth.noAccount' | t }}</a>
       </form>
     </div>
   `,
