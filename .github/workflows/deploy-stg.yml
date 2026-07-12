@@ -35,13 +35,14 @@ jobs:
       - name: Restore
         run: dotnet restore src/TeacherOS.Api
 
-      # Self-contained win-x64: works even if the host has no .NET 10 runtime yet.
-      # If your host confirms .NET 10 support, drop the runtime/self-contained flags
-      # to shrink the upload from ~110 MB to ~10 MB.
+      # Self-contained win-x86: MonsterASP app pools run 32-bit (x64 fails to
+      # load with HTTP 500.32 / 0x800700c1). Self-contained also means the host
+      # needs no .NET 10 runtime. If you ever switch the pool to 64-bit, change
+      # this to win-x64 — in-process hosting must match the pool's bitness.
       - name: Publish API
         run: >
           dotnet publish src/TeacherOS.Api -c Release -o ./publish
-          --runtime win-x64 --self-contained true
+          --runtime win-x86 --self-contained true
 
       - name: Bundle frontend into wwwroot
         run: |
