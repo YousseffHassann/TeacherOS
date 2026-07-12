@@ -50,8 +50,6 @@ import { ThemeService } from '../../core/theme';
         </button>
 
         <a class="muted forgot-link" routerLink="/forgot-password">{{ 'auth.forgot' | t }}</a>
-
-        <p class="muted demo-hint" dir="ltr">{{ 'auth.demo' | t }}</p>
       </form>
     </div>
   `,
@@ -81,7 +79,6 @@ import { ThemeService } from '../../core/theme';
       color: transparent;
     }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
-    .demo-hint { font-size: 0.8rem; margin-top: 1rem; text-align: center; }
     .forgot-link { margin-top: 0.7rem; text-align: center; font-size: 0.85rem; }
     .lang-row { display: flex; justify-content: flex-end; gap: 0.4rem; }
     .lang {
