@@ -15,6 +15,9 @@ tools/keys/
 # would also ignore the Storage/ source folder on case-insensitive systems)
 src/TeacherOS.Api/storage/
 
+# Local-only secrets (API keys etc.) — production gets these via the deploy secret
+src/TeacherOS.Api/appsettings.Development.json
+
 # OS / IDE
 .DS_Store
 .vscode/

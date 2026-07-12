@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Messages;
 using Microsoft.Extensions.Options;
@@ -9,14 +11,20 @@ public sealed class AiOptions
 {
     public const string SectionName = "Ai";
 
-    /// <summary>"Auto" (Anthropic when a key is configured, else Stub), "Anthropic", or "Stub".</summary>
+    /// <summary>"Auto" (provider inferred from the key, Stub when none), "Anthropic", "OpenAI", or "Stub".</summary>
     public string Provider { get; set; } = "Auto";
-    /// <summary>Prefer the ANTHROPIC_API_KEY environment variable over putting the key here.</summary>
+    /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY environment variables over putting the key here.</summary>
     public string? ApiKey { get; set; }
     public string Model { get; set; } = "claude-opus-4-8";
 
     public string? ResolveApiKey() =>
-        !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+        !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey
+        : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+            ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+
+    /// <summary>Anthropic keys are "sk-ant-…"; any other key is treated as OpenAI.</summary>
+    public bool KeyLooksAnthropic() =>
+        ResolveApiKey()?.StartsWith("sk-ant-", StringComparison.OrdinalIgnoreCase) == true;
 }
 
 /// <summary>Claude via the official Anthropic SDK. Adaptive thinking, text-only extraction.</summary>
@@ -52,6 +60,48 @@ public sealed class AnthropicCompletionProvider : IAiCompletionProvider
                 $"The model returned no text (stop reason: {response.StopReason}).");
 
         return new AiCompletion(text, response.Model?.ToString() ?? _options.Model);
+    }
+}
+
+/// <summary>GPT via the OpenAI chat-completions REST API (no SDK dependency).</summary>
+public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiCompletionProvider
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(3) };
+
+    public async Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
+    {
+        // Guard against a Claude model name left over in config when the key is OpenAI's.
+        var model = options.Value.Model.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
+            ? "gpt-4o-mini"
+            : options.Value.Model;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/chat/completions");
+        request.Headers.Authorization = new("Bearer", options.Value.ResolveApiKey());
+        request.Content = JsonContent.Create(new
+        {
+            model,
+            max_completion_tokens = prompt.MaxTokens,
+            messages = new object[]
+            {
+                new { role = "system", content = prompt.System },
+                new { role = "user", content = prompt.User },
+            },
+        });
+
+        using var response = await Http.SendAsync(request, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"OpenAI request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+
+        using var json = JsonDocument.Parse(body);
+        var text = json.RootElement.GetProperty("choices")[0]
+            .GetProperty("message").GetProperty("content").GetString();
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException("The model returned no text.");
+
+        var modelName = json.RootElement.TryGetProperty("model", out var m) ? m.GetString() : null;
+        return new AiCompletion(text, modelName ?? model);
     }
 }
 

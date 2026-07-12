@@ -69,17 +69,24 @@ public static class DependencyInjection
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<INotificationDispatcher, CompositeNotificationDispatcher>();
 
-        // AI provider: Anthropic when a key is available, deterministic stub otherwise.
+        // AI provider: picked explicitly, or inferred from the key in "Auto"
+        // (sk-ant-… → Anthropic, any other key → OpenAI, no key → offline stub).
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
         services.AddSingleton<IAiCompletionProvider>(sp =>
         {
             var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            var useAnthropic = options.Provider.Equals("Anthropic", StringComparison.OrdinalIgnoreCase)
-                || (options.Provider.Equals("Auto", StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(options.ResolveApiKey()));
-            return useAnthropic
-                ? ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp)
-                : new StubCompletionProvider();
+            var resolved = options.Provider.ToLowerInvariant() switch
+            {
+                "anthropic" or "openai" or "stub" => options.Provider.ToLowerInvariant(),
+                _ => string.IsNullOrWhiteSpace(options.ResolveApiKey()) ? "stub"
+                    : options.KeyLooksAnthropic() ? "anthropic" : "openai"
+            };
+            return resolved switch
+            {
+                "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp),
+                "openai" => ActivatorUtilities.CreateInstance<OpenAiCompletionProvider>(sp),
+                _ => new StubCompletionProvider()
+            };
         });
 
         return services;
