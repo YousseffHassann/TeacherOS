@@ -1,4 +1,4 @@
-name: Deploy to SmartASP.NET via FTP
+name: Deploy to MonsterASP.NET via FTPS
 
 on:
   push:
@@ -74,9 +74,13 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: /
+          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
+          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
+          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
           local-dir: ./publish/
-          protocol: ftp
+          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
+          # handshake fails on your host.
+          protocol: ftps
           port: 21
           include: |
             app_offline.htm
@@ -96,9 +100,13 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: /
+          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
+          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
+          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
           local-dir: ./publish/
-          protocol: ftp
+          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
+          # handshake fails on your host.
+          protocol: ftps
           port: 21
           exclude: |
             **/.git*
@@ -111,14 +119,16 @@ jobs:
           $ftpServer = "${{ secrets.FTP_SERVER }}"
           $ftpUsername = "${{ secrets.FTP_USERNAME }}"
           $ftpPassword = "${{ secrets.FTP_PASSWORD }}"
+          $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}".Trim('/')
           $fileToDelete = "app_offline.htm"
 
           try {
-            $ftpRequest = [System.Net.FtpWebRequest]::Create("ftp://$ftpServer/$fileToDelete")
+            $ftpRequest = [System.Net.FtpWebRequest]::Create("ftp://$ftpServer/$serverDir/$fileToDelete")
             $ftpRequest.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
             $ftpRequest.Credentials = New-Object System.Net.NetworkCredential($ftpUsername, $ftpPassword)
             $ftpRequest.UseBinary = $true
             $ftpRequest.UsePassive = $true
+            $ftpRequest.EnableSsl = $true  # FTPS, matching the deploy steps
 
             $response = $ftpRequest.GetResponse()
             Write-Host "Successfully deleted $fileToDelete from FTP server"

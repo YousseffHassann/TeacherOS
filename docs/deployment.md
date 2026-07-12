@@ -15,13 +15,31 @@ Any Windows/IIS host with FTP and SQL Server works. Realistic free options:
 | SmartASP.NET | 60-day trial, then paid | The classic choice; same FTP workflow works unchanged. |
 | Azure App Service F1 + Azure SQL free tier | Free, needs card | More setup; use Web Deploy/OIDC instead of FTP if you go this way. |
 
-On the host's panel:
-1. Create the site and note the **FTP server / username / password**.
-2. Create an **MSSQL database** and copy its connection string.
-3. If offered, enable **Always On / preload** — the Telegram poller and
-   in-process schedule only run while IIS keeps the app alive. On free tiers
-   without it, the app cold-starts on the first request after idle (and the
-   Telegram link poller resumes then).
+### MonsterASP quick path
+
+1. **Websites → your site** — note the site name (`siteNNNN`) and public URL
+   (`https://siteNNNN.runasp.net`; free SSL is included). You can attach a
+   custom domain later.
+2. **FTP** — note the FTP hostname shown in the panel (looks like
+   `siteNNNN.ftp.monsterasp.net`), the username (`siteNNNN`) and set/copy the
+   password. The FTP root contains a `wwwroot` folder — that is the IIS site
+   root, and the workflow deploys into it (`FTP_SERVER_DIR` defaults to
+   `/wwwroot/`).
+3. **Databases → MSSQL → create** — the panel shows a ready connection string
+   (server like `dbNNNN.databaseasp.net`). Paste it into the
+   `APPSETTINGS_PRODUCTION` JSON below; append
+   `;TrustServerCertificate=True;Encrypt=True` if it isn't already there.
+4. No runtime setup is needed on the host — the pipeline publishes
+   self-contained, so the app carries its own .NET 10 runtime. (MonsterASP does
+   track new .NET versions quickly; once the panel confirms .NET 10 you can
+   switch the workflow to framework-dependent for ~10× smaller uploads.)
+5. Free-tier apps idle out: the site cold-starts on the first request after a
+   quiet period, and the Telegram link poller resumes at that point. If the
+   panel offers Always-On/preload on your plan, enable it.
+
+For other hosts the steps are the same: create the site + MSSQL DB, grab FTP
+credentials, and if the FTP root is *not* a folder containing `wwwroot`, set a
+repo variable `FTP_SERVER_DIR` (Settings → Variables) with the right path.
 
 ## 2. GitHub setup
 
@@ -31,7 +49,7 @@ On the host's panel:
 
 | Secret | Value |
 |--------|-------|
-| `FTP_SERVER` | e.g. `site1234.smarterasp.net` (host only, no `ftp://`) |
+| `FTP_SERVER` | e.g. `site1234.ftp.monsterasp.net` (host only, no `ftp://`) |
 | `FTP_USERNAME` | FTP user from the panel |
 | `FTP_PASSWORD` | FTP password |
 | `APPSETTINGS_PRODUCTION` | The full JSON below, filled in |
