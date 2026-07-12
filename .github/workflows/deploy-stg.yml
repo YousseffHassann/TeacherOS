@@ -113,29 +113,20 @@ jobs:
             **/.github*
             app_offline.htm
 
-      # Step 4: Remove app_offline.htm so IIS restarts the app
+      # Step 4: Remove app_offline.htm so IIS restarts the app.
+      # curl instead of FtpWebRequest: the latter's FTPS support is flaky
+      # ("protocol violation"), and a failure here MUST fail the run —
+      # otherwise the site silently stays behind the maintenance page.
       - name: Remove app_offline.htm from server to restart IIS
         run: |
-          $ftpServer = "${{ secrets.FTP_SERVER }}"
-          $ftpUsername = "${{ secrets.FTP_USERNAME }}"
-          $ftpPassword = "${{ secrets.FTP_PASSWORD }}"
-          $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}".Trim('/')
-          $fileToDelete = "app_offline.htm"
-
-          try {
-            $ftpRequest = [System.Net.FtpWebRequest]::Create("ftp://$ftpServer/$serverDir/$fileToDelete")
-            $ftpRequest.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
-            $ftpRequest.Credentials = New-Object System.Net.NetworkCredential($ftpUsername, $ftpPassword)
-            $ftpRequest.UseBinary = $true
-            $ftpRequest.UsePassive = $true
-            $ftpRequest.EnableSsl = $true  # FTPS, matching the deploy steps
-
-            $response = $ftpRequest.GetResponse()
-            Write-Host "Successfully deleted $fileToDelete from FTP server"
-            $response.Close()
+          $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}"
+          curl.exe -sS --ssl-reqd --retry 3 --retry-delay 5 `
+            --user "${{ secrets.FTP_USERNAME }}:${{ secrets.FTP_PASSWORD }}" `
+            "ftp://${{ secrets.FTP_SERVER }}$serverDir" `
+            -Q "DELE ${serverDir}app_offline.htm" -o NUL
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to delete app_offline.htm — the site is still offline! Delete it via the host's file manager."
+            exit 1
           }
-          catch {
-            Write-Host "Could not delete $fileToDelete (file may not exist): $($_.Exception.Message)"
-            # Don't fail the build if the file doesn't exist
-          }
+          Write-Host "app_offline.htm removed; IIS will restart the app."
         shell: pwsh
