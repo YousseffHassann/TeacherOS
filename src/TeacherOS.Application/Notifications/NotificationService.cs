@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Payments;
@@ -17,7 +18,12 @@ public sealed record MyNotificationDto(
 
 public sealed record AnnouncementRequest(Guid? GroupId, string Title, string Body);
 
-public sealed record ReminderResultDto(int NotifiedUsers);
+/// <summary>One tap-to-send WhatsApp contact (wa.me link with the message prefilled).</summary>
+public sealed record WhatsAppContactDto(string Name, string Phone, string Link);
+
+public sealed record ReminderResultDto(
+    int NotifiedUsers,
+    IReadOnlyList<WhatsAppContactDto>? WhatsAppContacts = null);
 
 /// <summary>
 /// Channel abstraction: in-app today, email/WhatsApp later. Implementations must be
@@ -59,6 +65,7 @@ public sealed class NotificationService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
+    IOptions<AppOptions> appOptions,
     IValidator<AnnouncementRequest> announcementValidator) : INotificationService
 {
     public async Task<PagedResult<MyNotificationDto>> GetMyAsync(int page, int pageSize, CancellationToken ct = default)
@@ -119,23 +126,26 @@ public sealed class NotificationService(
 
         var count = await CreateAndDispatchAsync(
             NotificationType.Announcement, request.Title.Trim(), request.Body.Trim(), userIds, ct);
-        return new ReminderResultDto(count);
+        var contacts = await FamilyWhatsAppContactsAsync(
+            studentIds, $"{request.Title.Trim()}\n\n{request.Body.Trim()}", ct);
+        return new ReminderResultDto(count, contacts);
     }
 
     public async Task<ReminderResultDto> SendPaymentRemindersAsync(CancellationToken ct = default)
     {
         var overdue = await paymentService.GetOverdueAsync(ct);
         var notified = 0;
+        var contacts = new List<WhatsAppContactDto>();
         foreach (var status in overdue)
         {
+            var message =
+                $"Outstanding balance for {status.StudentName}: {status.Balance:0.##}. Please settle the fees.";
             var userIds = await FamilyUserIdsAsync([status.StudentId], ct);
             notified += await CreateAndDispatchAsync(
-                NotificationType.PaymentReminder,
-                "Payment reminder",
-                $"Outstanding balance for {status.StudentName}: {status.Balance:0.##}. Please settle the fees.",
-                userIds, ct);
+                NotificationType.PaymentReminder, "Payment reminder", message, userIds, ct);
+            contacts.AddRange(await FamilyWhatsAppContactsAsync([status.StudentId], message, ct));
         }
-        return new ReminderResultDto(notified);
+        return new ReminderResultDto(notified, contacts);
     }
 
     public async Task<ReminderResultDto> SendHomeworkRemindersAsync(Guid assignmentId, CancellationToken ct = default)
@@ -159,12 +169,11 @@ public sealed class NotificationService(
 
         var userIds = await FamilyUserIdsAsync(missing, ct);
         var due = assignment.DueDateUtc is { } d ? $" (due {d:yyyy-MM-dd})" : "";
+        var message = $"\"{assignment.Title}\" has not been submitted yet{due}.";
         var count = await CreateAndDispatchAsync(
-            NotificationType.HomeworkReminder,
-            "Homework reminder",
-            $"\"{assignment.Title}\" has not been submitted yet{due}.",
-            userIds, ct);
-        return new ReminderResultDto(count);
+            NotificationType.HomeworkReminder, "Homework reminder", message, userIds, ct);
+        var contacts = await FamilyWhatsAppContactsAsync(missing, message, ct);
+        return new ReminderResultDto(count, contacts);
     }
 
     public async Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default)
@@ -186,6 +195,37 @@ public sealed class NotificationService(
             "Absence alert",
             $"{student.FullName} was marked absent on {sessionDateUtc:yyyy-MM-dd}.",
             parentUserIds, ct);
+    }
+
+    /// <summary>WhatsApp has no send API here — wa.me links let staff tap-to-send the
+    /// same message to each family contact that has a phone number on file.</summary>
+    private async Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(
+        IReadOnlyCollection<Guid> studentIds, string message, CancellationToken ct)
+    {
+        var studentContacts = await students.Query()
+            .Where(s => studentIds.Contains(s.Id) && s.PhoneNumber != null && s.PhoneNumber != "")
+            .Select(s => new { s.FirstName, s.LastName, s.PhoneNumber })
+            .ToListAsync(ct);
+        var parentContacts = await studentParents.Query()
+            .Where(l => studentIds.Contains(l.StudentId))
+            .Join(parents.Query(), l => l.ParentId, p => p.Id,
+                (l, p) => new { p.FirstName, p.LastName, p.PhoneNumber })
+            .Where(p => p.PhoneNumber != null && p.PhoneNumber != "")
+            .Distinct()
+            .ToListAsync(ct);
+
+        var countryCode = appOptions.Value.DefaultPhoneCountryCode;
+        return studentContacts.Concat(parentContacts)
+            .DistinctBy(c => c.PhoneNumber)
+            .Select(c => new
+            {
+                Name = $"{c.FirstName} {c.LastName}",
+                c.PhoneNumber,
+                Link = WhatsAppLink.TryBuild(c.PhoneNumber, countryCode, message)
+            })
+            .Where(c => c.Link is not null)
+            .Select(c => new WhatsAppContactDto(c.Name, c.PhoneNumber!, c.Link!))
+            .ToList();
     }
 
     /// <summary>Portal user ids of the students themselves plus their linked parents.</summary>
@@ -211,7 +251,7 @@ public sealed class NotificationService(
 
         var notification = new Notification
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             Type = type,
             Title = title,
             Message = message,

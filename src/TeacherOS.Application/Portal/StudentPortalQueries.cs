@@ -181,7 +181,7 @@ public sealed class StudentPortalQueries(
 
     private async Task<Student> RequireStudentAsync(CancellationToken ct) =>
         await students.Query().FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
-        ?? throw new ForbiddenAccessException("No student profile is linked to this account.");
+        ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
 
     /// <summary>The student's active group ids and the course ids those groups belong to.</summary>
     private async Task<(HashSet<Guid> GroupIds, HashSet<Guid> CourseIds)> MyScopeAsync(Guid studentId, CancellationToken ct)

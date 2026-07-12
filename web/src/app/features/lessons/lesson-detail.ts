@@ -108,7 +108,7 @@ import { ProtectedPlayer } from './protected-player';
     .file-btn { cursor: pointer; }
     .link-input { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; }
     .type-badge {
-      display: inline-block; background: #eef2fb; color: var(--brand);
+      display: inline-block; background: var(--brand-soft); color: var(--brand);
       border-radius: 6px; padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700;
       margin-inline-end: 0.4rem;
     }

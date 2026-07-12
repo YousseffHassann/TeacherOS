@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Infrastructure.Ai;
 using TeacherOS.Infrastructure.Auth;
@@ -11,6 +12,7 @@ using TeacherOS.Infrastructure.Licensing;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
+using TeacherOS.Infrastructure.Telegram;
 using TeacherOS.Infrastructure.Tenancy;
 
 namespace TeacherOS.Infrastructure;
@@ -54,10 +56,18 @@ public static class DependencyInjection
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
 
-        // Email channel (off unless Smtp:Enabled) — replaces the in-app-only dispatcher;
-        // in-app rows are persisted by the notification service regardless.
+        // Outbound channels (each off unless configured) — replace the in-app-only
+        // dispatcher; in-app rows are persisted by the notification service regardless.
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
-        services.AddScoped<INotificationDispatcher, SmtpNotificationDispatcher>();
+        services.Configure<TelegramOptions>(configuration.GetSection(TelegramOptions.SectionName));
+        services.Configure<AppOptions>(configuration.GetSection(AppOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<TelegramBotClient>();
+        services.AddSingleton<ITelegramSender>(sp => sp.GetRequiredService<TelegramBotClient>());
+        services.AddHostedService<TelegramLinkPollingService>();
+        services.AddScoped<SmtpNotificationDispatcher>();
+        services.AddScoped<TelegramNotificationDispatcher>();
+        services.AddScoped<INotificationDispatcher, CompositeNotificationDispatcher>();
 
         // AI provider: Anthropic when a key is available, deterministic stub otherwise.
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));

@@ -68,7 +68,7 @@ public sealed class PaymentService(
         await planValidator.ValidateAndThrowAsync(request, ct);
         var plan = new PaymentPlan
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             Name = request.Name.Trim(),
             Amount = request.Amount,
             CurrencyCode = request.CurrencyCode.ToUpperInvariant(),
@@ -89,7 +89,7 @@ public sealed class PaymentService(
         var duplicate = await subscriptions.Query().AnyAsync(s =>
             s.StudentId == studentId && s.PaymentPlanId == plan.Id && s.Status == SubscriptionStatus.Active, ct);
         if (duplicate)
-            throw new ConflictException("The student already has an active subscription to this plan.");
+            throw new ConflictException(ValidationMessages.L("The student already has an active subscription to this plan.", "لدى الطالب اشتراك نشط في هذه الخطة بالفعل."));
 
         await subscriptions.AddAsync(new StudentSubscription
         {

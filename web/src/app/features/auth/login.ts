@@ -1,14 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
+import { ThemeService } from '../../core/theme';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, TPipe],
+  imports: [ReactiveFormsModule, RouterLink, TPipe],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -16,6 +17,17 @@ import { I18n, TPipe } from '../../core/i18n';
           <button type="button" class="lang" (click)="i18n.toggle()">
             {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
           </button>
+          <button type="button" class="lang" (click)="theme.toggle()"
+                  [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
+            {{ theme.isDark() ? '☀️' : '🌙' }}
+          </button>
+        </div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+            <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17.5 17.5h.01M20 20h.01"/>
+          </svg>
         </div>
         <h1>Teacher<span class="accent">OS</span></h1>
         <p class="muted">{{ 'auth.subtitle' | t }}</p>
@@ -37,18 +49,47 @@ import { I18n, TPipe } from '../../core/i18n';
           {{ (loading() ? 'auth.signingIn' : 'auth.signin') | t }}
         </button>
 
+        <a class="muted forgot-link" routerLink="/forgot-password">{{ 'auth.forgot' | t }}</a>
+
         <p class="muted demo-hint" dir="ltr">{{ 'auth.demo' | t }}</p>
       </form>
     </div>
   `,
   styles: `
     .login-wrap { min-height: 100dvh; display: grid; place-items: center; }
-    .login-card { width: min(380px, 92vw); display: flex; flex-direction: column; }
-    .accent { color: var(--brand); }
-    .btn { justify-content: center; margin-top: 0.4rem; }
+    .login-card {
+      width: min(400px, 92vw);
+      display: flex; flex-direction: column;
+      padding: 2rem 2.2rem 1.8rem;
+      box-shadow: var(--shadow-2);
+      border-top: 3px solid transparent;
+      border-image: linear-gradient(90deg, var(--brand), var(--brand-2)) 1;
+    }
+    .brand-mark {
+      width: 52px; height: 52px; border-radius: 14px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      color: #fff;
+      margin-bottom: 0.9rem;
+      box-shadow: var(--shadow-1);
+    }
+    h1 { margin-bottom: 0.15rem; }
+    .accent {
+      background: linear-gradient(90deg, var(--brand), var(--brand-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
     .demo-hint { font-size: 0.8rem; margin-top: 1rem; text-align: center; }
-    .lang-row { display: flex; justify-content: flex-end; }
-    .lang { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem 0.7rem; cursor: pointer; color: var(--ink-soft); }
+    .forgot-link { margin-top: 0.7rem; text-align: center; font-size: 0.85rem; }
+    .lang-row { display: flex; justify-content: flex-end; gap: 0.4rem; }
+    .lang {
+      background: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 0.25rem 0.7rem; cursor: pointer; color: var(--ink-soft);
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .lang:hover { background: var(--brand-soft); border-color: var(--brand); }
   `,
 })
 export class LoginPage {
@@ -57,6 +98,7 @@ export class LoginPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly i18n = inject(I18n);
+  protected readonly theme = inject(ThemeService);
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -78,8 +120,15 @@ export class LoginPage {
         void this.router.navigateByUrl(returnUrl);
       },
       error: (response: HttpErrorResponse) => {
+        // Wrong credentials / rate limit get a localized message; anything else shows the server detail.
         const problem = response.error as ApiProblem | null;
-        this.error.set(problem?.detail ?? problem?.title ?? this.i18n.t('auth.failed'));
+        const message =
+          response.status === 401
+            ? this.i18n.t('auth.invalid')
+            : response.status === 429
+              ? this.i18n.t('auth.tooMany')
+              : (problem?.detail ?? problem?.title ?? this.i18n.t('auth.failed'));
+        this.error.set(message);
         this.loading.set(false);
       },
     });

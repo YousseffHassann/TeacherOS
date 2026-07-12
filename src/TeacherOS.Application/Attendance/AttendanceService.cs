@@ -62,7 +62,7 @@ public sealed class AttendanceService(
 
         var session = new AttendanceSession
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             GroupId = group.Id,
             LessonId = request.LessonId,
             SessionDateUtc = request.SessionDateUtc ?? clock.UtcNow,

@@ -66,7 +66,7 @@ public sealed class GroupService(
 
         var group = new Group
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             CourseId = course.Id,
             Name = request.Name.Trim(),
             Capacity = request.Capacity,
@@ -145,8 +145,9 @@ public sealed class GroupService(
             var activeCount = await enrollments.Query()
                 .CountAsync(e => e.GroupId == groupId && e.Status == GroupStudentStatus.Active, ct);
             if (activeCount + toEnroll.Count + reactivated > capacity)
-                throw new ConflictException(
-                    $"Group capacity is {capacity}; this enrollment would exceed it.");
+                throw new ConflictException(ValidationMessages.L(
+                    $"Group capacity is {capacity}; this enrollment would exceed it.",
+                    $"سعة المجموعة {capacity}؛ وهذا التسجيل سيتجاوزها."));
         }
 
         foreach (var studentId in toEnroll)

@@ -35,11 +35,11 @@ public sealed class StudentPortalService(
         var student = await students.GetByIdAsync(studentId, ct)
             ?? throw new NotFoundException(nameof(Student), studentId);
         if (student.UserId is not null)
-            throw new ConflictException("This student already has a portal account.");
+            throw new ConflictException(ValidationMessages.L("This student already has a portal account.", "لدى الطالب حساب بوابة بالفعل."));
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await users.Query().AnyAsync(u => u.Email == email, ct))
-            throw new ConflictException("An account with this email already exists.");
+            throw new ConflictException(ValidationMessages.L("An account with this email already exists.", "يوجد حساب بهذا البريد الإلكتروني بالفعل."));
 
         var user = new User
         {
@@ -82,7 +82,11 @@ public sealed class CreatePortalAccountRequestValidator : AbstractValidator<Crea
         RuleFor(x => x.Password)
             .NotEmpty()
             .MinimumLength(8)
-            .Matches("[A-Za-z]").WithMessage("Password must contain a letter.")
-            .Matches("[0-9]").WithMessage("Password must contain a digit.");
+            .Matches("[A-Za-z]").WithMessage(_ => ValidationMessages.L(
+                "Password must contain a letter.",
+                "يجب أن تحتوي كلمة المرور على حرف."))
+            .Matches("[0-9]").WithMessage(_ => ValidationMessages.L(
+                "Password must contain a digit.",
+                "يجب أن تحتوي كلمة المرور على رقم."));
     }
 }

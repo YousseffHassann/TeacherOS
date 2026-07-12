@@ -110,7 +110,7 @@ public sealed class AiToolsService(
     public async Task<GeneratedTextDto> GenerateSummaryAsync(GenerateSummaryRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.LessonText))
-            throw new ConflictException("Paste the lesson text to summarize.");
+            throw new ConflictException(ValidationMessages.L("Paste the lesson text to summarize.", "الصق نص الدرس المراد تلخيصه."));
 
         var prompt = new AiPrompt(
             AiPromptKind.SummaryText,
@@ -176,7 +176,7 @@ public sealed class AiToolsService(
     {
         var generation = new AiGeneration
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             RequestedByUserId = currentUser.UserId ?? Guid.Empty,
             Type = type,
             InputJson = JsonSerializer.Serialize(request, Json),
@@ -214,10 +214,10 @@ public sealed class AiToolsService(
         }
         catch (JsonException)
         {
-            throw new ConflictException("The AI response was not valid exam JSON. Try again.");
+            throw new ConflictException(ValidationMessages.L("The AI response was not valid exam JSON. Try again.", "استجابة الذكاء الاصطناعي لم تكن بصيغة امتحان صالحة. حاول مرة أخرى."));
         }
         if (envelope?.Questions is not { Count: > 0 })
-            throw new ConflictException("The AI response contained no questions. Try again.");
+            throw new ConflictException(ValidationMessages.L("The AI response contained no questions. Try again.", "استجابة الذكاء الاصطناعي لم تتضمن أي أسئلة. حاول مرة أخرى."));
 
         return envelope.Questions.Select(q => new ExamQuestionPayload(
             ParseType(q.QuestionType),
@@ -297,6 +297,8 @@ public sealed class GenerateExamRequestValidator : AbstractValidator<GenerateExa
         RuleFor(x => x.GradeLevel).NotEmpty().MaximumLength(50);
         RuleFor(x => x.Topic).NotEmpty().MaximumLength(200);
         RuleFor(x => x.QuestionCount).InclusiveBetween(1, 30);
-        RuleFor(x => x.QuestionTypes).NotEmpty().WithMessage("Pick at least one question type.");
+        RuleFor(x => x.QuestionTypes).NotEmpty().WithMessage(_ => ValidationMessages.L(
+            "Pick at least one question type.",
+            "اختر نوعًا واحدًا من الأسئلة على الأقل."));
     }
 }

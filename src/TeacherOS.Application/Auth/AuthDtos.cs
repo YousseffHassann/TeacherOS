@@ -23,3 +23,15 @@ public sealed record AuthResponse(
     string RefreshToken,
     int ExpiresIn,
     UserSummaryDto User);
+
+public sealed record ForgotPasswordRequest(string Email);
+
+/// <summary>Either <paramref name="Token"/> (email link) or <paramref name="Email"/> +
+/// <paramref name="Code"/> (Telegram code) identifies the reset request.</summary>
+public sealed record ResetPasswordRequest(string? Token, string? Email, string? Code, string NewPassword);
+
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+public sealed record TelegramStatusDto(bool Configured, bool Linked, string? BotUsername);
+
+public sealed record TelegramLinkCodeDto(string Code, string DeepLink, int ExpiresInMinutes);

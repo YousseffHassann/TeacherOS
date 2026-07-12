@@ -1,0 +1,52 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Notifications;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Notifications;
+
+namespace TeacherOS.Infrastructure.Notifications;
+
+/// <summary>
+/// Telegram leg of notification dispatch: recipients who linked a chat get the
+/// notification as a bot message. Best-effort — in-app rows are already saved.
+/// </summary>
+public sealed class TelegramNotificationDispatcher(
+    IRepository<User> users,
+    ITelegramSender telegram,
+    ILogger<TelegramNotificationDispatcher> logger) : INotificationDispatcher
+{
+    public async Task DispatchAsync(
+        Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        if (!telegram.IsConfigured || userIds.Count == 0) return;
+
+        var chatIds = await users.Query()
+            .Where(u => userIds.Contains(u.Id) && u.IsActive && u.TelegramChatId != null)
+            .Select(u => u.TelegramChatId!.Value)
+            .ToListAsync(ct);
+        if (chatIds.Count == 0) return;
+
+        var text = $"📢 {notification.Title}\n\n{notification.Message}";
+        var sent = 0;
+        foreach (var chatId in chatIds)
+            if (await telegram.SendAsync(chatId, text, ct))
+                sent++;
+
+        logger.LogInformation("Telegram notification {Type} delivered to {Sent}/{Total} linked chat(s)",
+            notification.Type, sent, chatIds.Count);
+    }
+}
+
+/// <summary>Fans dispatch out to every configured channel; each leg is independent.</summary>
+public sealed class CompositeNotificationDispatcher(
+    SmtpNotificationDispatcher smtp,
+    TelegramNotificationDispatcher telegram) : INotificationDispatcher
+{
+    public async Task DispatchAsync(
+        Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        await smtp.DispatchAsync(notification, userIds, ct);
+        await telegram.DispatchAsync(notification, userIds, ct);
+    }
+}

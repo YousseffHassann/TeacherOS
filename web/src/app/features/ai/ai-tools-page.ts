@@ -304,7 +304,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
       border: 1px solid var(--line); background: var(--card); border-radius: 999px;
       padding: 0.4rem 1rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--ink-soft);
     }
-    .tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .tab.active { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
     .form-card { max-width: 780px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
     .field input, .field select, .field textarea { width: 100%; }
@@ -314,7 +314,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
       border: 1px solid var(--line); border-radius: 999px; padding: 0.3rem 0.9rem;
       cursor: pointer; font-size: 0.88rem; color: var(--ink-soft);
     }
-    .chip.on { background: #eef2fb; border-color: var(--brand); color: var(--brand); font-weight: 600; }
+    .chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
     .result { margin-top: 1rem; }
     .q { border-top: 1px solid var(--line); padding: 0.7rem 0; }
     .q p { margin: 0.25rem 0; }

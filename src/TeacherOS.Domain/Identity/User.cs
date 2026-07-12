@@ -15,6 +15,12 @@ public class User : AuditableEntity, ISoftDeletable
     public bool IsDeleted { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }
 
+    /// <summary>Telegram chat linked via the bot's /start flow; null = channel not linked.</summary>
+    public long? TelegramChatId { get; set; }
+    /// <summary>One-time code the user sends to the bot to claim this account.</summary>
+    public string? TelegramLinkCode { get; set; }
+    public DateTime? TelegramLinkCodeExpiresAtUtc { get; set; }
+
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
 
     public string FullName => $"{FirstName} {LastName}";

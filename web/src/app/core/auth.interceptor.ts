@@ -8,6 +8,7 @@ import { inject } from '@angular/core';
 import { Observable, catchError, finalize, shareReplay, switchMap, throwError } from 'rxjs';
 import { AuthResponse } from './models';
 import { AuthService } from './auth.service';
+import { I18n } from './i18n';
 import { TokenStore } from './token-store';
 
 /** In-flight refresh shared across requests so a burst of 401s triggers one refresh. */
@@ -16,8 +17,11 @@ let refreshInFlight: Observable<AuthResponse> | null = null;
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const store = inject(TokenStore);
   const auth = inject(AuthService);
+  const i18n = inject(I18n);
 
-  const authenticated = withToken(request, store.accessToken);
+  // Server-side messages (validation etc.) follow the UI language.
+  const localized = request.clone({ setHeaders: { 'Accept-Language': i18n.lang() } });
+  const authenticated = withToken(localized, store.accessToken);
 
   return next(authenticated).pipe(
     catchError((error: HttpErrorResponse) => {

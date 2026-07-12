@@ -35,6 +35,17 @@ try
         options.KnownProxies.Clear();
     });
 
+    // Validation messages follow the caller's Accept-Language (en default, ar supported).
+    ValidationLocalization.Configure();
+    builder.Services.AddRequestLocalization(options =>
+    {
+        options.SetDefaultCulture("en");
+        options.AddSupportedCultures("en", "ar");
+        options.AddSupportedUICultures("en", "ar");
+        options.RequestCultureProviders =
+            [new Microsoft.AspNetCore.Localization.AcceptLanguageHeaderRequestCultureProvider()];
+    });
+
     // Layers
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
@@ -118,6 +129,7 @@ try
     var app = builder.Build();
 
     app.UseForwardedHeaders();
+    app.UseRequestLocalization();
     app.UseExceptionHandler();
 
     if (!app.Environment.IsDevelopment())
@@ -125,16 +137,42 @@ try
 
     // Baseline security headers on every response (API responses render nothing,
     // so a deny-all CSP is safe; Swagger is Development-only and unaffected there).
+    // Exception: the protected media stream is embedded by the SPA (<iframe> for
+    // documents), so only there frame-ancestors admits the SPA origins instead —
+    // X-Frame-Options must be omitted on that route because DENY would still win.
+    var streamCsp = $"default-src 'none'; frame-ancestors 'self' {string.Join(' ', spaOrigins)}";
     app.Use(async (context, next) =>
     {
         var headers = context.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
-        headers["X-Frame-Options"] = "DENY";
         headers["Referrer-Policy"] = "no-referrer";
-        if (!context.Request.Path.StartsWithSegments("/swagger"))
-            headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+
+        var isProtectedStream = context.Request.Path.StartsWithSegments("/api/v1/lessons/resources")
+            && context.Request.Path.Value!.EndsWith("/stream", StringComparison.OrdinalIgnoreCase);
+        if (isProtectedStream)
+        {
+            headers["Content-Security-Policy"] = streamCsp;
+        }
+        else
+        {
+            headers["X-Frame-Options"] = "DENY";
+            // Deny-all CSP only on API surfaces: the bundled SPA in wwwroot must load
+            // its own scripts and styles, and Swagger ships its own assets.
+            if (context.Request.Path.StartsWithSegments("/api")
+                || context.Request.Path.StartsWithSegments("/health"))
+                headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+        }
         await next();
     });
+
+    // Single-site hosting: `dotnet publish` + the deploy workflow place the Angular
+    // build in wwwroot. In development wwwroot is absent and these are no-ops.
+    // The explicit UseRouting below is load-bearing: without it, WebApplication
+    // inserts routing at the top of the pipeline, the SPA fallback endpoint matches
+    // asset URLs first, and StaticFiles skips any request that already has an endpoint.
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+    app.UseRouting();
 
     // Request-completion logs carry who did it — audit-ready structured logs.
     // (Set via the diagnostic context because claims exist only after authentication.)
@@ -169,6 +207,11 @@ try
 
     app.MapControllers();
     app.MapHealthChecks("/health");
+
+    // SPA deep links (e.g. /lessons/123) fall back to index.html when the bundled
+    // frontend is present; API, docs and health paths keep their real status codes.
+    if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
+        app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health).*$)}", "index.html");
 
     // Migrate + seed (demo data only outside Production)
     try

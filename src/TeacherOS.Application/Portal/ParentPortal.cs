@@ -39,11 +39,11 @@ public sealed class ParentPortalService(
         var parent = await parents.GetByIdAsync(parentId, ct)
             ?? throw new NotFoundException(nameof(Parent), parentId);
         if (parent.UserId is not null)
-            throw new ConflictException("This parent already has a portal account.");
+            throw new ConflictException(ValidationMessages.L("This parent already has a portal account.", "لدى ولي الأمر حساب بوابة بالفعل."));
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await users.Query().AnyAsync(u => u.Email == email, ct))
-            throw new ConflictException("An account with this email already exists.");
+            throw new ConflictException(ValidationMessages.L("An account with this email already exists.", "يوجد حساب بهذا البريد الإلكتروني بالفعل."));
 
         var user = new User
         {
@@ -117,7 +117,7 @@ public sealed class ParentPortalQueries(
     {
         var parent = await parents.Query()
             .FirstOrDefaultAsync(p => p.UserId == currentUser.UserId, ct)
-            ?? throw new ForbiddenAccessException("No parent profile is linked to this account.");
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("No parent profile is linked to this account.", "لا يوجد ملف ولي أمر مرتبط بهذا الحساب."));
 
         var childIds = await links.Query()
             .Where(l => l.ParentId == parent.Id)

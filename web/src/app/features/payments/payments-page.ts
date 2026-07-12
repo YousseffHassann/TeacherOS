@@ -12,11 +12,13 @@ import {
   PaymentTransactionInfo,
   StudentListItem,
   StudentPaymentStatus,
+  WhatsAppContact,
 } from '../../core/models';
+import { WhatsAppShareList } from '../notifications/whatsapp-share';
 
 @Component({
   selector: 'app-payments-page',
-  imports: [DatePipe, FormsModule, RouterLink, TPipe],
+  imports: [DatePipe, FormsModule, RouterLink, TPipe, WhatsAppShareList],
   template: `
     <div class="page-head">
       <h1>{{ 'pay.title' | t }}</h1>
@@ -26,6 +28,8 @@ import {
     @if (message()) {
       <div class="alert" [class.alert-ok]="!isError()" [class.alert-danger]="isError()">{{ message() }}</div>
     }
+
+    <app-whatsapp-share [contacts]="whatsAppContacts()" />
 
     <div class="columns">
       <div class="card">
@@ -159,6 +163,7 @@ export class PaymentsPage {
   protected readonly transactions = signal<PagedResult<PaymentTransactionInfo> | null>(null);
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
+  protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected readonly isError = signal(false);
 
   protected recordStudentId = '';
@@ -204,7 +209,10 @@ export class PaymentsPage {
   sendReminders(): void {
     this.busy.set(true);
     this.api.sendReminders().subscribe({
-      next: (result) => this.notify(`${result.notifiedUsers} ${this.i18n.t('pay.remindersSent')}`, false),
+      next: (result) => {
+        this.whatsAppContacts.set(result.whatsAppContacts ?? []);
+        this.notify(`${result.notifiedUsers} ${this.i18n.t('pay.remindersSent')}`, false);
+      },
       error: (response: HttpErrorResponse) => this.fail(response),
     });
   }

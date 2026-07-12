@@ -22,14 +22,23 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray()))
             {
                 Status = StatusCodes.Status400BadRequest,
-                Title = "One or more validation errors occurred."
+                Title = ValidationMessages.L(
+                    "One or more validation errors occurred.",
+                    "توجد أخطاء في البيانات المدخلة.")
             },
-            NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "Resource not found.", notFound.Message),
-            ConflictException conflict => Problem(StatusCodes.Status409Conflict, "Conflict.", conflict.Message),
-            ForbiddenAccessException forbidden => Problem(StatusCodes.Status403Forbidden, "Forbidden.", forbidden.Message),
-            AuthenticationFailedException authFailed => Problem(StatusCodes.Status401Unauthorized, "Authentication failed.", authFailed.Message),
-            _ => Problem(StatusCodes.Status500InternalServerError, "An unexpected error occurred.",
-                "The request could not be processed. Try again or contact support.")
+            NotFoundException notFound => Problem(StatusCodes.Status404NotFound,
+                ValidationMessages.L("Resource not found.", "العنصر غير موجود."), notFound.Message),
+            ConflictException conflict => Problem(StatusCodes.Status409Conflict,
+                ValidationMessages.L("Conflict.", "تعارض في البيانات."), conflict.Message),
+            ForbiddenAccessException forbidden => Problem(StatusCodes.Status403Forbidden,
+                ValidationMessages.L("Forbidden.", "غير مسموح."), forbidden.Message),
+            AuthenticationFailedException authFailed => Problem(StatusCodes.Status401Unauthorized,
+                ValidationMessages.L("Authentication failed.", "فشل تسجيل الدخول."), authFailed.Message),
+            _ => Problem(StatusCodes.Status500InternalServerError,
+                ValidationMessages.L("An unexpected error occurred.", "حدث خطأ غير متوقع."),
+                ValidationMessages.L(
+                    "The request could not be processed. Try again or contact support.",
+                    "تعذّرت معالجة الطلب. حاول مجددًا أو تواصل مع الدعم."))
         };
 
         if (problem.Status == StatusCodes.Status500InternalServerError)

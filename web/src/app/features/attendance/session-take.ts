@@ -99,13 +99,13 @@ interface RosterRow {
     .scan-row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
     .status-cell { display: flex; gap: 0.35rem; flex-wrap: wrap; }
     .status-btn {
-      border: 1px solid var(--line); background: #fff; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--card); border-radius: 999px;
       padding: 0.22rem 0.7rem; font-size: 0.82rem; cursor: pointer; color: var(--ink-soft);
     }
     .status-btn.selected.present { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
     .status-btn.selected.absent { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
     .status-btn.selected.late { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
-    .status-btn.selected.excused { background: #eef2fb; color: var(--brand); border-color: var(--brand); }
+    .status-btn.selected.excused { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
     .save-row { margin-top: 1rem; display: flex; justify-content: flex-end; }
   `,
 })

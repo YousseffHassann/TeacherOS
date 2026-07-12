@@ -60,7 +60,7 @@ import { environment } from '../../../environments/environment';
     .player-wrap { position: relative; }
     video, img, iframe { width: 100%; max-height: 480px; border-radius: 8px; background: #000; border: 0; }
     iframe { height: 480px; background: #fff; border: 1px solid var(--line); }
-    img { object-fit: contain; background: #f5f7fb; }
+    img { object-fit: contain; background: var(--raised); }
     .watermark {
       position: absolute;
       pointer-events: none;

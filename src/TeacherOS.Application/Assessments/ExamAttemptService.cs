@@ -75,16 +75,16 @@ public sealed class ExamAttemptService(
 
         var now = clock.UtcNow;
         if (exam.Status != AssessmentStatus.Published)
-            throw new ForbiddenAccessException("This exam is not open.");
+            throw new ForbiddenAccessException(ValidationMessages.L("This exam is not open.", "هذا الامتحان غير متاح."));
         if (exam.AvailableFromUtc is { } from && now < from)
-            throw new ForbiddenAccessException("This exam has not started yet.");
+            throw new ForbiddenAccessException(ValidationMessages.L("This exam has not started yet.", "لم يبدأ هذا الامتحان بعد."));
         if (exam.AvailableToUtc is { } to && now >= to)
-            throw new ForbiddenAccessException("This exam is no longer available.");
+            throw new ForbiddenAccessException(ValidationMessages.L("This exam is no longer available.", "لم يعد هذا الامتحان متاحًا."));
 
         var attempt = await attempts.Query()
             .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct);
         if (attempt is { Status: not AttemptStatus.InProgress })
-            throw new ConflictException("You have already submitted this exam.");
+            throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
 
         if (attempt is null)
         {
@@ -122,12 +122,12 @@ public sealed class ExamAttemptService(
             .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct)
             ?? throw new NotFoundException("Attempt", examId);
         if (attempt.Status != AttemptStatus.InProgress)
-            throw new ConflictException("This attempt was already submitted.");
+            throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
 
         var now = clock.UtcNow;
         // Small grace window over the duration so a slow network doesn't void an honest submit.
         if (now > Deadline(exam, attempt).AddMinutes(2))
-            throw new ForbiddenAccessException("The time for this exam has run out.");
+            throw new ForbiddenAccessException(ValidationMessages.L("The time for this exam has run out.", "انتهى وقت هذا الامتحان."));
 
         var questionsById = exam.Questions.ToDictionary(q => q.Id);
         var autoTotal = 0m;
@@ -221,7 +221,7 @@ public sealed class ExamAttemptService(
             ?? throw new NotFoundException("Answer", questionId);
         var maxPoints = answer.Question!.Points;
         if (request.AwardedPoints < 0 || request.AwardedPoints > maxPoints)
-            throw new ConflictException($"Points must be between 0 and {maxPoints}.");
+            throw new ConflictException(ValidationMessages.L($"Points must be between 0 and {maxPoints}.", $"يجب أن تكون الدرجة بين 0 و{maxPoints}."));
 
         answer.AwardedPoints = request.AwardedPoints;
         answer.IsCorrect = request.AwardedPoints >= maxPoints;
@@ -273,14 +273,14 @@ public sealed class ExamAttemptService(
     {
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
-            ?? throw new ForbiddenAccessException("No student profile is linked to this account.");
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&
             e.Status == GroupStudentStatus.Active &&
             (exam.GroupId == null ? e.Group!.CourseId == exam.CourseId : e.GroupId == exam.GroupId), ct);
         if (!enrolled)
-            throw new ForbiddenAccessException("You are not enrolled in this exam's group.");
+            throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this exam's group.", "أنت غير مسجّل في مجموعة هذا الامتحان."));
 
         return student;
     }

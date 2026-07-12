@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Identity;
@@ -15,6 +17,17 @@ public interface IAuthService
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthResponse> RefreshAsync(RefreshRequest request, CancellationToken ct = default);
     Task LogoutAsync(RefreshRequest request, CancellationToken ct = default);
+
+    /// <summary>Anonymous. Always succeeds outwardly (no account enumeration).</summary>
+    Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default);
+    /// <summary>Anonymous. Accepts the email-link token or the email+code pair.</summary>
+    Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default);
+    /// <summary>Authenticated. Revokes all refresh tokens and returns a fresh session.</summary>
+    Task<AuthResponse> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
+
+    Task<TelegramStatusDto> GetTelegramStatusAsync(CancellationToken ct = default);
+    Task<TelegramLinkCodeDto> CreateTelegramLinkCodeAsync(CancellationToken ct = default);
+    Task UnlinkTelegramAsync(CancellationToken ct = default);
 }
 
 public sealed class AuthService(
@@ -22,17 +35,28 @@ public sealed class AuthService(
     IRepository<Role> roles,
     IRepository<UserRole> userRoles,
     IRepository<RefreshToken> refreshTokens,
+    IRepository<PasswordResetToken> resetTokens,
     IRepository<Tenant> tenants,
     IRepository<TeacherProfile> teacherProfiles,
     IUnitOfWork unitOfWork,
     IJwtTokenService jwtTokenService,
     IPasswordHasherService passwordHasher,
     IClock clock,
+    ICurrentUser currentUser,
+    IEmailSender emailSender,
+    ITelegramSender telegramSender,
+    IOptions<AppOptions> appOptions,
     IValidator<RegisterRequest> registerValidator,
     IValidator<LoginRequest> loginValidator,
+    IValidator<ForgotPasswordRequest> forgotValidator,
+    IValidator<ResetPasswordRequest> resetValidator,
+    IValidator<ChangePasswordRequest> changeValidator,
     ILogger<AuthService> logger) : IAuthService
 {
     private const int RefreshTokenDays = 14;
+    private const int ResetTokenMinutes = 30;
+    private const int MaxCodeAttempts = 5;
+    private const int TelegramLinkMinutes = 30;
 
     /// <summary>
     /// Onboards a new tenant: creates the tenant, its owner user (CenterAdmin + Teacher)
@@ -45,7 +69,7 @@ public sealed class AuthService(
         var email = request.Email.Trim().ToLowerInvariant();
         var emailTaken = await users.Query().AnyAsync(u => u.Email == email, ct);
         if (emailTaken)
-            throw new ConflictException("An account with this email already exists.");
+            throw new ConflictException(ValidationMessages.L("An account with this email already exists.", "يوجد حساب بهذا البريد الإلكتروني بالفعل."));
 
         var tenant = new Tenant
         {
@@ -90,7 +114,7 @@ public sealed class AuthService(
         {
             // Security audit trail: failed attempts are logged, never surfaced to callers.
             logger.LogWarning("Login failed for {Email}", email);
-            throw new AuthenticationFailedException("Invalid email or password.");
+            throw new AuthenticationFailedException(ValidationMessages.L("Invalid email or password.", "البريد الإلكتروني أو كلمة المرور غير صحيحة."));
         }
 
         logger.LogInformation("Login succeeded for user {UserId}", user.Id);
@@ -112,12 +136,12 @@ public sealed class AuthService(
             // A revoked-token replay can indicate token theft — worth an audit line.
             if (stored?.RevokedAtUtc is not null)
                 logger.LogWarning("Revoked refresh token replayed for user {UserId}", stored.UserId);
-            throw new AuthenticationFailedException("Refresh token is invalid or expired.");
+            throw new AuthenticationFailedException(ValidationMessages.L("Refresh token is invalid or expired.", "رمز التحديث غير صالح أو منتهي الصلاحية."));
         }
 
         var user = await users.Query().FirstOrDefaultAsync(u => u.Id == stored.UserId, ct);
         if (user is null || !user.IsActive)
-            throw new AuthenticationFailedException("Account is no longer active.");
+            throw new AuthenticationFailedException(ValidationMessages.L("Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
 
         // Rotation: the presented token is revoked and a fresh one is issued.
         stored.RevokedAtUtc = clock.UtcNow;
@@ -138,6 +162,203 @@ public sealed class AuthService(
             stored.RevokedAtUtc = clock.UtcNow;
             await unitOfWork.SaveChangesAsync(ct);
         }
+    }
+
+    public async Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default)
+    {
+        await forgotValidator.ValidateAndThrowAsync(request, ct);
+
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await users.Query().FirstOrDefaultAsync(u => u.Email == email, ct);
+        if (user is null || !user.IsActive)
+        {
+            // Outwardly identical to success — no account enumeration; audit trail only.
+            logger.LogWarning("Password reset requested for unknown or inactive email {Email}", email);
+            return;
+        }
+
+        // One live request per user: a new request supersedes older ones.
+        var pending = await resetTokens.Query()
+            .Where(t => t.UserId == user.Id && t.UsedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var previous in pending)
+            previous.UsedAtUtc = clock.UtcNow;
+
+        var rawToken = TokenGenerator.CreateUrlSafeToken(32);
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        await resetTokens.AddAsync(new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = TokenGenerator.Sha256(rawToken),
+            CodeHash = TokenGenerator.Sha256(code),
+            CreatedAtUtc = clock.UtcNow,
+            ExpiresAtUtc = clock.UtcNow.AddMinutes(ResetTokenMinutes)
+        }, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+
+        var link = $"{appOptions.Value.PublicWebUrl.TrimEnd('/')}/reset-password?token={rawToken}";
+        var delivered = false;
+
+        if (emailSender.IsConfigured)
+        {
+            delivered |= await emailSender.SendAsync(
+                user.Email,
+                "TeacherOS password reset / إعادة تعيين كلمة المرور",
+                $"""
+                 Hello {user.FullName},
+
+                 Use this link to reset your TeacherOS password (valid for {ResetTokenMinutes} minutes):
+                 {link}
+
+                 Or enter this code on the reset page: {code}
+
+                 If you did not request this, you can safely ignore this message.
+
+                 -----
+
+                 مرحبًا {user.FullName}،
+
+                 لإعادة تعيين كلمة المرور استخدم هذا الرابط (صالح لمدة {ResetTokenMinutes} دقيقة):
+                 {link}
+
+                 أو أدخل هذا الرمز في صفحة إعادة التعيين: {code}
+
+                 إذا لم تطلب ذلك، تجاهل هذه الرسالة.
+                 """,
+                ct);
+        }
+
+        if (user.TelegramChatId is { } chatId && telegramSender.IsConfigured)
+        {
+            delivered |= await telegramSender.SendAsync(chatId,
+                $"TeacherOS password reset code / رمز إعادة تعيين كلمة المرور:\n\n{code}\n\n" +
+                $"Valid for {ResetTokenMinutes} minutes. If you did not request this, ignore it.\n" +
+                $"صالح لمدة {ResetTokenMinutes} دقيقة. إذا لم تطلب ذلك، تجاهل الرسالة.",
+                ct);
+        }
+
+        if (!delivered)
+        {
+            // Self-hosted dev fallback: nothing was configured or every channel failed,
+            // so surface the secrets in the server log — the operator is the only reader.
+            logger.LogWarning(
+                "Password reset for {Email} could not be delivered (no SMTP/Telegram). Link: {Link} Code: {Code}",
+                user.Email, link, code);
+        }
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default)
+    {
+        await resetValidator.ValidateAndThrowAsync(request, ct);
+
+        PasswordResetToken? stored;
+        if (!string.IsNullOrWhiteSpace(request.Token))
+        {
+            var tokenHash = TokenGenerator.Sha256(request.Token.Trim());
+            stored = await resetTokens.Query().FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+        }
+        else
+        {
+            var email = request.Email!.Trim().ToLowerInvariant();
+            var owner = await users.Query().FirstOrDefaultAsync(u => u.Email == email, ct);
+            stored = owner is null
+                ? null
+                : await resetTokens.Query()
+                    .Where(t => t.UserId == owner.Id && t.UsedAtUtc == null)
+                    .OrderByDescending(t => t.CreatedAtUtc)
+                    .FirstOrDefaultAsync(ct);
+
+            if (stored is not null && stored.CodeHash != TokenGenerator.Sha256(request.Code!.Trim()))
+            {
+                // Wrong code: 6 digits are guessable, so count attempts and burn the
+                // request after too many — the rate limiter alone is not enough.
+                if (++stored.FailedCodeAttempts >= MaxCodeAttempts)
+                    stored.UsedAtUtc = clock.UtcNow;
+                await unitOfWork.SaveChangesAsync(ct);
+                stored = null;
+            }
+        }
+
+        if (stored is null || stored.UsedAtUtc is not null || clock.UtcNow >= stored.ExpiresAtUtc)
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "The reset link or code is invalid or has expired.",
+                "رابط أو رمز إعادة التعيين غير صالح أو منتهي الصلاحية."));
+
+        var user = await users.Query().FirstOrDefaultAsync(u => u.Id == stored.UserId, ct);
+        if (user is null || !user.IsActive)
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
+
+        user.PasswordHash = passwordHasher.Hash(request.NewPassword);
+        stored.UsedAtUtc = clock.UtcNow;
+        await RevokeActiveRefreshTokensAsync(user.Id, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Password reset completed for user {UserId}", user.Id);
+    }
+
+    public async Task<AuthResponse> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+        await changeValidator.ValidateAndThrowAsync(request, ct);
+
+        var user = await users.Query().FirstAsync(u => u.Id == userId, ct);
+        if (!passwordHasher.Verify(user.PasswordHash, request.CurrentPassword))
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "Current password is incorrect.", "كلمة المرور الحالية غير صحيحة."));
+
+        user.PasswordHash = passwordHasher.Hash(request.NewPassword);
+
+        // Every other device is signed out; this session continues on fresh tokens.
+        await RevokeActiveRefreshTokensAsync(userId, ct);
+        var roleNames = await GetRoleNamesAsync(userId, ct);
+        var response = await IssueTokensAsync(user, roleNames, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Password changed for user {UserId}", userId);
+        return response;
+    }
+
+    public async Task<TelegramStatusDto> GetTelegramStatusAsync(CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+        var linked = await users.Query().AnyAsync(u => u.Id == userId && u.TelegramChatId != null, ct);
+        var botUsername = telegramSender.IsConfigured ? await telegramSender.GetBotUsernameAsync(ct) : null;
+        return new TelegramStatusDto(telegramSender.IsConfigured, linked, botUsername);
+    }
+
+    public async Task<TelegramLinkCodeDto> CreateTelegramLinkCodeAsync(CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+        var botUsername = telegramSender.IsConfigured ? await telegramSender.GetBotUsernameAsync(ct) : null;
+        if (botUsername is null)
+            throw new ConflictException(ValidationMessages.L(
+                "The Telegram bot is not configured.", "لم يتم إعداد بوت تيليجرام."));
+
+        var user = await users.Query().FirstAsync(u => u.Id == userId, ct);
+        var code = TokenGenerator.CreateUrlSafeToken(9);
+        user.TelegramLinkCode = code;
+        user.TelegramLinkCodeExpiresAtUtc = clock.UtcNow.AddMinutes(TelegramLinkMinutes);
+        await unitOfWork.SaveChangesAsync(ct);
+
+        return new TelegramLinkCodeDto(code, $"https://t.me/{botUsername}?start={code}", TelegramLinkMinutes);
+    }
+
+    public async Task UnlinkTelegramAsync(CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+        var user = await users.Query().FirstAsync(u => u.Id == userId, ct);
+        user.TelegramChatId = null;
+        user.TelegramLinkCode = null;
+        user.TelegramLinkCodeExpiresAtUtc = null;
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    private async Task RevokeActiveRefreshTokensAsync(Guid userId, CancellationToken ct)
+    {
+        var active = await refreshTokens.Query()
+            .Where(t => t.UserId == userId && t.RevokedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var token in active)
+            token.RevokedAtUtc = clock.UtcNow;
     }
 
     private async Task<AuthResponse> IssueTokensAsync(User user, IReadOnlyCollection<string> roleNames, CancellationToken ct)

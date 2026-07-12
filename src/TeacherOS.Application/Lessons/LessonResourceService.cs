@@ -73,7 +73,7 @@ public sealed class LessonResourceService(
         if (string.IsNullOrEmpty(extension) || !AllowedExtensions.TryGetValue(extension, out var known))
             throw new ConflictException($"File type '{extension}' is not allowed.");
         if (upload.Length <= 0 || upload.Length > MaxUploadBytes)
-            throw new ConflictException("File is empty or exceeds the 500 MB limit.");
+            throw new ConflictException(ValidationMessages.L("File is empty or exceeds the 500 MB limit.", "الملف فارغ أو يتجاوز الحد الأقصى 500 ميجابايت."));
 
         var storedPath = await fileStorage.SaveAsync("lessons", extension, upload.Content, ct);
 
@@ -99,7 +99,7 @@ public sealed class LessonResourceService(
             ?? throw new NotFoundException(nameof(Lesson), lessonId);
         if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new ConflictException("The link must be a valid http(s) URL.");
+            throw new ConflictException(ValidationMessages.L("The link must be a valid http(s) URL.", "يجب أن يكون الرابط عنوان http(s) صالحًا."));
 
         var resource = new LessonResource
         {
@@ -176,11 +176,11 @@ public sealed class LessonResourceService(
 
         var lesson = resource.Lesson!;
         if (!lesson.IsPublished)
-            throw new ForbiddenAccessException("This lesson is not published.");
+            throw new ForbiddenAccessException(ValidationMessages.L("This lesson is not published.", "هذا الدرس غير منشور."));
 
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
-            ?? throw new ForbiddenAccessException("No student profile is linked to this account.");
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&
@@ -190,7 +190,7 @@ public sealed class LessonResourceService(
                 : e.GroupId == lesson.GroupId), ct);
 
         if (!enrolled)
-            throw new ForbiddenAccessException("You are not enrolled in this lesson's group.");
+            throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));
     }
 
     private async Task<int> NextSortOrderAsync(Guid lessonId, CancellationToken ct)

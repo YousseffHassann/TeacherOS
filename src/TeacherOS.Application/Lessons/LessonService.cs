@@ -65,7 +65,7 @@ public sealed class LessonService(
 
         var lesson = new Lesson
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             CourseId = course.Id,
             GroupId = request.GroupId,
             Title = request.Title.Trim(),

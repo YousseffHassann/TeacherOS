@@ -49,7 +49,7 @@ import { MyNotification } from './models';
     }
     .dot {
       position: absolute; top: -5px; inset-inline-end: -5px;
-      background: var(--danger); color: #fff; border-radius: 999px;
+      background: var(--danger); color: var(--card); border-radius: 999px;
       font-size: 0.65rem; font-weight: 700; padding: 0.05rem 0.35rem;
     }
     .dropdown {
@@ -63,7 +63,7 @@ import { MyNotification } from './models';
     .empty { padding: 0.6rem 0; }
     .item { padding: 0.55rem 0.5rem; border-radius: 8px; cursor: pointer; }
     .item:hover { background: var(--bg); }
-    .item.unread { background: #eef4ff; }
+    .item.unread { background: var(--brand-soft); }
     .item-title { font-weight: 650; font-size: 0.9rem; }
     .item-msg { font-size: 0.84rem; color: var(--ink-soft); }
     .item-date { font-size: 0.75rem; margin-top: 0.15rem; }

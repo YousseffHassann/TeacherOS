@@ -64,7 +64,7 @@ public sealed class CourseService(
 
         var course = new Course
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             SubjectId = subject.Id,
             Title = request.Title.Trim(),
             Description = request.Description,
@@ -103,7 +103,7 @@ public sealed class CourseService(
 
         var hasGroups = await groups.Query().AnyAsync(g => g.CourseId == id, ct);
         if (hasGroups)
-            throw new ConflictException("Delete or archive the course's groups first.");
+            throw new ConflictException(ValidationMessages.L("Delete or archive the course's groups first.", "احذف مجموعات الكورس أو أرشفها أولًا."));
 
         courses.Remove(course);
         await unitOfWork.SaveChangesAsync(ct);

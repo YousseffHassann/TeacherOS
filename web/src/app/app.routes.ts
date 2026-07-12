@@ -10,6 +10,16 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginPage),
   },
   {
+    path: 'forgot-password',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./features/auth/forgot-password').then((m) => m.ForgotPasswordPage),
+  },
+  {
+    path: 'reset-password',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./features/auth/reset-password').then((m) => m.ResetPasswordPage),
+  },
+  {
     path: 'portal',
     canActivate: [authGuard, roleGuard],
     data: { roles: ['Student'] },
@@ -22,6 +32,7 @@ export const routes: Routes = [
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+      { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
   },
   {
@@ -31,6 +42,7 @@ export const routes: Routes = [
     loadComponent: () => import('./portal/family-home').then((m) => m.FamilyShell),
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
+      { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
   },
   {
@@ -191,6 +203,10 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/notifications/announce-page').then((m) => m.AnnouncePage),
+      },
+      {
+        path: 'settings',
+        loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage),
       },
       {
         path: 'ai-tools',

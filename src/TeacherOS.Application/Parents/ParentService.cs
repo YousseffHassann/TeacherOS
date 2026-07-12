@@ -89,7 +89,7 @@ public sealed class ParentService(
 
         var parent = new Parent
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
             PhoneNumber = request.PhoneNumber,
@@ -158,7 +158,7 @@ public sealed class ParentService(
 
         var exists = await links.Query().AnyAsync(l => l.StudentId == studentId && l.ParentId == parentId, ct);
         if (exists)
-            throw new ConflictException("This parent is already linked to the student.");
+            throw new ConflictException(ValidationMessages.L("This parent is already linked to the student.", "ولي الأمر مرتبط بهذا الطالب بالفعل."));
 
         await links.AddAsync(new StudentParent
         {

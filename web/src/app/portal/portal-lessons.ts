@@ -111,7 +111,7 @@ export class PortalLessonsPage {
     .resource-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
     .resource-row:last-of-type { border-bottom: 0; }
     .type-badge {
-      display: inline-block; background: #eef2fb; color: var(--brand);
+      display: inline-block; background: var(--brand-soft); color: var(--brand);
       border-radius: 6px; padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700;
       margin-inline-end: 0.4rem;
     }

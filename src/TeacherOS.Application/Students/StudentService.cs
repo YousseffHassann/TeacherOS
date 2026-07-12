@@ -108,7 +108,7 @@ public sealed class StudentService(
     }
 
     private Guid RequireTenant() =>
-        currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required.");
+        currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
 
     private static StudentDto ToDto(Student s) => new(
         s.Id, s.FirstName, s.LastName, s.FullName, s.GradeLevel, s.PhoneNumber,

@@ -119,6 +119,22 @@ drives every label through the `| t` pipe; the toggle in the sidebar (and on the
 page) switches language instantly, persists the choice, and flips the whole document to
 **RTL** for Arabic (`dir="rtl"` + logical CSS properties). Add keys in one file to extend.
 
+**Validation messages localize too.** The SPA sends `Accept-Language` with every request;
+the API's request-localization pipeline makes FluentValidation answer in Arabic (built-in
+language pack + an Arabic display-name map in
+[ValidationLocalization.cs](src/TeacherOS.Api/Infrastructure/ValidationLocalization.cs))
+and ProblemDetails titles follow suit. Custom rules carry both languages via
+`ValidationMessages.L(en, ar)`.
+
+## Theming (light / dark)
+
+The design system is token-driven ([styles.scss](web/src/styles.scss)): every color in
+the app is a CSS custom property defined once for light and once for dark
+(`:root[data-theme='dark']`). [ThemeService](web/src/app/core/theme.ts) persists the
+user's choice (defaults to the OS preference) and every shell — teacher, student portal,
+family portal, login — has a 🌙/☀️ toggle. Typography is IBM Plex Sans Arabic (bundled,
+covers Latin + Arabic).
+
 ## Tests
 
 ```bash

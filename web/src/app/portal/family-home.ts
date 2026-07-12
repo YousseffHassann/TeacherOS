@@ -1,16 +1,17 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { RouterOutlet } from '@angular/router';
+import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
+import { ThemeService } from '../core/theme';
 
 /** Parent portal: single dashboard with an overview card per child. */
 @Component({
   selector: 'app-family-shell',
-  imports: [RouterOutlet, TPipe, NotificationBell],
+  imports: [RouterLink, RouterOutlet, TPipe, NotificationBell],
   template: `
     <div class="fshell">
       <header class="topbar no-print">
@@ -19,7 +20,11 @@ import { NotificationBell } from '../core/notification-bell';
         <div class="user-area">
           <app-notification-bell />
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
+          <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
+            {{ theme.isDark() ? '☀️' : '🌙' }}
+          </button>
           <span class="user-name">{{ auth.user()?.fullName }}</span>
+          <a class="lang" routerLink="/family/settings">{{ 'nav.account' | t }}</a>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>
       </header>
@@ -29,21 +34,24 @@ import { NotificationBell } from '../core/notification-bell';
   styles: `
     .topbar {
       display: flex; align-items: center; gap: 1.2rem;
-      background: #101a30; color: #cbd5e8; padding: 0.7rem 1.4rem; flex-wrap: wrap;
+      background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+      color: var(--side-ink); padding: 0.7rem 1.4rem; flex-wrap: wrap;
     }
-    .logo { font-size: 1.15rem; font-weight: 800; color: #fff; }
-    .logo span { color: #7ea4f5; }
+    .logo { font-size: 1.15rem; font-weight: 800; color: var(--side-ink-strong); }
+    .logo span { color: var(--side-accent); }
     .title { flex: 1; font-weight: 600; }
     .user-area { display: flex; align-items: center; gap: 0.7rem; }
-    .user-name { font-weight: 600; color: #fff; font-size: 0.9rem; }
-    .lang { background: rgba(255,255,255,0.08); border: 0; color: #cbd5e8; border-radius: 8px; padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
-    .user-area .btn { color: #cbd5e8; border-color: #44526f; padding: 0.3rem 0.8rem; font-size: 0.85rem; }
+    .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }
+    .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
+    .lang:hover { background: var(--side-line); }
+    .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
   `,
 })
 export class FamilyShell {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
+  protected readonly theme = inject(ThemeService);
 }
 
 @Component({
@@ -115,7 +123,7 @@ export class FamilyShell {
     .child-head { display: flex; align-items: baseline; gap: 0.7rem; }
     .child-head h2 { margin: 0; }
     .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.8rem; margin-top: 0.9rem; }
-    .metric { background: var(--bg); border-radius: 8px; padding: 0.7rem 0.9rem; }
+    .metric { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.7rem 0.9rem; }
     .metric-value { font-size: 1.5rem; font-weight: 750; }
     .metric-value.warn { color: var(--warn); }
     .small { font-size: 0.8rem; }

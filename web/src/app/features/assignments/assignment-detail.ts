@@ -5,7 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AssignmentsApi, NotificationsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, Assignment, SubmissionRosterEntry } from '../../core/models';
+import { ApiProblem, Assignment, SubmissionRosterEntry, WhatsAppContact } from '../../core/models';
+import { WhatsAppShareList } from '../notifications/whatsapp-share';
 
 interface GradingRow extends SubmissionRosterEntry {
   draftScore: number | null;
@@ -16,7 +17,7 @@ interface GradingRow extends SubmissionRosterEntry {
 /** Teacher grading screen: full roster (missing students included) with inline grading. */
 @Component({
   selector: 'app-assignment-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList],
   template: `
     @if (assignment(); as a) {
       <div class="page-head">
@@ -41,6 +42,8 @@ interface GradingRow extends SubmissionRosterEntry {
       @if (message()) {
         <div class="alert" [class.alert-ok]="!isError()" [class.alert-danger]="isError()">{{ message() }}</div>
       }
+
+      <app-whatsapp-share [contacts]="whatsAppContacts()" />
 
       <div class="card">
         <h3>{{ 'assign.submissions' | t }}</h3>
@@ -111,8 +114,8 @@ interface GradingRow extends SubmissionRosterEntry {
   styles: `
     .head-actions { display: flex; gap: 0.5rem; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
-    .grade-row td { background: #fafbfe; }
-    .answer-box { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.7rem; }
+    .grade-row td { background: var(--raised); }
+    .answer-box { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.7rem; }
     .answer-box p { margin: 0.3rem 0 0; white-space: pre-wrap; }
     .grade-inputs { display: flex; gap: 0.8rem; align-items: end; flex-wrap: wrap; }
     .grade-inputs label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); }
@@ -131,6 +134,7 @@ export class AssignmentDetailPage {
   protected readonly rows = signal<GradingRow[]>([]);
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
+  protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected readonly isError = signal(false);
 
   constructor() {
@@ -143,6 +147,7 @@ export class AssignmentDetailPage {
       next: (result) => {
         this.message.set(`${this.i18n.t('notif.sent')} ${result.notifiedUsers} ${this.i18n.t('notif.recipients')}`);
         this.isError.set(false);
+        this.whatsAppContacts.set(result.whatsAppContacts ?? []);
         this.busy.set(false);
       },
       error: () => {

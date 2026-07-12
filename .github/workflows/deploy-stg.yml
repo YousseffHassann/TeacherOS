@@ -1,0 +1,131 @@
+name: Deploy to SmartASP.NET via FTP
+
+on:
+  push:
+    branches:
+      - stg # Trigger when code is merged to the staging branch
+
+jobs:
+  build_and_deploy:
+    runs-on: windows-latest
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Frontend: production build points at the same origin (/api/v1)
+      - name: Build Angular frontend
+        working-directory: web
+        run: |
+          npm ci
+          npx ng build --configuration production
+
+      - name: Restore
+        run: dotnet restore src/TeacherOS.Api
+
+      # Self-contained win-x64: works even if the host has no .NET 10 runtime yet.
+      # If your host confirms .NET 10 support, drop the runtime/self-contained flags
+      # to shrink the upload from ~110 MB to ~10 MB.
+      - name: Publish API
+        run: >
+          dotnet publish src/TeacherOS.Api -c Release -o ./publish
+          --runtime win-x64 --self-contained true
+
+      - name: Bundle frontend into wwwroot
+        run: |
+          New-Item -ItemType Directory -Force -Path ./publish/wwwroot | Out-Null
+          Copy-Item -Recurse -Force web/dist/teacheros-web/browser/* ./publish/wwwroot/
+        shell: pwsh
+
+      # NOTE: no `dotnet ef database update` step — the app applies migrations
+      # itself on startup (DbSeeder.SeedAsync), so the first request after a
+      # deploy migrates the host's SQL database. Demo seed data is skipped
+      # because the environment defaults to Production.
+
+      # Server-only settings (connection string, JWT key, public URL, SMTP,
+      # Telegram token) come from one environment secret holding the full JSON.
+      - name: Write appsettings.Production.json
+        run: |
+          $json = @'
+          ${{ secrets.APPSETTINGS_PRODUCTION }}
+          '@
+          Set-Content -Path ./publish/appsettings.Production.json -Value $json -Encoding UTF8
+        shell: pwsh
+
+      - name: Create app_offline.htm to stop IIS
+        run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
+
+      # Step 1: Upload ONLY app_offline.htm so IIS stops the app and releases file locks
+      - name: Upload app_offline.htm to stop IIS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: /
+          local-dir: ./publish/
+          protocol: ftp
+          port: 21
+          include: |
+            app_offline.htm
+          exclude: |
+            **/*
+            !app_offline.htm
+
+      # Step 2: Wait for IIS to fully stop
+      - name: Wait for IIS to stop
+        run: Start-Sleep -Seconds 10
+        shell: pwsh
+
+      # Step 3: Deploy the full application (excluding app_offline.htm)
+      - name: Deploy app via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: /
+          local-dir: ./publish/
+          protocol: ftp
+          port: 21
+          exclude: |
+            **/.git*
+            **/.github*
+            app_offline.htm
+
+      # Step 4: Remove app_offline.htm so IIS restarts the app
+      - name: Remove app_offline.htm from server to restart IIS
+        run: |
+          $ftpServer = "${{ secrets.FTP_SERVER }}"
+          $ftpUsername = "${{ secrets.FTP_USERNAME }}"
+          $ftpPassword = "${{ secrets.FTP_PASSWORD }}"
+          $fileToDelete = "app_offline.htm"
+
+          try {
+            $ftpRequest = [System.Net.FtpWebRequest]::Create("ftp://$ftpServer/$fileToDelete")
+            $ftpRequest.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
+            $ftpRequest.Credentials = New-Object System.Net.NetworkCredential($ftpUsername, $ftpPassword)
+            $ftpRequest.UseBinary = $true
+            $ftpRequest.UsePassive = $true
+
+            $response = $ftpRequest.GetResponse()
+            Write-Host "Successfully deleted $fileToDelete from FTP server"
+            $response.Close()
+          }
+          catch {
+            Write-Host "Could not delete $fileToDelete (file may not exist): $($_.Exception.Message)"
+            # Don't fail the build if the file doesn't exist
+          }
+        shell: pwsh

@@ -13,6 +13,30 @@ export interface AuthResponse {
   user: UserSummary;
 }
 
+export interface TelegramStatus {
+  configured: boolean;
+  linked: boolean;
+  botUsername: string | null;
+}
+
+export interface TelegramLinkCode {
+  code: string;
+  deepLink: string;
+  expiresInMinutes: number;
+}
+
+/** Tap-to-send WhatsApp contact returned by announcement/reminder endpoints. */
+export interface WhatsAppContact {
+  name: string;
+  phone: string;
+  link: string;
+}
+
+export interface ReminderResult {
+  notifiedUsers: number;
+  whatsAppContacts?: WhatsAppContact[] | null;
+}
+
 export interface PagedResult<T> {
   items: T[];
   page: number;

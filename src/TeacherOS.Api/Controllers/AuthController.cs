@@ -32,4 +32,44 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         await authService.LogoutAsync(request, ct);
         return NoContent();
     }
+
+    /// <summary>Always 202 regardless of whether the email exists (no enumeration).</summary>
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct)
+    {
+        await authService.ForgotPasswordAsync(request, ct);
+        return Accepted();
+    }
+
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken ct)
+    {
+        await authService.ResetPasswordAsync(request, ct);
+        return NoContent();
+    }
+
+    [HttpPost("change-password")]
+    [Authorize]
+    public async Task<ActionResult<AuthResponse>> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
+        Ok(await authService.ChangePasswordAsync(request, ct));
+
+    [HttpGet("telegram")]
+    [Authorize]
+    public async Task<ActionResult<TelegramStatusDto>> TelegramStatus(CancellationToken ct) =>
+        Ok(await authService.GetTelegramStatusAsync(ct));
+
+    [HttpPost("telegram/link-code")]
+    [Authorize]
+    public async Task<ActionResult<TelegramLinkCodeDto>> CreateTelegramLinkCode(CancellationToken ct) =>
+        Ok(await authService.CreateTelegramLinkCodeAsync(ct));
+
+    [HttpDelete("telegram")]
+    [Authorize]
+    public async Task<IActionResult> UnlinkTelegram(CancellationToken ct)
+    {
+        await authService.UnlinkTelegramAsync(ct);
+        return NoContent();
+    }
 }

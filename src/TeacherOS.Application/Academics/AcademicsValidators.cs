@@ -1,4 +1,5 @@
 using FluentValidation;
+using TeacherOS.Application.Common;
 
 namespace TeacherOS.Application.Academics;
 
@@ -58,6 +59,8 @@ public sealed class EnrollStudentsRequestValidator : AbstractValidator<EnrollStu
 {
     public EnrollStudentsRequestValidator()
     {
-        RuleFor(x => x.StudentIds).NotEmpty().WithMessage("Select at least one student.");
+        RuleFor(x => x.StudentIds).NotEmpty().WithMessage(_ => ValidationMessages.L(
+            "Select at least one student.",
+            "اختر طالبًا واحدًا على الأقل."));
     }
 }

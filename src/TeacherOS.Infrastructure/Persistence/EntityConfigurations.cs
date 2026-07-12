@@ -33,8 +33,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         b.Property(x => x.LastName).HasMaxLength(100);
         b.Property(x => x.Email).HasMaxLength(256);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.TelegramLinkCode).HasMaxLength(64);
         b.HasIndex(x => x.Email).IsUnique();
         b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.TelegramChatId);
         b.HasMany(x => x.UserRoles).WithOne().HasForeignKey(x => x.UserId);
         b.Ignore(x => x.FullName);
     }
@@ -67,6 +69,17 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         b.HasIndex(x => x.TokenHash).IsUnique();
         b.HasIndex(x => x.UserId);
         b.Ignore(x => x.IsActive);
+    }
+}
+
+public class PasswordResetTokenConfiguration : IEntityTypeConfiguration<PasswordResetToken>
+{
+    public void Configure(EntityTypeBuilder<PasswordResetToken> b)
+    {
+        b.Property(x => x.TokenHash).HasMaxLength(128);
+        b.Property(x => x.CodeHash).HasMaxLength(128);
+        b.HasIndex(x => x.TokenHash).IsUnique();
+        b.HasIndex(x => x.UserId);
     }
 }
 

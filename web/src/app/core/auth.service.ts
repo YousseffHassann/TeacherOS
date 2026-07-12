@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { AuthResponse, UserSummary } from './models';
+import { AuthResponse, TelegramLinkCode, TelegramStatus, UserSummary } from './models';
 import { TokenStore } from './token-store';
 
 @Injectable({ providedIn: 'root' })
@@ -52,6 +52,37 @@ export class AuthService {
     this.store.clear();
     this.userSignal.set(null);
     void this.router.navigateByUrl('/login');
+  }
+
+  forgotPassword(email: string): Observable<void> {
+    return this.http.post<void>(`${environment.apiUrl}/auth/forgot-password`, { email });
+  }
+
+  resetPassword(payload: {
+    token?: string | null;
+    email?: string | null;
+    code?: string | null;
+    newPassword: string;
+  }): Observable<void> {
+    return this.http.post<void>(`${environment.apiUrl}/auth/reset-password`, payload);
+  }
+
+  changePassword(currentPassword: string, newPassword: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/change-password`, { currentPassword, newPassword })
+      .pipe(tap((response) => this.persist(response))); // server rotates all tokens
+  }
+
+  telegramStatus(): Observable<TelegramStatus> {
+    return this.http.get<TelegramStatus>(`${environment.apiUrl}/auth/telegram`);
+  }
+
+  telegramLinkCode(): Observable<TelegramLinkCode> {
+    return this.http.post<TelegramLinkCode>(`${environment.apiUrl}/auth/telegram/link-code`, {});
+  }
+
+  telegramUnlink(): Observable<void> {
+    return this.http.delete<void>(`${environment.apiUrl}/auth/telegram`);
   }
 
   hasRole(...roles: string[]): boolean {

@@ -3,11 +3,12 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { GroupsApi, NotificationsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, Group } from '../../core/models';
+import { ApiProblem, Group, WhatsAppContact } from '../../core/models';
+import { WhatsAppShareList } from './whatsapp-share';
 
 @Component({
   selector: 'app-announce-page',
-  imports: [FormsModule, TPipe],
+  imports: [FormsModule, TPipe, WhatsAppShareList],
   template: `
     <div class="page-head">
       <h1>{{ 'notif.announce' | t }}</h1>
@@ -39,6 +40,8 @@ import { ApiProblem, Group } from '../../core/models';
         {{ 'notif.announce' | t }}
       </button>
     </div>
+
+    <app-whatsapp-share [contacts]="whatsAppContacts()" />
   `,
   styles: `
     .form-card { max-width: 640px; }
@@ -53,6 +56,7 @@ export class AnnouncePage {
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly isError = signal(false);
+  protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
 
   protected groupId: string | null = null;
   protected title = '';
@@ -70,6 +74,7 @@ export class AnnouncePage {
         this.body = '';
         this.message.set(`${this.i18n.t('notif.sent')} ${result.notifiedUsers} ${this.i18n.t('notif.recipients')}`);
         this.isError.set(false);
+        this.whatsAppContacts.set(result.whatsAppContacts ?? []);
         this.busy.set(false);
       },
       error: (response: HttpErrorResponse) => {

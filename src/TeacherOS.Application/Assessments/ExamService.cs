@@ -99,7 +99,7 @@ public sealed class ExamService(
 
         var exam = new Exam
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             CourseId = payload.CourseId,
             GroupId = payload.GroupId,
             Title = payload.Title.Trim(),
@@ -127,7 +127,7 @@ public sealed class ExamService(
         // Question edits are frozen once someone has attempted the exam — grades must stay consistent.
         var hasAttempts = await attempts.Query().AnyAsync(a => a.ExamId == id, ct);
         if (hasAttempts && payload.Questions.Count > 0)
-            throw new ConflictException("Questions cannot be changed after students have started the exam.");
+            throw new ConflictException(ValidationMessages.L("Questions cannot be changed after students have started the exam.", "لا يمكن تعديل الأسئلة بعد أن بدأ الطلاب الامتحان."));
 
         exam.GroupId = payload.GroupId;
         exam.Title = payload.Title.Trim();
@@ -155,7 +155,7 @@ public sealed class ExamService(
             ?? throw new NotFoundException(nameof(Exam), id);
         var hasAttempts = await attempts.Query().AnyAsync(a => a.ExamId == id, ct);
         if (hasAttempts)
-            throw new ConflictException("Exams with attempts cannot be deleted; close them instead.");
+            throw new ConflictException(ValidationMessages.L("Exams with attempts cannot be deleted; close them instead.", "لا يمكن حذف امتحان له محاولات؛ أغلقه بدلًا من ذلك."));
         exams.Remove(exam);
         await unitOfWork.SaveChangesAsync(ct);
     }
@@ -215,7 +215,9 @@ public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
         RuleFor(x => x.AvailableToUtc)
             .GreaterThan(x => x.AvailableFromUtc!.Value)
             .When(x => x.AvailableFromUtc is not null && x.AvailableToUtc is not null)
-            .WithMessage("The availability window must end after it starts.");
+            .WithMessage(_ => ValidationMessages.L(
+                "The availability window must end after it starts.",
+                "يجب أن تنتهي فترة الإتاحة بعد بدايتها."));
         RuleForEach(x => x.Questions).ChildRules(question =>
         {
             question.RuleFor(q => q.QuestionText).NotEmpty().MaximumLength(4000);
@@ -223,15 +225,21 @@ public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
             question.RuleFor(q => q.Options)
                 .Must(o => o.Count >= 2)
                 .When(q => q.QuestionType == QuestionType.Mcq)
-                .WithMessage("MCQ questions need at least two options.");
+                .WithMessage(_ => ValidationMessages.L(
+                    "MCQ questions need at least two options.",
+                    "أسئلة الاختيار من متعدد تحتاج خيارين على الأقل."));
             question.RuleFor(q => q.Options)
                 .Must(o => o.Count(x => x.IsCorrect) == 1)
                 .When(q => q.QuestionType == QuestionType.Mcq)
-                .WithMessage("MCQ questions need exactly one correct option.");
+                .WithMessage(_ => ValidationMessages.L(
+                    "MCQ questions need exactly one correct option.",
+                    "أسئلة الاختيار من متعدد تحتاج إجابة صحيحة واحدة فقط."));
             question.RuleFor(q => q.CorrectAnswer)
                 .Must(a => a != null && (a.Trim().ToLowerInvariant() is "true" or "false"))
                 .When(q => q.QuestionType == QuestionType.TrueFalse)
-                .WithMessage("True/False questions need a correct answer of 'true' or 'false'.");
+                .WithMessage(_ => ValidationMessages.L(
+                    "True/False questions need a correct answer of 'true' or 'false'.",
+                    "أسئلة الصح والخطأ تحتاج تحديد الإجابة الصحيحة: صح أو خطأ."));
         });
     }
 }

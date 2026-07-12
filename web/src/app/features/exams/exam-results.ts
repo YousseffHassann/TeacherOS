@@ -127,7 +127,7 @@ import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
     .small { font-size: 0.82rem; }
     .grade-inputs { display: flex; gap: 0.8rem; align-items: end; flex-wrap: wrap; margin-top: 0.5rem; }
     .grade-inputs label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); }
-    .grade-inputs input { border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; background: #fff; }
+    .grade-inputs input { border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; background: var(--card); }
     .grade-inputs .comment { flex: 1; min-width: 200px; }
   `,
 })

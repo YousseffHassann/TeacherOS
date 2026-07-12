@@ -4,6 +4,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { LicenseApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
 import { I18n, TPipe } from '../core/i18n';
+import { ThemeService } from '../core/theme';
 import { LicenseStatus } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
 
@@ -29,11 +30,15 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
           <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }} ✨</a>
+          <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>
         <div class="sidebar-footer">
           <div class="footer-row">
             <button class="lang-toggle" (click)="i18n.toggle()">
               {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
+            </button>
+            <button class="theme-toggle" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
+              {{ theme.isDark() ? '☀️' : '🌙' }}
             </button>
             <app-notification-bell />
           </div>
@@ -64,37 +69,43 @@ import { NotificationBell } from '../core/notification-bell';
     .shell { display: flex; min-height: 100dvh; }
     .sidebar {
       width: 230px;
-      background: #101a30;
-      color: #cbd5e8;
+      background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+      color: var(--side-ink);
       display: flex;
       flex-direction: column;
       padding: 1.25rem 1rem;
       gap: 1.5rem;
       flex-shrink: 0;
     }
-    .logo { font-size: 1.3rem; font-weight: 800; color: #fff; }
-    .logo span { color: #7ea4f5; }
+    .logo { font-size: 1.3rem; font-weight: 800; color: var(--side-ink-strong); }
+    .logo span { color: var(--side-accent); }
     nav { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
     nav a {
-      color: #cbd5e8;
+      color: var(--side-ink);
       padding: 0.55rem 0.75rem;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       font-weight: 550;
+      transition: background-color 0.12s ease;
     }
-    nav a:hover { background: rgba(255, 255, 255, 0.07); }
-    nav a.active { background: #2f6fed; color: #fff; }
-    .sidebar-footer { border-top: 1px solid rgba(255,255,255,0.12); padding-top: 1rem; display: grid; gap: 0.35rem; }
+    nav a:hover { background: var(--side-hover); }
+    nav a.active {
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      color: #fff;
+      box-shadow: var(--shadow-1);
+    }
+    .sidebar-footer { border-top: 1px solid var(--side-line); padding-top: 1rem; display: grid; gap: 0.35rem; }
     .footer-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
-    .lang-toggle {
-      flex: 1;
-      background: rgba(255,255,255,0.08);
-      border: 0; color: #cbd5e8; border-radius: 8px;
+    .lang-toggle, .theme-toggle {
+      background: var(--side-hover);
+      border: 0; color: var(--side-ink); border-radius: var(--radius-sm);
       padding: 0.4rem; cursor: pointer; font-weight: 600; font-size: 0.9rem;
     }
-    .lang-toggle:hover { background: rgba(255,255,255,0.15); }
-    .user-name { font-weight: 650; color: #fff; }
-    .user-roles { font-size: 0.8rem; color: #93a2c0; }
-    .sidebar-footer .btn { margin-top: 0.4rem; color: #cbd5e8; border-color: #44526f; }
+    .lang-toggle { flex: 1; }
+    .theme-toggle { width: 2.2rem; }
+    .lang-toggle:hover, .theme-toggle:hover { background: var(--side-line); }
+    .user-name { font-weight: 650; color: var(--side-ink-strong); }
+    .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
+    .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
     .content { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; }
     @media (max-width: 720px) {
       .shell { flex-direction: column; }
@@ -109,6 +120,7 @@ import { NotificationBell } from '../core/notification-bell';
 export class ShellLayout {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
+  protected readonly theme = inject(ThemeService);
   private readonly licenseApi = inject(LicenseApi);
 
   protected readonly license = signal<LicenseStatus | null>(null);

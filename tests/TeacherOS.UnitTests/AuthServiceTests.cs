@@ -14,6 +14,9 @@ public class AuthServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
+    private readonly FakeCurrentUser _currentUser = new() { UserId = null };
+    private readonly FakeEmailSender _email = new();
+    private readonly FakeTelegramSender _telegram = new();
     private readonly AuthService _service;
 
     public AuthServiceTests()
@@ -25,9 +28,12 @@ public class AuthServiceTests : IDisposable
 
         _service = new AuthService(
             _db.Repo<User>(), _db.Repo<Role>(), _db.Repo<UserRole>(), _db.Repo<RefreshToken>(),
-            _db.Repo<Tenant>(), _db.Repo<TeacherProfile>(), _db.UnitOfWork,
-            new FakeJwtTokenService(), new PasswordHasherService(), _clock,
+            _db.Repo<PasswordResetToken>(), _db.Repo<Tenant>(), _db.Repo<TeacherProfile>(), _db.UnitOfWork,
+            new FakeJwtTokenService(), new PasswordHasherService(), _clock, _currentUser,
+            _email, _telegram, Microsoft.Extensions.Options.Options.Create(new AppOptions()),
             new RegisterRequestValidator(), new LoginRequestValidator(),
+            new ForgotPasswordRequestValidator(), new ResetPasswordRequestValidator(),
+            new ChangePasswordRequestValidator(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthService>.Instance);
     }
 
@@ -105,6 +111,79 @@ public class AuthServiceTests : IDisposable
         _clock.UtcNow = _clock.UtcNow.AddDays(15); // beyond the 14-day refresh window
         await Assert.ThrowsAsync<AuthenticationFailedException>(
             () => _service.RefreshAsync(new RefreshRequest(login.RefreshToken)));
+    }
+
+    [Fact]
+    public async Task ForgotThenReset_WithEmailedToken_ChangesPassword()
+    {
+        await _service.RegisterAsync(NewRegistration());
+
+        await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
+        var body = Assert.Single(_email.Sent).Body;
+        var token = System.Text.RegularExpressions.Regex.Match(body, @"\?token=([\w-]+)").Groups[1].Value;
+
+        await _service.ResetPasswordAsync(new ResetPasswordRequest(token, null, null, "NewStrong123"));
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123")));
+        var login = await _service.LoginAsync(new LoginRequest("teacher@example.com", "NewStrong123"));
+        Assert.NotEmpty(login.AccessToken);
+
+        // Single-use: replaying the same token must fail.
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.ResetPasswordAsync(new ResetPasswordRequest(token, null, null, "Another123")));
+    }
+
+    [Fact]
+    public async Task Reset_WithEmailedCode_Works_AndWrongCodesBurnTheRequest()
+    {
+        await _service.RegisterAsync(NewRegistration());
+        await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
+        var body = Assert.Single(_email.Sent).Body;
+        var code = System.Text.RegularExpressions.Regex.Match(body, @"\b(\d{6})\b").Groups[1].Value;
+
+        // Wrong guesses count; the 5th burns the request even if the right code follows.
+        for (var attempt = 0; attempt < 5; attempt++)
+            await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.ResetPasswordAsync(
+                new ResetPasswordRequest(null, "teacher@example.com", "000000", "NewStrong123")));
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.ResetPasswordAsync(
+            new ResetPasswordRequest(null, "teacher@example.com", code, "NewStrong123")));
+
+        // A fresh request with the correct code succeeds.
+        await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
+        var freshCode = System.Text.RegularExpressions.Regex.Match(
+            _email.Sent[^1].Body, @"\b(\d{6})\b").Groups[1].Value;
+        await _service.ResetPasswordAsync(
+            new ResetPasswordRequest(null, "teacher@example.com", freshCode, "NewStrong123"));
+        var login = await _service.LoginAsync(new LoginRequest("teacher@example.com", "NewStrong123"));
+        Assert.NotEmpty(login.AccessToken);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_UnknownEmail_DoesNotSendOrThrow()
+    {
+        await _service.ForgotPasswordAsync(new ForgotPasswordRequest("nobody@example.com"));
+        Assert.Empty(_email.Sent);
+    }
+
+    [Fact]
+    public async Task ChangePassword_VerifiesCurrent_RevokesOtherSessions()
+    {
+        var registered = await _service.RegisterAsync(NewRegistration());
+        _currentUser.UserId = registered.User.Id;
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.ChangePasswordAsync(
+            new ChangePasswordRequest("WrongCurrent1", "NewStrong123")));
+
+        var response = await _service.ChangePasswordAsync(
+            new ChangePasswordRequest("StrongPass123", "NewStrong123"));
+        Assert.NotEmpty(response.RefreshToken);
+
+        // The pre-change refresh token was revoked; the fresh one still works.
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.RefreshAsync(new RefreshRequest(registered.RefreshToken)));
+        var refreshed = await _service.RefreshAsync(new RefreshRequest(response.RefreshToken));
+        Assert.NotEmpty(refreshed.AccessToken);
     }
 
     public void Dispose() => _db.Dispose();

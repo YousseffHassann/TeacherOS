@@ -44,6 +44,7 @@ import {
   QrCheckinResult,
   QrSessionCheckinResult,
   RelationshipType,
+  ReminderResult,
   ResourceAccess,
   SessionDetail,
   Student,
@@ -557,8 +558,8 @@ export class PaymentsApi {
     return this.http.get<StudentPaymentStatus[]>(`${this.base}/overdue`);
   }
 
-  sendReminders(): Observable<{ notifiedUsers: number }> {
-    return this.http.post<{ notifiedUsers: number }>(`${this.base}/send-reminders`, {});
+  sendReminders(): Observable<ReminderResult> {
+    return this.http.post<ReminderResult>(`${this.base}/send-reminders`, {});
   }
 
   studentStatus(studentId: string): Observable<StudentPaymentStatus> {
@@ -599,12 +600,12 @@ export class NotificationsApi {
     return this.http.post<void>(`${this.base}/read-all`, {});
   }
 
-  announce(groupId: string | null, title: string, body: string): Observable<{ notifiedUsers: number }> {
-    return this.http.post<{ notifiedUsers: number }>(`${this.base}/announcements`, { groupId, title, body });
+  announce(groupId: string | null, title: string, body: string): Observable<ReminderResult> {
+    return this.http.post<ReminderResult>(`${this.base}/announcements`, { groupId, title, body });
   }
 
-  remindHomework(assignmentId: string): Observable<{ notifiedUsers: number }> {
-    return this.http.post<{ notifiedUsers: number }>(
+  remindHomework(assignmentId: string): Observable<ReminderResult> {
+    return this.http.post<ReminderResult>(
       `${environment.apiUrl}/assignments/${assignmentId}/remind`, {});
   }
 }

@@ -30,11 +30,11 @@ public sealed class SubjectService(
 
         var name = request.Name.Trim();
         if (await subjects.Query().AnyAsync(s => s.Name == name, ct))
-            throw new ConflictException($"A subject named '{name}' already exists.");
+            throw new ConflictException(ValidationMessages.L($"A subject named '{name}' already exists.", $"توجد مادة باسم '{name}' بالفعل."));
 
         var subject = new Subject
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             Name = name,
             Description = request.Description
         };

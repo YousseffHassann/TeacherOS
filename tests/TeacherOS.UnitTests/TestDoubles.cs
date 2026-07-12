@@ -33,6 +33,35 @@ public sealed class FakeJwtTokenService : IJwtTokenService
         new($"fake-token-{user.Id:N}", 3600);
 }
 
+public sealed class FakeEmailSender : IEmailSender
+{
+    public bool IsConfigured { get; set; } = true;
+    public List<(string To, string Subject, string Body)> Sent { get; } = [];
+
+    public Task<bool> SendAsync(string to, string subject, string body, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return Task.FromResult(false);
+        Sent.Add((to, subject, body));
+        return Task.FromResult(true);
+    }
+}
+
+public sealed class FakeTelegramSender : ITelegramSender
+{
+    public bool IsConfigured { get; set; }
+    public List<(long ChatId, string Text)> Sent { get; } = [];
+
+    public Task<string?> GetBotUsernameAsync(CancellationToken ct = default) =>
+        Task.FromResult<string?>(IsConfigured ? "TeacherOSTestBot" : null);
+
+    public Task<bool> SendAsync(long chatId, string text, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return Task.FromResult(false);
+        Sent.Add((chatId, text));
+        return Task.FromResult(true);
+    }
+}
+
 public sealed class FakeNotificationService : TeacherOS.Application.Notifications.INotificationService
 {
     public List<(Guid StudentId, DateTime Date)> AbsenceAlerts { get; } = [];

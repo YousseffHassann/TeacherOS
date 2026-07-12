@@ -95,7 +95,7 @@ public sealed class AssignmentService(
 
         var assignment = new Assignment
         {
-            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException("A tenant context is required."),
+            TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             CourseId = payload.CourseId,
             GroupId = payload.GroupId,
             Title = payload.Title.Trim(),
@@ -160,7 +160,7 @@ public sealed class AssignmentService(
         var assignment = await assignments.GetByIdAsync(assignmentId, ct)
             ?? throw new NotFoundException(nameof(Assignment), assignmentId);
         if (request.Score < 0 || request.Score > assignment.MaxScore)
-            throw new ConflictException($"Score must be between 0 and {assignment.MaxScore}.");
+            throw new ConflictException(ValidationMessages.L($"Score must be between 0 and {assignment.MaxScore}.", $"يجب أن تكون الدرجة بين 0 و{assignment.MaxScore}."));
 
         var submission = await submissions.Query()
             .FirstOrDefaultAsync(s => s.AssignmentId == assignmentId && s.StudentId == studentId, ct)
@@ -176,20 +176,20 @@ public sealed class AssignmentService(
     public async Task SubmitAsync(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.TextAnswer))
-            throw new ConflictException("The answer must not be empty.");
+            throw new ConflictException(ValidationMessages.L("The answer must not be empty.", "الإجابة لا يمكن أن تكون فارغة."));
 
         var assignment = await assignments.GetByIdAsync(assignmentId, ct)
             ?? throw new NotFoundException(nameof(Assignment), assignmentId);
         if (assignment.Status != AssessmentStatus.Published)
-            throw new ForbiddenAccessException("This assignment is not accepting submissions.");
+            throw new ForbiddenAccessException(ValidationMessages.L("This assignment is not accepting submissions.", "هذا الواجب لا يقبل التسليم حاليًا."));
 
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
-            ?? throw new ForbiddenAccessException("No student profile is linked to this account.");
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
 
         var targeted = await TargetedStudentsQuery(assignment).AnyAsync(s => s.Id == student.Id, ct);
         if (!targeted)
-            throw new ForbiddenAccessException("You are not enrolled in this assignment's group.");
+            throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this assignment's group.", "أنت غير مسجّل في مجموعة هذا الواجب."));
 
         var now = clock.UtcNow;
         var status = assignment.DueDateUtc is { } due && now > due
@@ -201,7 +201,7 @@ public sealed class AssignmentService(
         if (existing is not null)
         {
             if (existing.Score is not null)
-                throw new ConflictException("This submission has already been graded.");
+                throw new ConflictException(ValidationMessages.L("This submission has already been graded.", "تم تصحيح هذا التسليم بالفعل."));
             existing.TextAnswer = request.TextAnswer;
             existing.SubmittedAtUtc = now;
             existing.Status = status;
