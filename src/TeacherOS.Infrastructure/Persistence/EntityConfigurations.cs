@@ -21,6 +21,7 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
     {
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.Slug).HasMaxLength(200);
+        b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
         b.HasIndex(x => x.Slug).IsUnique();
     }
 }

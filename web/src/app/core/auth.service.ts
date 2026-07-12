@@ -23,16 +23,15 @@ export class AuthService {
       .pipe(tap((response) => this.persist(response)));
   }
 
+  /** Registration awaits platform-admin approval — no session is created. */
   register(payload: {
     firstName: string;
     lastName: string;
     email: string;
     password: string;
     tenantName: string;
-  }): Observable<AuthResponse> {
-    return this.http
-      .post<AuthResponse>(`${environment.apiUrl}/auth/register`, payload)
-      .pipe(tap((response) => this.persist(response)));
+  }): Observable<{ pendingApproval: boolean }> {
+    return this.http.post<{ pendingApproval: boolean }>(`${environment.apiUrl}/auth/register`, payload);
   }
 
   refresh(): Observable<AuthResponse> {

@@ -1,0 +1,74 @@
+using Microsoft.EntityFrameworkCore;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Tenancy;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Tenancy;
+using Xunit;
+
+namespace TeacherOS.UnitTests;
+
+public class TenantAdminServiceTests : IDisposable
+{
+    private readonly TestDb _db;
+    private readonly FakeClock _clock = new();
+    private readonly FakeEmailSender _email = new();
+    private readonly TenantAdminService _service;
+    private readonly Tenant _tenant;
+    private readonly User _owner;
+
+    public TenantAdminServiceTests()
+    {
+        _db = new TestDb(new FakeTenantProvider { BypassTenantScope = true });
+        _tenant = new Tenant
+        {
+            Name = "New Center", Slug = "new-center",
+            ApprovalStatus = TenantApprovalStatus.Pending
+        };
+        _owner = new User
+        {
+            TenantId = _tenant.Id, FirstName = "Owner", LastName = "One",
+            Email = "owner@example.com", PasswordHash = "x", IsActive = false
+        };
+        _db.Context.AddRange(_tenant, _owner);
+        _db.Context.SaveChanges();
+
+        _service = new TenantAdminService(
+            _db.Repo<Tenant>(), _db.Repo<User>(), _db.UnitOfWork, _clock, _email,
+            Microsoft.Extensions.Options.Options.Create(new AppOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TenantAdminService>.Instance);
+    }
+
+    [Fact]
+    public async Task Approve_ActivatesOwner_AndEmailsThem()
+    {
+        await _service.ApproveAsync(_tenant.Id);
+
+        var tenant = await _db.Context.Tenants.SingleAsync();
+        Assert.Equal(TenantApprovalStatus.Approved, tenant.ApprovalStatus);
+        Assert.NotNull(tenant.ApprovedAtUtc);
+        Assert.True((await _db.Context.Users.SingleAsync()).IsActive);
+        Assert.Equal("owner@example.com", Assert.Single(_email.Sent).To);
+    }
+
+    [Fact]
+    public async Task Reject_KeepsOwnerInactive_AndApprovedCentersCannotBeRejected()
+    {
+        await _service.RejectAsync(_tenant.Id);
+        Assert.Equal(TenantApprovalStatus.Rejected, (await _db.Context.Tenants.SingleAsync()).ApprovalStatus);
+        Assert.False((await _db.Context.Users.SingleAsync()).IsActive);
+
+        await _service.ApproveAsync(_tenant.Id); // an admin can still change their mind
+        await Assert.ThrowsAsync<ConflictException>(() => _service.RejectAsync(_tenant.Id));
+    }
+
+    [Fact]
+    public async Task List_FiltersByStatus_AndIncludesOwner()
+    {
+        var pending = Assert.Single(await _service.ListAsync(TenantApprovalStatus.Pending));
+        Assert.Equal("New Center", pending.Name);
+        Assert.Equal("owner@example.com", pending.OwnerEmail);
+        Assert.Empty(await _service.ListAsync(TenantApprovalStatus.Approved));
+    }
+
+    public void Dispose() => _db.Dispose();
+}

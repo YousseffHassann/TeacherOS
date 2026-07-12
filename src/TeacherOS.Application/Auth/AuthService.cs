@@ -13,7 +13,7 @@ namespace TeacherOS.Application.Auth;
 
 public interface IAuthService
 {
-    Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
+    Task<RegisterResultDto> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthResponse> RefreshAsync(RefreshRequest request, CancellationToken ct = default);
     Task LogoutAsync(RefreshRequest request, CancellationToken ct = default);
@@ -59,10 +59,11 @@ public sealed class AuthService(
     private const int TelegramLinkMinutes = 30;
 
     /// <summary>
-    /// Onboards a new tenant: creates the tenant, its owner user (CenterAdmin + Teacher)
-    /// and the teacher profile, then signs the user in.
+    /// Onboards a new tenant: creates the tenant (Pending), its owner user
+    /// (CenterAdmin + Teacher, inactive) and the teacher profile. The owner can
+    /// sign in only after a platform admin approves the center.
     /// </summary>
-    public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
+    public async Task<RegisterResultDto> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         await registerValidator.ValidateAndThrowAsync(request, ct);
 
@@ -75,7 +76,8 @@ public sealed class AuthService(
         {
             Name = request.TenantName.Trim(),
             Slug = await CreateUniqueSlugAsync(request.TenantName, ct),
-            Type = TenantType.SoloTeacher
+            Type = TenantType.SoloTeacher,
+            ApprovalStatus = TenantApprovalStatus.Pending
         };
         await tenants.AddAsync(tenant, ct);
 
@@ -85,7 +87,8 @@ public sealed class AuthService(
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
             Email = email,
-            PasswordHash = passwordHasher.Hash(request.Password)
+            PasswordHash = passwordHasher.Hash(request.Password),
+            IsActive = false // activated on approval
         };
         await users.AddAsync(user, ct);
 
@@ -97,9 +100,9 @@ public sealed class AuthService(
 
         await teacherProfiles.AddAsync(new TeacherProfile { TenantId = tenant.Id, UserId = user.Id }, ct);
 
-        var response = await IssueTokensAsync(user, ownerRoles.Select(r => r.Name).ToArray(), ct);
         await unitOfWork.SaveChangesAsync(ct);
-        return response;
+        logger.LogInformation("Center '{Center}' registered by {Email}; awaiting approval", tenant.Name, email);
+        return new RegisterResultDto(PendingApproval: true);
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
@@ -110,11 +113,24 @@ public sealed class AuthService(
         var user = await users.Query().FirstOrDefaultAsync(u => u.Email == email, ct);
 
         // Same failure for unknown email and wrong password: no account enumeration.
-        if (user is null || !user.IsActive || !passwordHasher.Verify(user.PasswordHash, request.Password))
+        if (user is null || !passwordHasher.Verify(user.PasswordHash, request.Password))
         {
             // Security audit trail: failed attempts are logged, never surfaced to callers.
             logger.LogWarning("Login failed for {Email}", email);
             throw new AuthenticationFailedException(ValidationMessages.L("Invalid email or password.", "البريد الإلكتروني أو كلمة المرور غير صحيحة."));
+        }
+
+        if (!user.IsActive)
+        {
+            // The password was correct, so telling this caller *why* leaks nothing.
+            var pendingApproval = user.TenantId is { } tenantId && await tenants.Query()
+                .AnyAsync(t => t.Id == tenantId && t.ApprovalStatus == TenantApprovalStatus.Pending, ct);
+            logger.LogWarning("Login blocked for inactive user {UserId} (pending: {Pending})", user.Id, pendingApproval);
+            throw new AuthenticationFailedException(pendingApproval
+                ? ValidationMessages.L(
+                    "Your center is awaiting approval by the system administrator.",
+                    "سنترك في انتظار موافقة مسؤول النظام.")
+                : ValidationMessages.L("Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
         }
 
         logger.LogInformation("Login succeeded for user {UserId}", user.Id);

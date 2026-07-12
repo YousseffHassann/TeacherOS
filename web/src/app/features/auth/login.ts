@@ -122,7 +122,9 @@ export class LoginPage {
         const problem = response.error as ApiProblem | null;
         const message =
           response.status === 401
-            ? this.i18n.t('auth.invalid')
+            // The server's detail is already localized and distinguishes "wrong
+            // credentials" from "center awaiting approval".
+            ? (problem?.detail ?? this.i18n.t('auth.invalid'))
             : response.status === 429
               ? this.i18n.t('auth.tooMany')
               : (problem?.detail ?? problem?.title ?? this.i18n.t('auth.failed'));

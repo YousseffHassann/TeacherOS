@@ -25,6 +25,10 @@ import { I18n, TPipe } from '../../core/i18n';
           <div class="alert alert-danger">{{ error() }}</div>
         }
 
+        @if (pending()) {
+          <div class="alert alert-ok">{{ 'auth.registerPending' | t }}</div>
+          <a class="btn" routerLink="/login">{{ 'auth.backToLogin' | t }}</a>
+        } @else {
         <div class="field">
           <label for="tenantName">{{ 'auth.centerName' | t }}</label>
           <input id="tenantName" formControlName="tenantName" />
@@ -53,6 +57,7 @@ import { I18n, TPipe } from '../../core/i18n';
         <button class="btn" type="submit" [disabled]="form.invalid || loading()">
           {{ (loading() ? 'auth.registering' : 'auth.register') | t }}
         </button>
+        }
 
         <a class="muted switch-link" routerLink="/login">{{ 'auth.haveAccount' | t }}</a>
       </form>
@@ -82,6 +87,7 @@ export class RegisterPage {
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly pending = signal(false);
 
   protected readonly form = this.fb.nonNullable.group({
     tenantName: ['', Validators.required],
@@ -97,7 +103,10 @@ export class RegisterPage {
     this.error.set(null);
 
     this.auth.register(this.form.getRawValue()).subscribe({
-      next: () => void this.router.navigateByUrl(this.auth.homeUrl()),
+      next: () => {
+        this.pending.set(true);
+        this.loading.set(false);
+      },
       error: (response: HttpErrorResponse) => {
         const problem = response.error as ApiProblem | null;
         const validation = problem?.errors ? Object.values(problem.errors).flat()[0] : null;

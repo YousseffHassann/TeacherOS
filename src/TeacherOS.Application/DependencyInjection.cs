@@ -13,6 +13,7 @@ using TeacherOS.Application.Payments;
 using TeacherOS.Application.Portal;
 using TeacherOS.Application.Reports;
 using TeacherOS.Application.Students;
+using TeacherOS.Application.Tenancy;
 
 namespace TeacherOS.Application;
 
@@ -45,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
 
         return services;

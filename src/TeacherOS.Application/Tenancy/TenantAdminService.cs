@@ -1,0 +1,96 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Tenancy;
+
+namespace TeacherOS.Application.Tenancy;
+
+public sealed record TenantAdminListItemDto(
+    Guid Id, string Name, TenantApprovalStatus ApprovalStatus, DateTime CreatedAtUtc,
+    DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail);
+
+/// <summary>Platform-admin oversight of centers: registrations are approved here.</summary>
+public interface ITenantAdminService
+{
+    Task<IReadOnlyList<TenantAdminListItemDto>> ListAsync(TenantApprovalStatus? status, CancellationToken ct = default);
+    Task ApproveAsync(Guid tenantId, CancellationToken ct = default);
+    Task RejectAsync(Guid tenantId, CancellationToken ct = default);
+}
+
+public sealed class TenantAdminService(
+    IRepository<Tenant> tenants,
+    IRepository<User> users,
+    IUnitOfWork unitOfWork,
+    IClock clock,
+    IEmailSender emailSender,
+    IOptions<AppOptions> appOptions,
+    ILogger<TenantAdminService> logger) : ITenantAdminService
+{
+    public async Task<IReadOnlyList<TenantAdminListItemDto>> ListAsync(
+        TenantApprovalStatus? status, CancellationToken ct = default)
+    {
+        var query = tenants.Query();
+        if (status is { } s) query = query.Where(t => t.ApprovalStatus == s);
+
+        return await query
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .Select(t => new TenantAdminListItemDto(
+                t.Id, t.Name, t.ApprovalStatus, t.CreatedAtUtc, t.ApprovedAtUtc,
+                users.Query().Where(u => u.TenantId == t.Id)
+                    .OrderBy(u => u.CreatedAtUtc).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
+                users.Query().Where(u => u.TenantId == t.Id)
+                    .OrderBy(u => u.CreatedAtUtc).Select(u => u.Email).FirstOrDefault()))
+            .ToListAsync(ct);
+    }
+
+    public async Task ApproveAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+
+        tenant.ApprovalStatus = TenantApprovalStatus.Approved;
+        tenant.ApprovedAtUtc = clock.UtcNow;
+
+        var owners = await users.Query().Where(u => u.TenantId == tenantId && !u.IsActive).ToListAsync(ct);
+        foreach (var owner in owners)
+            owner.IsActive = true;
+
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) approved; {Count} user(s) activated",
+            tenantId, tenant.Name, owners.Count);
+
+        // Best-effort courtesy mail; approval is complete either way.
+        if (emailSender.IsConfigured && owners.Count > 0)
+        {
+            var loginUrl = appOptions.Value.PublicWebUrl.TrimEnd('/') + "/login";
+            foreach (var owner in owners)
+                await emailSender.SendAsync(owner.Email,
+                    "TeacherOS — your center is approved / تم قبول السنتر",
+                    $"""
+                     Hello {owner.FullName},
+
+                     "{tenant.Name}" has been approved. You can sign in now: {loginUrl}
+
+                     مرحبًا {owner.FullName}،
+                     تم قبول "{tenant.Name}". يمكنك تسجيل الدخول الآن: {loginUrl}
+                     """,
+                    ct);
+        }
+    }
+
+    public async Task RejectAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+        if (tenant.ApprovalStatus == TenantApprovalStatus.Approved)
+            throw new ConflictException(ValidationMessages.L(
+                "An approved center cannot be rejected.", "لا يمكن رفض سنتر تمت الموافقة عليه."));
+
+        tenant.ApprovalStatus = TenantApprovalStatus.Rejected;
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) rejected", tenantId, tenant.Name);
+    }
+}

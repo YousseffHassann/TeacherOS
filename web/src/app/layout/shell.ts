@@ -31,6 +31,9 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
           <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }} ✨</a>
           <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
+          @if (auth.hasRole('PlatformAdmin')) {
+            <a routerLink="/admin/centers" routerLinkActive="active">{{ 'adminCenters.title' | t }}</a>
+          }
         </nav>
         <div class="sidebar-footer">
           <div class="footer-row">

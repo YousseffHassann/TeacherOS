@@ -12,7 +12,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("register")]
     [AllowAnonymous]
-    public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<RegisterResultDto>> Register(RegisterRequest request, CancellationToken ct) =>
         Ok(await authService.RegisterAsync(request, ct));
 
     [HttpPost("login")]

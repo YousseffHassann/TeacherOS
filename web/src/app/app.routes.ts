@@ -214,6 +214,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage),
       },
       {
+        path: 'admin/centers',
+        canActivate: [roleGuard],
+        data: { roles: ['PlatformAdmin'] },
+        loadComponent: () => import('./features/admin/center-approvals').then((m) => m.CenterApprovalsPage),
+      },
+      {
         path: 'ai-tools',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },

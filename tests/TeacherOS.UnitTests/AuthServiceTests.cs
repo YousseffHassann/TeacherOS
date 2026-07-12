@@ -40,20 +40,36 @@ public class AuthServiceTests : IDisposable
     private static RegisterRequest NewRegistration(string email = "teacher@example.com") =>
         new("Youssef", "Hassan", email, "StrongPass123", "Physics Academy");
 
-    [Fact]
-    public async Task Register_CreatesTenantUserRolesAndProfile()
+    /// <summary>Registers and simulates platform-admin approval (the default happy path).</summary>
+    private async Task<AuthResponse> RegisterApprovedAsync(string email = "teacher@example.com")
     {
-        var response = await _service.RegisterAsync(NewRegistration());
+        await _service.RegisterAsync(NewRegistration(email));
+        await ApproveAllTenantsAsync();
+        return await _service.LoginAsync(new LoginRequest(email, "StrongPass123"));
+    }
 
-        Assert.Contains(RoleNames.Teacher, response.User.Roles);
-        Assert.Contains(RoleNames.CenterAdmin, response.User.Roles);
-        Assert.NotNull(response.User.TenantId);
-        Assert.NotEmpty(response.RefreshToken);
+    private async Task ApproveAllTenantsAsync()
+    {
+        foreach (var tenant in _db.Context.Tenants)
+            tenant.ApprovalStatus = TenantApprovalStatus.Approved;
+        foreach (var user in _db.Context.Users)
+            user.IsActive = true;
+        await _db.Context.SaveChangesAsync();
+    }
 
-        Assert.Equal(1, await _db.Context.Tenants.CountAsync());
-        Assert.Equal(1, await _db.Context.TeacherProfiles.CountAsync());
+    [Fact]
+    public async Task Register_CreatesPendingTenantWithInactiveOwner()
+    {
+        var result = await _service.RegisterAsync(NewRegistration());
+
+        Assert.True(result.PendingApproval);
+        var tenant = await _db.Context.Tenants.SingleAsync();
+        Assert.Equal(TenantApprovalStatus.Pending, tenant.ApprovalStatus);
         var user = await _db.Context.Users.SingleAsync();
+        Assert.False(user.IsActive); // cannot sign in before approval
         Assert.NotEqual("StrongPass123", user.PasswordHash); // never stored in plain text
+        Assert.Equal(1, await _db.Context.TeacherProfiles.CountAsync());
+        Assert.Equal(2, await _db.Context.UserRoles.CountAsync()); // CenterAdmin + Teacher
     }
 
     [Fact]
@@ -64,19 +80,29 @@ public class AuthServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Login_WithCorrectPassword_Succeeds()
+    public async Task Login_BeforeApproval_ExplainsPending_AfterApproval_Succeeds()
     {
         await _service.RegisterAsync(NewRegistration());
 
-        var response = await _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123"));
+        // Correct password + pending tenant → the "awaiting approval" message.
+        var blocked = await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123")));
+        Assert.Contains("approval", blocked.Message, StringComparison.OrdinalIgnoreCase);
 
-        Assert.Equal("Youssef Hassan", response.User.FullName);
+        // Wrong password stays generic even while pending (no enumeration).
+        var wrongPassword = await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.LoginAsync(new LoginRequest("teacher@example.com", "WrongPass123")));
+        Assert.DoesNotContain("approval", wrongPassword.Message, StringComparison.OrdinalIgnoreCase);
+
+        await ApproveAllTenantsAsync();
+        var login = await _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123"));
+        Assert.Equal("Youssef Hassan", login.User.FullName);
     }
 
     [Fact]
     public async Task Login_WithWrongPassword_FailsWithoutRevealingWhichPartWasWrong()
     {
-        await _service.RegisterAsync(NewRegistration());
+        await RegisterApprovedAsync();
 
         var wrongPassword = await Assert.ThrowsAsync<AuthenticationFailedException>(
             () => _service.LoginAsync(new LoginRequest("teacher@example.com", "WrongPass123")));
@@ -89,7 +115,7 @@ public class AuthServiceTests : IDisposable
     [Fact]
     public async Task Refresh_RotatesToken_AndOldTokenIsRejected()
     {
-        var login = await _service.RegisterAsync(NewRegistration());
+        var login = await RegisterApprovedAsync();
 
         var refreshed = await _service.RefreshAsync(new RefreshRequest(login.RefreshToken));
         Assert.NotEqual(login.RefreshToken, refreshed.RefreshToken);
@@ -106,7 +132,7 @@ public class AuthServiceTests : IDisposable
     [Fact]
     public async Task Refresh_ExpiredToken_IsRejected()
     {
-        var login = await _service.RegisterAsync(NewRegistration());
+        var login = await RegisterApprovedAsync();
 
         _clock.UtcNow = _clock.UtcNow.AddDays(15); // beyond the 14-day refresh window
         await Assert.ThrowsAsync<AuthenticationFailedException>(
@@ -116,7 +142,7 @@ public class AuthServiceTests : IDisposable
     [Fact]
     public async Task ForgotThenReset_WithEmailedToken_ChangesPassword()
     {
-        await _service.RegisterAsync(NewRegistration());
+        await RegisterApprovedAsync();
 
         await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
         var body = Assert.Single(_email.Sent).Body;
@@ -137,7 +163,7 @@ public class AuthServiceTests : IDisposable
     [Fact]
     public async Task Reset_WithEmailedCode_Works_AndWrongCodesBurnTheRequest()
     {
-        await _service.RegisterAsync(NewRegistration());
+        await RegisterApprovedAsync();
         await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
         var body = Assert.Single(_email.Sent).Body;
         var code = System.Text.RegularExpressions.Regex.Match(body, @"\b(\d{6})\b").Groups[1].Value;
@@ -169,8 +195,8 @@ public class AuthServiceTests : IDisposable
     [Fact]
     public async Task ChangePassword_VerifiesCurrent_RevokesOtherSessions()
     {
-        var registered = await _service.RegisterAsync(NewRegistration());
-        _currentUser.UserId = registered.User.Id;
+        var login = await RegisterApprovedAsync();
+        _currentUser.UserId = login.User.Id;
 
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.ChangePasswordAsync(
             new ChangePasswordRequest("WrongCurrent1", "NewStrong123")));
@@ -181,7 +207,7 @@ public class AuthServiceTests : IDisposable
 
         // The pre-change refresh token was revoked; the fresh one still works.
         await Assert.ThrowsAsync<AuthenticationFailedException>(
-            () => _service.RefreshAsync(new RefreshRequest(registered.RefreshToken)));
+            () => _service.RefreshAsync(new RefreshRequest(login.RefreshToken)));
         var refreshed = await _service.RefreshAsync(new RefreshRequest(response.RefreshToken));
         Assert.NotEmpty(refreshed.AccessToken);
     }

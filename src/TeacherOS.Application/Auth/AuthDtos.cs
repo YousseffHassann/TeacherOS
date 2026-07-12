@@ -24,6 +24,9 @@ public sealed record AuthResponse(
     int ExpiresIn,
     UserSummaryDto User);
 
+/// <summary>Registration no longer signs in: the center awaits platform-admin approval.</summary>
+public sealed record RegisterResultDto(bool PendingApproval);
+
 public sealed record ForgotPasswordRequest(string Email);
 
 /// <summary>Either <paramref name="Token"/> (email link) or <paramref name="Email"/> +
