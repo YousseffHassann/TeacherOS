@@ -102,6 +102,9 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
           <div class="plan-row">
             <span>{{ plan.name }}</span>
             <span class="muted">{{ plan.amount }} {{ plan.currencyCode }} · {{ 'pay.cycle.' + plan.billingCycle | t }}</span>
+            <button class="btn btn-outline assign-btn" [disabled]="busy()" (click)="assignAll(plan)">
+              {{ 'pay.assignAll' | t }}
+            </button>
           </div>
         }
         <div class="row plan-add">
@@ -147,7 +150,8 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     .row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .row .field { flex: 1; min-width: 120px; }
     .plans-title { margin-top: 1.4rem; }
-    .plan-row { display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .plan-row { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .assign-btn { padding: 0.25rem 0.7rem; font-size: 0.8rem; min-height: 0; }
     .plan-add { margin-top: 0.7rem; align-items: center; }
     .plan-add input, .plan-add select { flex: 1; min-width: 100px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; }
     .transactions { margin-top: 1rem; }
@@ -201,6 +205,21 @@ export class PaymentsPage {
       next: () => {
         this.planName = '';
         this.planAmount = null;
+        this.reload();
+      },
+      error: (response: HttpErrorResponse) => this.fail(response),
+    });
+  }
+
+  assignAll(plan: PaymentPlan): void {
+    if (!confirm(this.i18n.t('pay.assignAllConfirm').replace('{plan}', plan.name))) return;
+    this.busy.set(true);
+    this.api.subscribeAll(plan.id).subscribe({
+      next: (result) => {
+        this.notify(
+          `${this.i18n.t('pay.assignedTo')} ${result.subscribedCount} · ${this.i18n.t('pay.assignSkipped')} ${result.skippedCount}`,
+          false,
+        );
         this.reload();
       },
       error: (response: HttpErrorResponse) => this.fail(response),

@@ -570,6 +570,11 @@ export class PaymentsApi {
     return this.http.get<StudentPaymentStatus>(`${environment.apiUrl}/students/${studentId}/payment-status`);
   }
 
+  subscribeAll(planId: string): Observable<{ subscribedCount: number; skippedCount: number }> {
+    return this.http.post<{ subscribedCount: number; skippedCount: number }>(
+      `${this.base}/plans/${planId}/subscribe-all`, {});
+  }
+
   subscribe(studentId: string, paymentPlanId: string): Observable<void> {
     return this.http.post<void>(`${environment.apiUrl}/students/${studentId}/subscriptions`, {
       paymentPlanId,

@@ -12,6 +12,8 @@ public sealed record PlanDto(Guid Id, string Name, decimal Amount, string Curren
 
 public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc);
 
+public sealed record BulkSubscribeResultDto(int SubscribedCount, int SkippedCount);
+
 public sealed record RecordPaymentRequest(
     Guid StudentId, Guid? StudentSubscriptionId, decimal Amount,
     string? PaymentMethod, string? ReferenceNumber, string? Notes);
@@ -39,6 +41,8 @@ public interface IPaymentService
     Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default);
     Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default);
     Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default);
+    /// <summary>Puts every active student without an active subscription onto the plan.</summary>
+    Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default);
     Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default);
     Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default);
     Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
@@ -141,6 +145,42 @@ public sealed class PaymentService(
             StartDateUtc = request.StartDateUtc ?? clock.UtcNow
         }, ct);
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default)
+    {
+        _ = await plans.GetByIdAsync(planId, ct)
+            ?? throw new NotFoundException(nameof(PaymentPlan), planId);
+        var tenantId = currentUser.TenantId
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+
+        // Students already on ANY active plan are skipped — bulk assignment must
+        // never silently double-bill someone with an individual arrangement.
+        var subscribed = await subscriptions.Query()
+            .Where(s => s.Status == SubscriptionStatus.Active)
+            .Select(s => s.StudentId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var targets = await students.Query()
+            .Where(s => s.IsActive && !subscribed.Contains(s.Id))
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        foreach (var studentId in targets)
+        {
+            await subscriptions.AddAsync(new StudentSubscription
+            {
+                TenantId = tenantId,
+                StudentId = studentId,
+                PaymentPlanId = planId,
+                StartDateUtc = clock.UtcNow
+            }, ct);
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+
+        var activeStudents = await students.Query().CountAsync(s => s.IsActive, ct);
+        return new BulkSubscribeResultDto(targets.Count, activeStudents - targets.Count);
     }
 
     public async Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default)

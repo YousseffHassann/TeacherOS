@@ -155,5 +155,27 @@ public class PaymentServiceTests : IDisposable
         Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
     }
 
+    [Fact]
+    public async Task SubscribeAll_CoversUnplannedActiveStudents_SkipsOthers()
+    {
+        var planned = new Student { TenantId = _tenantId, FirstName = "Has", LastName = "Plan", EnrollmentDateUtc = _clock.UtcNow };
+        var inactive = new Student { TenantId = _tenantId, FirstName = "In", LastName = "Active", IsActive = false, EnrollmentDateUtc = _clock.UtcNow };
+        _db.Context.AddRange(planned, inactive);
+        _db.Context.Add(new StudentSubscription { TenantId = _tenantId, StudentId = planned.Id, PaymentPlanId = _plan.Id, StartDateUtc = _clock.UtcNow });
+        _db.Context.SaveChanges();
+
+        var result = await _service.SubscribeAllAsync(_plan.Id);
+
+        // _student (from setup) is the only active student without a plan.
+        Assert.Equal(1, result.SubscribedCount);
+        Assert.Equal(1, result.SkippedCount); // planned; the inactive one is not counted at all
+        Assert.True(_db.Context.StudentSubscriptions.Any(s => s.StudentId == _student.Id && s.PaymentPlanId == _plan.Id));
+        Assert.False(_db.Context.StudentSubscriptions.Any(s => s.StudentId == inactive.Id));
+
+        // Idempotent: running again subscribes nobody new.
+        var again = await _service.SubscribeAllAsync(_plan.Id);
+        Assert.Equal(0, again.SubscribedCount);
+    }
+
     public void Dispose() => _db.Dispose();
 }
