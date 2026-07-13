@@ -1,51 +1,50 @@
 /* TeacherOS design system — token-driven, light & dark, RTL-safe.
    Components style themselves exclusively through these tokens. */
 
-/* Palette: "Dream Colors #6" — Blue Saphire #035B7B, Sky Blue #62EAF9,
-   Chrome Yellow #FFAA00, Metallic Yellow #FFDD15, Metallic Seaweed #167B7B,
-   Vivid Lime #B0D80B. Semantic text shades are darkened/lightened variants
-   of the swatches to keep WCAG contrast on their tinted backgrounds. */
+/* Palette: citrus "umig" set — Mistral #A3DFF1 (cool accent: rings/selection),
+   Zéphir #FEE4B8 (surface tint), Solara #FFC065 (gradient partner / warn),
+   Pulpe #FFA43A (brand). Text shades are darkened variants for WCAG contrast. */
 :root {
   /* brand */
-  --brand: #056d94;               /* Blue Saphire, lifted for buttons */
-  --brand-strong: #035b7b;        /* Blue Saphire */
-  --brand-2: #167b7b;             /* Metallic Seaweed — gradient partner */
-  --brand-soft: rgba(5, 109, 148, 0.10);
-  --brand-ring: rgba(98, 234, 249, 0.50);  /* Sky Blue */
-  --on-brand: #ffffff;
+  --brand: #f59120;               /* Pulpe, deepened for contrast */
+  --brand-strong: #e07c00;
+  --brand-2: #ffc065;             /* Solara — gradient partner */
+  --brand-soft: rgba(255, 164, 58, 0.14);
+  --brand-ring: rgba(163, 223, 241, 0.85);  /* Mistral */
+  --on-brand: #2e1b05;
 
   /* surfaces */
-  --bg: #f1f8fa;
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(98, 234, 249, 0.12), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(176, 216, 11, 0.08), transparent 55%);
+  --bg: #fbf5ea;
+  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(163, 223, 241, 0.22), transparent 60%),
+               radial-gradient(900px 420px at -10% 0%, rgba(255, 192, 101, 0.18), transparent 55%);
   --card: #ffffff;
-  --raised: #f3f9fb;              /* wells, table headers, code-ish */
-  --line: #dcebf0;
-  --line-strong: #c2dbe4;
+  --raised: #fdf6e9;              /* Zéphir well */
+  --line: #f0e2cb;
+  --line-strong: #e0cba4;
 
   /* ink */
-  --ink: #0e2c38;
-  --ink-soft: #4d6b77;
-  --ink-faint: #7f99a4;
+  --ink: #362818;
+  --ink-soft: #75603f;
+  --ink-faint: #a08a67;
 
   /* semantic */
   --danger: #d4494c;  --danger-bg: #fdeeee;
-  --ok: #5d7e00;      --ok-bg: #f3f9dc;      /* Vivid Lime family */
-  --warn: #a06a00;    --warn-bg: #fff3d9;    /* Chrome Yellow family */
+  --ok: #2e8b57;      --ok-bg: #e9f6ee;
+  --warn: #a26a00;    --warn-bg: #fee4b8;    /* Zéphir */
 
   /* sidebar (deliberately dark in both themes) */
-  --side-bg: #05455e;             /* Blue Saphire depths */
-  --side-bg-2: #033349;
-  --side-ink: #bfe0ea;
+  --side-bg: #3a2612;             /* roasted amber depths */
+  --side-bg-2: #291a09;
+  --side-ink: #e8d5bb;
   --side-ink-strong: #ffffff;
-  --side-ink-faint: #8db8c7;
+  --side-ink-faint: #b99d78;
   --side-hover: rgba(255, 255, 255, 0.08);
   --side-line: rgba(255, 255, 255, 0.14);
-  --side-accent: #62eaf9;         /* Sky Blue */
+  --side-accent: #ffc065;         /* Solara */
 
   /* elevation & shape */
-  --shadow-1: 0 1px 2px rgba(3, 51, 73, 0.06), 0 2px 8px rgba(3, 51, 73, 0.06);
-  --shadow-2: 0 2px 6px rgba(3, 51, 73, 0.08), 0 12px 28px rgba(3, 51, 73, 0.10);
+  --shadow-1: 0 1px 2px rgba(84, 55, 15, 0.07), 0 2px 8px rgba(84, 55, 15, 0.07);
+  --shadow-2: 0 2px 6px rgba(84, 55, 15, 0.10), 0 12px 28px rgba(84, 55, 15, 0.12);
   --radius: 14px;
   --radius-sm: 9px;
 
@@ -53,37 +52,37 @@
 }
 
 :root[data-theme='dark'] {
-  --brand: #3fc5e0;               /* Sky Blue, tempered for dark surfaces */
-  --brand-strong: #62eaf9;        /* Sky Blue */
-  --brand-2: #2fa89c;             /* Seaweed, lifted */
-  --brand-soft: rgba(63, 197, 224, 0.14);
-  --brand-ring: rgba(98, 234, 249, 0.38);
-  --on-brand: #04303f;
+  --brand: #ffa43a;               /* Pulpe glows on the dark roast */
+  --brand-strong: #ffb558;
+  --brand-2: #ffc065;
+  --brand-soft: rgba(255, 164, 58, 0.16);
+  --brand-ring: rgba(163, 223, 241, 0.45);
+  --on-brand: #2a1a05;
 
-  --bg: #062430;
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(98, 234, 249, 0.10), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(176, 216, 11, 0.07), transparent 55%);
-  --card: #0a3242;
-  --raised: #0e3d50;
-  --line: #1b4f63;
-  --line-strong: #2a677e;
+  --bg: #191108;
+  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(163, 223, 241, 0.08), transparent 60%),
+               radial-gradient(900px 420px at -10% 0%, rgba(255, 164, 58, 0.10), transparent 55%);
+  --card: #241809;
+  --raised: #2f200d;
+  --line: #453113;
+  --line-strong: #63481d;
 
-  --ink: #e3f2f7;
-  --ink-soft: #9dbeca;
-  --ink-faint: #6f93a1;
+  --ink: #f5e9d7;
+  --ink-soft: #c4ab87;
+  --ink-faint: #8f7a5a;
 
   --danger: #f1848d;  --danger-bg: rgba(212, 73, 76, 0.18);
-  --ok: #c8e35c;      --ok-bg: rgba(176, 216, 11, 0.16);   /* Vivid Lime */
-  --warn: #ffc14d;    --warn-bg: rgba(255, 170, 0, 0.16);  /* Chrome Yellow */
+  --ok: #6fcf97;      --ok-bg: rgba(46, 139, 87, 0.18);
+  --warn: #ffc065;    --warn-bg: rgba(255, 164, 58, 0.16);
 
-  --side-bg: #04303f;
-  --side-bg-2: #022430;
-  --side-ink: #a9cfdc;
-  --side-ink-strong: #f0fafd;
-  --side-ink-faint: #6f9dad;
+  --side-bg: #221507;
+  --side-bg-2: #170e04;
+  --side-ink: #d9c3a4;
+  --side-ink-strong: #fdf4e6;
+  --side-ink-faint: #9a805d;
   --side-hover: rgba(255, 255, 255, 0.07);
   --side-line: rgba(255, 255, 255, 0.12);
-  --side-accent: #62eaf9;
+  --side-accent: #ffc065;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.30);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.45);
@@ -307,6 +306,39 @@ html[lang='ar'] .table th {
 
   &:hover { background: var(--brand-soft); border-color: var(--brand); }
 }
+
+/* ---- Motion ------------------------------------------------------------ */
+/* Subtle, fast, and killed globally by the prefers-reduced-motion override. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.card { animation: rise-in 0.3s ease both; }
+.card:hover { box-shadow: var(--shadow-2); }
+.alert { animation: rise-in 0.25s ease both; }
+.login-card { animation: pop-in 0.4s cubic-bezier(0.22, 0.9, 0.35, 1.1) both; }
+.backdrop { animation: fade-in 0.2s ease both; }
+
+.btn { position: relative; overflow: hidden; }
+.btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+
+.badge { transition: transform 0.15s ease; }
+tr:hover .badge { transform: scale(1.06); }
+
+.table tbody tr { transition: background-color 0.12s ease, transform 0.12s ease; }
+
+/* Sidebar nav: slide the label toward the reading direction on hover. */
+.sidebar nav a { transition: background-color 0.12s ease, padding-inline-start 0.15s ease; }
+.sidebar nav a:hover { padding-inline-start: 1rem; }
 
 /* ---- Mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
