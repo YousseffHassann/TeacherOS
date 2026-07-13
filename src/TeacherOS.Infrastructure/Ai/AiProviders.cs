@@ -16,6 +16,9 @@ public sealed class AiOptions
     /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY env variables over putting the key here.</summary>
     public string? ApiKey { get; set; }
     public string Model { get; set; } = "claude-opus-4-8";
+    /// <summary>Optional OpenAI-compatible endpoint (Groq, OpenRouter, Mistral…).
+    /// Null/empty = api.openai.com. Set Model to a name that host serves.</summary>
+    public string? BaseUrl { get; set; }
 
     public string? ResolveApiKey() =>
         !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey
@@ -80,29 +83,40 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
 
     public async Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
     {
-        // Guard against a Claude model name left over in config when the key is OpenAI's.
-        var model = options.Value.Model.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
-            ? "gpt-4o-mini"
-            : options.Value.Model;
+        var baseUrl = string.IsNullOrWhiteSpace(options.Value.BaseUrl)
+            ? "https://api.openai.com/v1"
+            : options.Value.BaseUrl.TrimEnd('/');
+        var isOpenAiItself = baseUrl.Contains("api.openai.com", StringComparison.OrdinalIgnoreCase);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/chat/completions");
+        // Guard against a Claude/Gemini model name left in config when talking to OpenAI
+        // itself; custom hosts (Groq, OpenRouter…) serve their own names — trust the config.
+        var model = options.Value.Model;
+        if (isOpenAiItself
+            && (model.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
+                || model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)))
+            model = "gpt-4o-mini";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
         request.Headers.Authorization = new("Bearer", options.Value.ResolveApiKey());
-        request.Content = JsonContent.Create(new
+        var payload = new Dictionary<string, object>
         {
-            model,
-            max_completion_tokens = prompt.MaxTokens,
-            messages = new object[]
+            ["model"] = model,
+            // OpenAI's newest models require max_completion_tokens; most compatible
+            // hosts still expect the classic max_tokens.
+            [isOpenAiItself ? "max_completion_tokens" : "max_tokens"] = prompt.MaxTokens,
+            ["messages"] = new object[]
             {
                 new { role = "system", content = prompt.System },
                 new { role = "user", content = prompt.User },
             },
-        });
+        };
+        request.Content = JsonContent.Create(payload);
 
         using var response = await Http.SendAsync(request, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(
-                $"OpenAI request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+                $"AI request to {baseUrl} failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
 
         using var json = JsonDocument.Parse(body);
         var text = json.RootElement.GetProperty("choices")[0]
