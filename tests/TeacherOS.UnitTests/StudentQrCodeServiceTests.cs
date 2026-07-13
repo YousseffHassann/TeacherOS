@@ -119,15 +119,8 @@ public class StudentQrCodeServiceTests : IDisposable
     [Fact]
     public async Task Scan_BlockedWhenPaymentLapsed_WorksAgainAfterPaying()
     {
-        // Subscribed two months ago, never paid → the pass is suspended.
-        _db.Context.Add(new StudentSubscription
-        {
-            TenantId = _student.TenantId,
-            StudentId = _student.Id,
-            PaymentPlanId = Guid.NewGuid(),
-            StartDateUtc = _clock.UtcNow.AddMonths(-2)
-        });
-        _db.Context.SaveChanges();
+        // Subscribed to a monthly plan two months ago, never paid → suspended.
+        Subscribe(BillingCycle.Monthly, startMonthsAgo: 2);
 
         var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
         Assert.False(pass.PaymentCurrent);
@@ -151,6 +144,64 @@ public class StudentQrCodeServiceTests : IDisposable
         var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
         Assert.True(pass.PaymentCurrent);
         Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
+    }
+
+    private void Subscribe(BillingCycle cycle, int startMonthsAgo)
+    {
+        var plan = new PaymentPlan
+        {
+            TenantId = _student.TenantId, Name = $"{cycle} plan", Amount = 300, BillingCycle = cycle
+        };
+        _db.Context.Add(plan);
+        _db.Context.Add(new StudentSubscription
+        {
+            TenantId = _student.TenantId,
+            StudentId = _student.Id,
+            PaymentPlanId = plan.Id,
+            StartDateUtc = _clock.UtcNow.AddMonths(-startMonthsAgo)
+        });
+        _db.Context.SaveChanges();
+    }
+
+    private void Pay(int monthsAgo)
+    {
+        _db.Context.Add(new PaymentTransaction
+        {
+            TenantId = _student.TenantId,
+            StudentId = _student.Id,
+            Amount = 300,
+            PaymentDateUtc = _clock.UtcNow.AddMonths(-monthsAgo)
+        });
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task OneTimePlan_SinglePaymentSettlesThePassForever()
+    {
+        Subscribe(BillingCycle.OneTime, startMonthsAgo: 8);
+        Pay(monthsAgo: 7); // paid once, long ago
+
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.True(pass.PaymentCurrent);
+        Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
+    }
+
+    [Fact]
+    public async Task QuarterlyPlan_UsesAThreeMonthWindow()
+    {
+        Subscribe(BillingCycle.Quarterly, startMonthsAgo: 8);
+        Pay(monthsAgo: 2); // inside the quarter → fine
+
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
+
+        Pay(monthsAgo: 2); // most recent stays 2 months old
+        _clock.UtcNow = _clock.UtcNow.AddMonths(2); // now 4 months since last payment
+        // Token itself is month-bound, so ask for the fresh month's pass first.
+        var latest = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.False(latest.PaymentCurrent);
+        var scan = await _service.ValidateTokenAsync(latest.Token);
+        Assert.False(scan.IsValid);
     }
 
     public void Dispose() => _db.Dispose();

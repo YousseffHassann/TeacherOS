@@ -171,5 +171,33 @@ public class AttendanceServiceTests : IDisposable
         Assert.Equal(66.7, summary.AttendanceRate); // (present + late) / total
     }
 
+    [Fact]
+    public async Task QrCheckin_PaymentOverdueScan_WritesNoAttendanceRecord()
+    {
+        var session = await NewSession();
+        var student = _students[0];
+        var pass = await _qrService.GetOrCreateCurrentAsync(student.Id);
+
+        // Monthly plan started long ago, never paid → the scan must be refused.
+        var plan = new TeacherOS.Domain.Payments.PaymentPlan
+        {
+            TenantId = _tenantId, Name = "Monthly", Amount = 300,
+            BillingCycle = TeacherOS.Domain.Payments.BillingCycle.Monthly
+        };
+        _db.Context.Add(plan);
+        _db.Context.Add(new TeacherOS.Domain.Payments.StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = student.Id, PaymentPlanId = plan.Id,
+            StartDateUtc = _clock.UtcNow.AddMonths(-3)
+        });
+        _db.Context.SaveChanges();
+
+        var result = await _service.QrCheckinAsync(session.Id, pass.Token);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("Payment overdue", result.Reason);
+        Assert.Equal(0, _db.Context.AttendanceRecords.Count()); // nothing was marked
+    }
+
     public void Dispose() => _db.Dispose();
 }

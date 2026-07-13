@@ -161,8 +161,14 @@ export class SessionTakePage {
     this.api.qrSessionCheckin(this.id(), token).subscribe({
       next: (result) => {
         this.scanToken = '';
-        this.notifyRaw(`✓ ${result.studentName}`, false);
-        this.reload(this.id());
+        // A refused scan (overdue payment, wrong group, expired pass) still comes
+        // back as HTTP 200 — success feedback must follow isValid, not the status.
+        if (result.isValid) {
+          this.notifyRaw(`✓ ${result.studentName}`, false);
+          this.reload(this.id());
+        } else {
+          this.notifyRaw(`✗ ${result.reason ?? ''}${result.studentName ? ' — ' + result.studentName : ''}`, true);
+        }
       },
       error: (response) => {
         this.scanToken = '';
