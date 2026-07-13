@@ -39,6 +39,9 @@ interface BarcodeDetectorLike {
             </option>
           }
         </select>
+        @if (!sessionId) {
+          <div class="alert alert-warn identity-note">{{ 'checkin.identityOnlyNote' | t }}</div>
+        }
       </div>
 
       <button type="button" class="btn camera-btn" [class.btn-outline]="scanning()" (click)="toggleCamera()">
@@ -85,6 +88,7 @@ interface BarcodeDetectorLike {
     .checkin-card { max-width: 560px; }
     .mode-row { margin: 0.8rem 0 0.4rem; }
     .mode-row select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .identity-note { margin-top: 0.5rem; font-size: 0.85rem; }
     .camera-btn { margin: 0.5rem 0; }
     .viewfinder { position: relative; margin: 0.4rem 0 0.8rem; border-radius: 12px; overflow: hidden; background: #000; }
     .viewfinder video { display: block; width: 100%; max-height: 340px; object-fit: cover; }
@@ -123,7 +127,16 @@ export class QrCheckinPage implements OnDestroy {
   private lastValueAt = 0;
 
   constructor() {
-    this.api.sessions(1, 10).subscribe((r) => this.sessions.set(r.items));
+    this.api.sessions(1, 10).subscribe((r) => {
+      this.sessions.set(r.items);
+      // Teachers at the door expect scans to count: preselect today's session
+      // when one exists (most recent first); identity-only stays one click away.
+      const today = new Date().toDateString();
+      const todaysSession = r.items.find(
+        (s) => new Date(s.sessionDateUtc).toDateString() === today,
+      );
+      if (todaysSession && !this.sessionId) this.sessionId = todaysSession.id;
+    });
   }
 
   async toggleCamera(): Promise<void> {
