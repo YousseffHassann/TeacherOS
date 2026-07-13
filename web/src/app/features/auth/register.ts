@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
@@ -18,6 +18,14 @@ import { I18n, TPipe } from '../../core/i18n';
             {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
           </button>
         </div>
+        @if (pending()) {
+          <div class="pending-view">
+            <div class="pending-icon" aria-hidden="true">⏳</div>
+            <h1>{{ 'auth.pendingTitle' | t }}</h1>
+            <p class="muted">{{ 'auth.registerPending' | t }}</p>
+            <a class="btn" routerLink="/login">{{ 'auth.backToLogin' | t }}</a>
+          </div>
+        } @else {
         <h1>{{ 'auth.registerTitle' | t }}</h1>
         <p class="muted">{{ 'auth.registerSubtitle' | t }}</p>
 
@@ -25,10 +33,6 @@ import { I18n, TPipe } from '../../core/i18n';
           <div class="alert alert-danger">{{ error() }}</div>
         }
 
-        @if (pending()) {
-          <div class="alert alert-ok">{{ 'auth.registerPending' | t }}</div>
-          <a class="btn" routerLink="/login">{{ 'auth.backToLogin' | t }}</a>
-        } @else {
         <div class="field">
           <label for="tenantName">{{ 'auth.centerName' | t }}</label>
           <input id="tenantName" formControlName="tenantName" />
@@ -57,9 +61,9 @@ import { I18n, TPipe } from '../../core/i18n';
         <button class="btn" type="submit" [disabled]="form.invalid || loading()">
           {{ (loading() ? 'auth.registering' : 'auth.register') | t }}
         </button>
-        }
 
         <a class="muted switch-link" routerLink="/login">{{ 'auth.haveAccount' | t }}</a>
+        }
       </form>
     </div>
   `,
@@ -71,6 +75,11 @@ import { I18n, TPipe } from '../../core/i18n';
     .name-row input { width: 100%; }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
     .switch-link { margin-top: 0.9rem; text-align: center; font-size: 0.85rem; }
+    .pending-view { text-align: center; padding: 1.2rem 0 0.6rem; }
+    .pending-view .pending-icon { font-size: 2.6rem; margin-bottom: 0.6rem; }
+    .pending-view h1 { margin-bottom: 0.4rem; }
+    .pending-view p { margin-bottom: 1.2rem; }
+    .pending-view .btn { display: inline-flex; }
     .lang-row { display: flex; justify-content: flex-end; }
     .lang {
       background: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
@@ -82,7 +91,6 @@ import { I18n, TPipe } from '../../core/i18n';
 export class RegisterPage {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   protected readonly i18n = inject(I18n);
 
   protected readonly loading = signal(false);

@@ -18,10 +18,19 @@ export class TokenStore {
 
   get user(): UserSummary | null {
     const raw = localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as UserSummary) : null;
+    // Self-heal: a stale bundle once stored the literal "undefined", which made
+    // JSON.parse throw during DI construction and broke the whole app at boot.
+    if (!raw || raw === 'undefined' || raw === 'null') return null;
+    try {
+      return JSON.parse(raw) as UserSummary;
+    } catch {
+      this.clear();
+      return null;
+    }
   }
 
   save(accessToken: string, refreshToken: string, user: UserSummary): void {
+    if (!accessToken || !refreshToken || !user) return; // never poison storage
     localStorage.setItem(ACCESS_KEY, accessToken);
     localStorage.setItem(REFRESH_KEY, refreshToken);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
