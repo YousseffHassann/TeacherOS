@@ -9,6 +9,7 @@ using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 
+using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
 
 namespace TeacherOS.Application.Portal;
@@ -63,6 +64,7 @@ public sealed class StudentPortalQueries(
     IGradeService gradeService,
     ICurrentUser currentUser,
     IStudentQrCodeService qrCodes,
+    IPaymentService payments,
     IClock clock) : IStudentPortalQueries
 {
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
@@ -87,11 +89,20 @@ public sealed class StudentPortalQueries(
     public async Task<IReadOnlyList<LessonListItemDto>> GetMyLessonsAsync(CancellationToken ct = default)
     {
         var student = await RequireStudentAsync(ct);
-        var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
+        if (!student.IsActive) return []; // inactive students see no materials at all
 
-        return await lessons.Query()
+        var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
+        var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
+
+        var query = lessons.Query()
             .Where(l => l.IsPublished &&
-                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)))
+                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)));
+
+        // Payment lapsed: only the lessons from the paid period stay accessible.
+        if (paidThrough is { } limit && clock.UtcNow > limit)
+            query = query.Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) <= limit);
+
+        return await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
@@ -102,6 +113,11 @@ public sealed class StudentPortalQueries(
     public async Task<LessonDto> GetMyLessonAsync(Guid lessonId, CancellationToken ct = default)
     {
         var student = await RequireStudentAsync(ct);
+        if (!student.IsActive)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Your account is inactive — contact your center.",
+                "حسابك غير نشط — تواصل مع السنتر."));
+        await EnsureLessonNotPaymentLockedAsync(student.Id, lessonId, ct);
         var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
 
         var dto = await lessons.Query()
@@ -188,6 +204,22 @@ public sealed class StudentPortalQueries(
     {
         var student = await RequireStudentAsync(ct);
         return await qrCodes.GetOrCreateCurrentAsync(student.Id, ct);
+    }
+
+    /// <summary>Materials newer than the paid-through moment stay locked until payment.</summary>
+    private async Task EnsureLessonNotPaymentLockedAsync(Guid studentId, Guid lessonId, CancellationToken ct)
+    {
+        var paidThrough = await payments.GetPaidThroughUtcAsync(studentId, ct);
+        if (paidThrough is not { } limit || clock.UtcNow <= limit) return;
+
+        var lessonDate = await lessons.Query()
+            .Where(l => l.Id == lessonId)
+            .Select(l => (DateTime?)(l.LessonDateUtc ?? l.CreatedAtUtc))
+            .FirstOrDefaultAsync(ct);
+        if (lessonDate is { } date && date > limit)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "This lesson is locked until the fees are settled.",
+                "هذا الدرس مقفول حتى سداد المصاريف."));
     }
 
     private async Task<Student> RequireStudentAsync(CancellationToken ct) =>

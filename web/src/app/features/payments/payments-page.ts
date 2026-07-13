@@ -111,6 +111,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             <option value="Monthly">{{ 'pay.cycle.Monthly' | t }}</option>
             <option value="Quarterly">{{ 'pay.cycle.Quarterly' | t }}</option>
             <option value="OneTime">{{ 'pay.cycle.OneTime' | t }}</option>
+            <option value="PerSession">{{ 'pay.cycle.PerSession' | t }}</option>
           </select>
           <button class="btn btn-outline" [disabled]="!planName.trim() || !planAmount" (click)="addPlan()">
             {{ 'common.add' | t }}

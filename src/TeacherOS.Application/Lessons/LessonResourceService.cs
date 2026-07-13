@@ -6,6 +6,8 @@ using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 
+using TeacherOS.Application.Payments;
+
 namespace TeacherOS.Application.Lessons;
 
 public interface ILessonResourceService
@@ -41,7 +43,9 @@ public sealed class LessonResourceService(
     IUnitOfWork unitOfWork,
     IFileStorage fileStorage,
     IStreamTokenService streamTokens,
-    ICurrentUser currentUser) : ILessonResourceService
+    ICurrentUser currentUser,
+    IPaymentService payments,
+    IClock clock) : ILessonResourceService
 {
     // Long enough to watch a full recorded lesson without interruption, short enough
     // that a shared link is dead within the same afternoon.
@@ -181,6 +185,20 @@ public sealed class LessonResourceService(
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
+
+        if (!student.IsActive)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Your account is inactive — contact your center.",
+                "حسابك غير نشط — تواصل مع السنتر."));
+
+        // Payment lapse locks materials newer than the paid period (grant-level,
+        // so the rule holds even against direct API calls).
+        var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
+        if (paidThrough is { } limit && clock.UtcNow > limit
+            && (lesson.LessonDateUtc ?? lesson.CreatedAtUtc) > limit)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "This lesson is locked until the fees are settled.",
+                "هذا الدرس مقفول حتى سداد المصاريف."));
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&

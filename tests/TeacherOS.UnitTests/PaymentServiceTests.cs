@@ -126,5 +126,34 @@ public class PaymentServiceTests : IDisposable
         await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(() => Subscribe(_clock.UtcNow));
     }
 
+    [Fact]
+    public async Task PaidThrough_PerSessionPlan_UsesRollingMonthFromLastPayment()
+    {
+        var plan = new PaymentPlan { TenantId = _tenantId, Name = "Per session", Amount = 100, BillingCycle = BillingCycle.PerSession };
+        _db.Context.Add(plan);
+        _db.Context.Add(new StudentSubscription { TenantId = _tenantId, StudentId = _student.Id, PaymentPlanId = plan.Id, StartDateUtc = _clock.UtcNow.AddMonths(-6) });
+        _db.Context.Add(new PaymentTransaction { TenantId = _tenantId, StudentId = _student.Id, Amount = 100, PaymentDateUtc = _clock.UtcNow.AddDays(-10) });
+        _db.Context.SaveChanges();
+
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+        Assert.Equal(_clock.UtcNow.AddDays(-10).AddMonths(1), await _service.GetPaidThroughUtcAsync(_student.Id));
+
+        _clock.UtcNow = _clock.UtcNow.AddMonths(2); // long silence → lapsed
+        Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task PaidThrough_SettledOneTimePlan_IsUnrestricted()
+    {
+        var plan = new PaymentPlan { TenantId = _tenantId, Name = "Course", Amount = 900, BillingCycle = BillingCycle.OneTime };
+        _db.Context.Add(plan);
+        _db.Context.Add(new StudentSubscription { TenantId = _tenantId, StudentId = _student.Id, PaymentPlanId = plan.Id, StartDateUtc = _clock.UtcNow.AddMonths(-9) });
+        _db.Context.Add(new PaymentTransaction { TenantId = _tenantId, StudentId = _student.Id, Amount = 900, PaymentDateUtc = _clock.UtcNow.AddMonths(-8) });
+        _db.Context.SaveChanges();
+
+        Assert.Null(await _service.GetPaidThroughUtcAsync(_student.Id));
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
     public void Dispose() => _db.Dispose();
 }

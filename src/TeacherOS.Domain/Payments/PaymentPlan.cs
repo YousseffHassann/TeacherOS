@@ -7,7 +7,10 @@ public enum BillingCycle
 {
     Monthly = 1,
     Quarterly = 2,
-    OneTime = 3
+    OneTime = 3,
+    /// <summary>Paid per attended session (الحصة) — gated like Monthly: any payment
+    /// in the last month keeps the student current.</summary>
+    PerSession = 4
 }
 
 public class PaymentPlan : AuditableEntity, ITenantOwned, ISoftDeletable

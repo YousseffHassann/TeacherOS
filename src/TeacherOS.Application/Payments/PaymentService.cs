@@ -44,10 +44,13 @@ public interface IPaymentService
     Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
     Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default);
     Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default);
-    /// <summary>False when the student is payment-managed and the last payment
-    /// (or, failing any, the earliest subscription start) is over a month old.
-    /// Students with no payment footprint are never gated.</summary>
+    /// <summary>False when the student is payment-managed and their paid-through
+    /// moment is in the past. Students with no payment footprint are never gated.</summary>
     Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default);
+    /// <summary>The moment the student's payments cover up to, or null when
+    /// unrestricted (no payment footprint, or a settled one-time plan). Materials
+    /// dated after this moment are locked until a new payment lands.</summary>
+    Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default);
 }
 
 public sealed class PaymentService(
@@ -63,6 +66,12 @@ public sealed class PaymentService(
 {
     public async Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default)
     {
+        var paidThrough = await GetPaidThroughUtcAsync(studentId, ct);
+        return paidThrough is not { } limit || clock.UtcNow <= limit;
+    }
+
+    public async Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default)
+    {
         var lastPayment = await transactions.Query()
             .Where(t => t.StudentId == studentId)
             .MaxAsync(t => (DateTime?)t.PaymentDateUtc, ct);
@@ -72,21 +81,22 @@ public sealed class PaymentService(
             .Select(s => s.Plan!.BillingCycle)
             .ToListAsync(ct);
 
-        // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned are never gated.
+        // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned are unrestricted.
         if (cycles.Count == 0)
-            return lastPayment is not { } paid || clock.UtcNow <= paid.AddMonths(1);
+            return lastPayment is { } paid ? paid.AddMonths(1) : null;
 
-        // One-time plans: a single recorded payment settles the pass permanently.
+        // One-time plans: a single recorded payment settles everything permanently.
         if (cycles.Contains(BillingCycle.OneTime) && lastPayment is not null)
-            return true;
+            return null;
 
-        // The window follows the most lenient recurring cycle the student is on.
+        // Window follows the most lenient recurring cycle; PerSession pays often
+        // enough that a monthly window is the honest signal of a lapse.
         var months = cycles.Contains(BillingCycle.Quarterly) ? 3 : 1;
         var reference = lastPayment
             ?? await subscriptions.Query()
                 .Where(s => s.StudentId == studentId)
                 .MinAsync(s => (DateTime?)s.StartDateUtc, ct);
-        return reference is not { } r || clock.UtcNow <= r.AddMonths(months);
+        return reference is { } r ? r.AddMonths(months) : null;
     }
 
     public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>
