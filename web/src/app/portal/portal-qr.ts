@@ -1,0 +1,47 @@
+import { Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { StudentPortalApi } from '../core/api.services';
+import { TPipe } from '../core/i18n';
+import { StudentQrCode } from '../core/models';
+
+/** The student's own monthly entry pass — shown at the door for camera check-in. */
+@Component({
+  selector: 'app-portal-qr',
+  imports: [DatePipe, TPipe],
+  template: `
+    <h1>{{ 'sportal.myPass' | t }}</h1>
+
+    @if (qr(); as pass) {
+      <div class="card pass-card">
+        <img [src]="'data:image/png;base64,' + pass.pngBase64" [alt]="pass.studentName" />
+        <div class="pass-name">{{ pass.studentName }}</div>
+        <div class="muted">
+          {{ 'sportal.passValidUntil' | t }} {{ pass.validToUtc | date: 'mediumDate' }}
+        </div>
+        <p class="muted hint">{{ 'sportal.passHint' | t }}</p>
+      </div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .pass-card {
+      max-width: 420px; margin: 0 auto; text-align: center; padding: 1.6rem;
+    }
+    img {
+      width: min(78vw, 300px); image-rendering: pixelated;
+      background: #fff; border-radius: 12px; padding: 10px;
+      border: 1px solid var(--line);
+    }
+    .pass-name { font-size: 1.15rem; font-weight: 700; margin-top: 0.7rem; }
+    .hint { margin-top: 0.8rem; font-size: 0.85rem; }
+  `,
+})
+export class PortalQrPage {
+  private readonly api = inject(StudentPortalApi);
+  protected readonly qr = signal<StudentQrCode | null>(null);
+
+  constructor() {
+    this.api.myQrCode().subscribe((pass) => this.qr.set(pass));
+  }
+}

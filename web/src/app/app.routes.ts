@@ -37,6 +37,7 @@ export const routes: Routes = [
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+      { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
   },

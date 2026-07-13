@@ -9,6 +9,8 @@ using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 
+using TeacherOS.Application.Students;
+
 namespace TeacherOS.Application.Portal;
 
 public sealed record StudentDashboardDto(
@@ -40,6 +42,8 @@ public interface IStudentPortalQueries
     Task<IReadOnlyList<MyAssignmentDto>> GetMyAssignmentsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<MyExamDto>> GetMyExamsAsync(CancellationToken ct = default);
     Task<StudentGradeSummaryDto> GetMyGradesAsync(CancellationToken ct = default);
+    /// <summary>The signed-in student's own monthly QR entry pass.</summary>
+    Task<StudentQrCodeDto> GetMyQrCodeAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -58,6 +62,7 @@ public sealed class StudentPortalQueries(
     IAttendanceService attendanceService,
     IGradeService gradeService,
     ICurrentUser currentUser,
+    IStudentQrCodeService qrCodes,
     IClock clock) : IStudentPortalQueries
 {
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
@@ -177,6 +182,12 @@ public sealed class StudentPortalQueries(
     {
         var student = await RequireStudentAsync(ct);
         return await gradeService.GetStudentSummaryAsync(student.Id, ct);
+    }
+
+    public async Task<StudentQrCodeDto> GetMyQrCodeAsync(CancellationToken ct = default)
+    {
+        var student = await RequireStudentAsync(ct);
+        return await qrCodes.GetOrCreateCurrentAsync(student.Id, ct);
     }
 
     private async Task<Student> RequireStudentAsync(CancellationToken ct) =>

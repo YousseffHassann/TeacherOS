@@ -486,6 +486,10 @@ export class StudentPortalApi {
     return this.http.get<StudentDashboard>(`${this.base}/dashboard`);
   }
 
+  myQrCode(): Observable<StudentQrCode> {
+    return this.http.get<StudentQrCode>(`${this.base}/qr-code`);
+  }
+
   lessons(): Observable<LessonListItem[]> {
     return this.http.get<LessonListItem[]>(`${this.base}/lessons`);
   }

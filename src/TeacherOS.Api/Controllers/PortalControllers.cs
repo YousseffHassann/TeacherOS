@@ -32,6 +32,10 @@ public sealed class StudentPortalController(IStudentPortalQueries queries) : Con
     public async Task<ActionResult<IReadOnlyList<MyExamDto>>> Exams(CancellationToken ct) =>
         Ok(await queries.GetMyExamsAsync(ct));
 
+    [HttpGet("qr-code")]
+    public async Task<ActionResult<TeacherOS.Application.Students.StudentQrCodeDto>> MyQrCode(CancellationToken ct) =>
+        Ok(await queries.GetMyQrCodeAsync(ct));
+
     [HttpGet("grades")]
     public async Task<ActionResult<StudentGradeSummaryDto>> Grades(CancellationToken ct) =>
         Ok(await queries.GetMyGradesAsync(ct));
