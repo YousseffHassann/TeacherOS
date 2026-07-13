@@ -1,4 +1,6 @@
+using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
+using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using TeacherOS.Infrastructure.QrCodes;
 using Xunit;
@@ -11,10 +13,13 @@ public class StudentQrCodeServiceTests : IDisposable
     private readonly FakeClock _clock = new();
     private readonly StudentQrCodeService _service;
     private readonly Student _student;
+    private readonly Guid _tenantId;
+    private readonly PaymentService _payments;
 
     public StudentQrCodeServiceTests()
     {
         var tenantId = Guid.NewGuid();
+        _tenantId = tenantId;
         _db = new TestDb(new FakeTenantProvider { TenantId = tenantId });
         _student = new Student
         {
@@ -27,9 +32,13 @@ public class StudentQrCodeServiceTests : IDisposable
         _db.Context.Students.Add(_student);
         _db.Context.SaveChanges();
 
+        _payments = new PaymentService(
+                _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
+                _db.Repo<Student>(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
+                new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
         _service = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
-            new QrCoderImageGenerator(), _clock);
+            new QrCoderImageGenerator(), _payments, _clock);
     }
 
     [Fact]
@@ -105,6 +114,43 @@ public class StudentQrCodeServiceTests : IDisposable
     {
         var result = await _service.ValidateTokenAsync("definitely-not-issued");
         Assert.False(result.IsValid);
+    }
+
+    [Fact]
+    public async Task Scan_BlockedWhenPaymentLapsed_WorksAgainAfterPaying()
+    {
+        // Subscribed two months ago, never paid → the pass is suspended.
+        _db.Context.Add(new StudentSubscription
+        {
+            TenantId = _student.TenantId,
+            StudentId = _student.Id,
+            PaymentPlanId = Guid.NewGuid(),
+            StartDateUtc = _clock.UtcNow.AddMonths(-2)
+        });
+        _db.Context.SaveChanges();
+
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.False(pass.PaymentCurrent);
+
+        var blocked = await _service.ValidateTokenAsync(pass.Token);
+        Assert.False(blocked.IsValid);
+        Assert.Contains("Payment overdue", blocked.Reason);
+        Assert.Equal(_student.Id, blocked.StudentId); // door staff still sees who it is
+
+        // Recording a payment reactivates the very same pass — nothing to reissue.
+        await _payments.RecordAsync(new RecordPaymentRequest(_student.Id, null, 300, "Cash", null, null));
+
+        var restored = await _service.ValidateTokenAsync(pass.Token);
+        Assert.True(restored.IsValid);
+        Assert.True((await _service.GetOrCreateCurrentAsync(_student.Id)).PaymentCurrent);
+    }
+
+    [Fact]
+    public async Task Scan_StudentWithoutPaymentFootprint_IsNotGated()
+    {
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.True(pass.PaymentCurrent);
+        Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
     }
 
     public void Dispose() => _db.Dispose();

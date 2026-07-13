@@ -77,6 +77,7 @@ export interface StudentQrCode {
   validFromUtc: string;
   validToUtc: string;
   pngBase64: string;
+  paymentCurrent: boolean;
 }
 
 export interface QrCheckinResult {

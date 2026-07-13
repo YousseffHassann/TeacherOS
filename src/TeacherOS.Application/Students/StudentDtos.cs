@@ -51,7 +51,8 @@ public sealed record StudentQrCodeDto(
     int PeriodMonth,
     DateTime ValidFromUtc,
     DateTime ValidToUtc,
-    string PngBase64);
+    string PngBase64,
+    bool PaymentCurrent = true);
 
 public sealed record QrCheckinRequest(string Token);
 

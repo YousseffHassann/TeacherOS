@@ -44,6 +44,10 @@ public interface IPaymentService
     Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
     Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default);
     Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default);
+    /// <summary>False when the student is payment-managed and the last payment
+    /// (or, failing any, the earliest subscription start) is over a month old.
+    /// Students with no payment footprint are never gated.</summary>
+    Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default);
 }
 
 public sealed class PaymentService(
@@ -57,6 +61,20 @@ public sealed class PaymentService(
     IValidator<CreatePlanRequest> planValidator,
     IValidator<RecordPaymentRequest> recordValidator) : IPaymentService
 {
+    public async Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var lastPayment = await transactions.Query()
+            .Where(t => t.StudentId == studentId)
+            .MaxAsync(t => (DateTime?)t.PaymentDateUtc, ct);
+        if (lastPayment is { } paid)
+            return clock.UtcNow <= paid.AddMonths(1);
+
+        var firstSubscription = await subscriptions.Query()
+            .Where(s => s.StudentId == studentId)
+            .MinAsync(s => (DateTime?)s.StartDateUtc, ct);
+        return firstSubscription is not { } start || clock.UtcNow <= start.AddMonths(1);
+    }
+
     public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>
         await plans.Query()
             .OrderBy(p => p.Name)

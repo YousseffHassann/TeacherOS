@@ -36,7 +36,11 @@ public class AiToolsServiceTests : IDisposable
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(),
             _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new TeacherOS.Application.Students.StudentQrCodeService(
-                _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(), _clock),
+                _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(),
+                new PaymentService(
+                    _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
+                    _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock,
+                    new CreatePlanRequestValidator(), new RecordPaymentRequestValidator()), _clock),
             new FakeNotificationService(), currentUser, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<Student>(),

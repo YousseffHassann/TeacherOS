@@ -17,6 +17,9 @@ import { StudentQrCode } from '../../core/models';
     @if (qr(); as code) {
       <div class="card qr-card">
         <h2>{{ code.studentName }}</h2>
+        @if (!code.paymentCurrent) {
+          <div class="alert alert-warn">{{ 'qr.paymentSuspended' | t }}</div>
+        }
         <p class="muted">
           {{ 'qr.valid' | t }} {{ code.validFromUtc | date: 'mediumDate' }} –
           {{ code.validToUtc | date: 'mediumDate' }} {{ 'qr.renews' | t }}

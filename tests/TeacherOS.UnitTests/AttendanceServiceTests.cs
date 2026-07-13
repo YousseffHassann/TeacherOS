@@ -1,4 +1,6 @@
 using TeacherOS.Application.Attendance;
+using TeacherOS.Application.Payments;
+using TeacherOS.Domain.Payments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
@@ -45,7 +47,10 @@ public class AttendanceServiceTests : IDisposable
 
         _qrService = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
-            new QrCoderImageGenerator(), _clock);
+            new QrCoderImageGenerator(), new PaymentService(
+                _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
+                _db.Repo<Student>(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
+                new CreatePlanRequestValidator(), new RecordPaymentRequestValidator()), _clock);
 
         _service = new AttendanceService(
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(),

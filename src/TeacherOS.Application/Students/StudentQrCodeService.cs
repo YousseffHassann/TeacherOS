@@ -3,6 +3,8 @@ using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Students;
 
+using TeacherOS.Application.Payments;
+
 namespace TeacherOS.Application.Students;
 
 public interface IStudentQrCodeService
@@ -27,6 +29,7 @@ public sealed class StudentQrCodeService(
     IRepository<StudentQrCode> qrCodes,
     IUnitOfWork unitOfWork,
     IQrCodeImageGenerator qrImageGenerator,
+    IPaymentService payments,
     IClock clock) : IStudentQrCodeService
 {
     /// <summary>Payload prefix so scanners can recognize TeacherOS codes; versioned for future formats.</summary>
@@ -51,7 +54,7 @@ public sealed class StudentQrCodeService(
             await unitOfWork.SaveChangesAsync(ct);
         }
 
-        return ToDto(student, current);
+        return await ToDtoAsync(student, current, ct);
     }
 
     public async Task<StudentQrCodeDto> RegenerateAsync(Guid studentId, CancellationToken ct = default)
@@ -68,13 +71,14 @@ public sealed class StudentQrCodeService(
 
         var fresh = await IssueAsync(student, now, ct);
         await unitOfWork.SaveChangesAsync(ct);
-        return ToDto(student, fresh);
+        return await ToDtoAsync(student, fresh, ct);
     }
 
     public async Task<QrCheckinResult> ValidateTokenAsync(string token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
-            return new QrCheckinResult(false, "Empty QR payload.", null, null, null);
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "Empty QR payload.", "كود QR فارغ."), null, null, null);
 
         // Accept both the raw token and the full scanned payload with prefix.
         if (token.StartsWith(PayloadPrefix, StringComparison.Ordinal))
@@ -85,13 +89,26 @@ public sealed class StudentQrCodeService(
             .FirstOrDefaultAsync(q => q.Token == token, ct);
 
         if (code?.Student is null)
-            return new QrCheckinResult(false, "Unknown QR code.", null, null, null);
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "Unknown QR code.", "كود QR غير معروف."), null, null, null);
         if (code.IsRevoked)
-            return new QrCheckinResult(false, "QR code has been revoked.", null, null, null);
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "QR code has been revoked.", "تم إلغاء هذا الكود."), null, null, null);
         if (!code.IsValidAt(clock.UtcNow))
-            return new QrCheckinResult(false, "QR code has expired. Ask for the renewed monthly code.", null, null, null);
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "QR code has expired. Ask for the renewed monthly code.",
+                "انتهت صلاحية الكود. اطلب الكود الشهري الجديد."), null, null, null);
         if (!code.Student.IsActive)
-            return new QrCheckinResult(false, "Student is inactive.", null, null, null);
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "Student is inactive.", "الطالب غير نشط."), null, null, null);
+
+        // Payment gate: the token stays as-is, but scanning is refused while fees
+        // are more than a month behind — and works again the moment a payment lands.
+        if (!await payments.IsPaymentCurrentAsync(code.StudentId, ct))
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "Payment overdue — the pass is suspended until the fees are settled.",
+                "المصاريف متأخرة — البطاقة موقوفة حتى السداد."),
+                code.StudentId, code.Student.FullName, code.Student.GradeLevel);
 
         return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.GradeLevel);
     }
@@ -114,12 +131,13 @@ public sealed class StudentQrCodeService(
         return code;
     }
 
-    private StudentQrCodeDto ToDto(Student student, StudentQrCode code)
+    private async Task<StudentQrCodeDto> ToDtoAsync(Student student, StudentQrCode code, CancellationToken ct)
     {
         var png = qrImageGenerator.GeneratePng(PayloadPrefix + code.Token);
         return new StudentQrCodeDto(
             student.Id, student.FullName, code.Token,
             code.PeriodYear, code.PeriodMonth, code.ValidFromUtc, code.ValidToUtc,
-            Convert.ToBase64String(png));
+            Convert.ToBase64String(png),
+            await payments.IsPaymentCurrentAsync(student.Id, ct));
     }
 }

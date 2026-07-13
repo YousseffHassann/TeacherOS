@@ -481,6 +481,7 @@ const EN: Record<string, string> = {
   'sportal.myPass': 'My pass',
   'sportal.passValidUntil': 'Valid until',
   'sportal.passHint': 'Show this code at the door — the teacher scans it to mark you present. It renews automatically every month.',
+  'sportal.passSuspended': 'Your pass is suspended because the monthly fees are overdue. It reactivates automatically once payment is recorded.',
   'sportal.pendingHW': 'Pending homework',
   'sportal.upcomingExams': 'Upcoming exams',
   'sportal.avgGrade': 'Average grade',
@@ -529,6 +530,7 @@ const EN: Record<string, string> = {
   'qr.regen': 'Regenerate (revokes current)',
   'qr.regenerating': 'Regenerating…',
   'qr.hint': 'Regenerate if a pass was lost or shared. The old code stops working immediately.',
+  'qr.paymentSuspended': 'Scanning is suspended — the last payment is over a month old. Recording a payment reactivates the pass instantly.',
 };
 
 const AR: Record<string, string> = {
@@ -1008,6 +1010,7 @@ const AR: Record<string, string> = {
   'sportal.myPass': 'بطاقة الدخول',
   'sportal.passValidUntil': 'صالحة حتى',
   'sportal.passHint': 'اعرض هذا الكود عند الباب — يقوم المدرّس بمسحه لتسجيل حضورك. يتجدد تلقائيًا كل شهر.',
+  'sportal.passSuspended': 'بطاقتك موقوفة بسبب تأخر سداد المصاريف الشهرية. تُفعَّل تلقائيًا فور تسجيل الدفع.',
   'sportal.pendingHW': 'واجبات معلّقة',
   'sportal.upcomingExams': 'امتحانات قادمة',
   'sportal.avgGrade': 'متوسط الدرجات',
@@ -1056,6 +1059,7 @@ const AR: Record<string, string> = {
   'qr.regen': 'إعادة إنشاء (يلغي الحالية)',
   'qr.regenerating': 'جارٍ الإنشاء…',
   'qr.hint': 'أعد الإنشاء إذا فُقدت البطاقة أو تمت مشاركتها. يتوقف الكود القديم فورًا.',
+  'qr.paymentSuspended': 'المسح موقوف — آخر دفعة مضى عليها أكثر من شهر. تسجيل دفعة جديدة يعيد تفعيل البطاقة فورًا.',
 };
 
 const DICTS: Record<Lang, Record<string, string>> = { en: EN, ar: AR };

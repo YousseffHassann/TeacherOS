@@ -13,7 +13,11 @@ import { StudentQrCode } from '../core/models';
 
     @if (qr(); as pass) {
       <div class="card pass-card">
-        <img [src]="'data:image/png;base64,' + pass.pngBase64" [alt]="pass.studentName" />
+        @if (!pass.paymentCurrent) {
+          <div class="alert alert-warn">{{ 'sportal.passSuspended' | t }}</div>
+        }
+        <img [src]="'data:image/png;base64,' + pass.pngBase64" [alt]="pass.studentName"
+             [class.suspended]="!pass.paymentCurrent" />
         <div class="pass-name">{{ pass.studentName }}</div>
         <div class="muted">
           {{ 'sportal.passValidUntil' | t }} {{ pass.validToUtc | date: 'mediumDate' }}
@@ -35,6 +39,7 @@ import { StudentQrCode } from '../core/models';
     }
     .pass-name { font-size: 1.15rem; font-weight: 700; margin-top: 0.7rem; }
     .hint { margin-top: 0.8rem; font-size: 0.85rem; }
+    img.suspended { opacity: 0.25; filter: grayscale(1); }
   `,
 })
 export class PortalQrPage {
