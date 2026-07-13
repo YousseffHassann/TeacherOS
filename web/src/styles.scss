@@ -1,50 +1,51 @@
 /* TeacherOS design system — token-driven, light & dark, RTL-safe.
    Components style themselves exclusively through these tokens. */
 
-/* Palette: citrus "umig" set — Mistral #A3DFF1 (cool accent: rings/selection),
-   Zéphir #FEE4B8 (surface tint), Solara #FFC065 (gradient partner / warn),
-   Pulpe #FFA43A (brand). Text shades are darkened variants for WCAG contrast. */
+/* Palette: "Se Lei" set - Se Lei Orange #FA9058 (brand), Quing Yellow #FECC64
+   (gradient partner / warn), Sun Drenched #FCEABC (wells), Apricot Ice #FFF6E8
+   (background), Azure Sky #B5D8FF + Apocyan #95CAFC (cool accents: rings,
+   selection, sidebar). Text shades are darkened variants for WCAG contrast. */
 :root {
   /* brand */
-  --brand: #f59120;               /* Pulpe, deepened for contrast */
-  --brand-strong: #e07c00;
-  --brand-2: #ffc065;             /* Solara — gradient partner */
-  --brand-soft: rgba(255, 164, 58, 0.14);
-  --brand-ring: rgba(163, 223, 241, 0.85);  /* Mistral */
-  --on-brand: #2e1b05;
+  --brand: #f5824d;               /* Se Lei Orange, deepened for contrast */
+  --brand-strong: #e2662e;
+  --brand-2: #fecc64;             /* Quing Yellow - gradient partner */
+  --brand-soft: rgba(250, 144, 88, 0.14);
+  --brand-ring: rgba(149, 202, 252, 0.85);  /* Apocyan */
+  --on-brand: #3a1d0c;
 
   /* surfaces */
-  --bg: #fbf5ea;
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(163, 223, 241, 0.22), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(255, 192, 101, 0.18), transparent 55%);
+  --bg: #fff6e8;                  /* Apricot Ice */
+  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(181, 216, 255, 0.30), transparent 60%),
+               radial-gradient(900px 420px at -10% 0%, rgba(254, 204, 100, 0.22), transparent 55%);
   --card: #ffffff;
-  --raised: #fdf6e9;              /* Zéphir well */
-  --line: #f0e2cb;
-  --line-strong: #e0cba4;
+  --raised: #fcf0d6;              /* Sun Drenched well */
+  --line: #f3e3c4;
+  --line-strong: #e5cd9c;
 
   /* ink */
-  --ink: #362818;
-  --ink-soft: #75603f;
-  --ink-faint: #a08a67;
+  --ink: #38281a;
+  --ink-soft: #7a6244;
+  --ink-faint: #a58c6b;
 
   /* semantic */
   --danger: #d4494c;  --danger-bg: #fdeeee;
   --ok: #2e8b57;      --ok-bg: #e9f6ee;
-  --warn: #a26a00;    --warn-bg: #fee4b8;    /* Zéphir */
+  --warn: #9a6800;    --warn-bg: #fcedbf;
 
-  /* sidebar (deliberately dark in both themes) */
-  --side-bg: #3a2612;             /* roasted amber depths */
-  --side-bg-2: #291a09;
-  --side-ink: #e8d5bb;
+  /* sidebar (dusk blue - the palette's sky, deepened; gold + coral pop on it) */
+  --side-bg: #1b3a5c;
+  --side-bg-2: #122841;
+  --side-ink: #c6dcf5;
   --side-ink-strong: #ffffff;
-  --side-ink-faint: #b99d78;
+  --side-ink-faint: #8fb2d9;
   --side-hover: rgba(255, 255, 255, 0.08);
   --side-line: rgba(255, 255, 255, 0.14);
-  --side-accent: #ffc065;         /* Solara */
+  --side-accent: #fecc64;         /* Quing Yellow */
 
   /* elevation & shape */
-  --shadow-1: 0 1px 2px rgba(84, 55, 15, 0.07), 0 2px 8px rgba(84, 55, 15, 0.07);
-  --shadow-2: 0 2px 6px rgba(84, 55, 15, 0.10), 0 12px 28px rgba(84, 55, 15, 0.12);
+  --shadow-1: 0 1px 2px rgba(90, 60, 20, 0.07), 0 2px 8px rgba(90, 60, 20, 0.07);
+  --shadow-2: 0 2px 6px rgba(90, 60, 20, 0.10), 0 12px 28px rgba(90, 60, 20, 0.12);
   --radius: 14px;
   --radius-sm: 9px;
 
@@ -52,37 +53,37 @@
 }
 
 :root[data-theme='dark'] {
-  --brand: #ffa43a;               /* Pulpe glows on the dark roast */
-  --brand-strong: #ffb558;
-  --brand-2: #ffc065;
-  --brand-soft: rgba(255, 164, 58, 0.16);
-  --brand-ring: rgba(163, 223, 241, 0.45);
-  --on-brand: #2a1a05;
+  --brand: #fa9058;               /* coral glows on the night blue */
+  --brand-strong: #ffa570;
+  --brand-2: #fecc64;
+  --brand-soft: rgba(250, 144, 88, 0.16);
+  --brand-ring: rgba(149, 202, 252, 0.45);
+  --on-brand: #2d1608;
 
-  --bg: #191108;
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(163, 223, 241, 0.08), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(255, 164, 58, 0.10), transparent 55%);
-  --card: #241809;
-  --raised: #2f200d;
-  --line: #453113;
-  --line-strong: #63481d;
+  --bg: #0c1a2b;
+  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(149, 202, 252, 0.10), transparent 60%),
+               radial-gradient(900px 420px at -10% 0%, rgba(250, 144, 88, 0.10), transparent 55%);
+  --card: #13273e;
+  --raised: #1a3350;
+  --line: #274668;
+  --line-strong: #38618c;
 
-  --ink: #f5e9d7;
-  --ink-soft: #c4ab87;
-  --ink-faint: #8f7a5a;
+  --ink: #e9f1fb;
+  --ink-soft: #a4bdd8;
+  --ink-faint: #7490ae;
 
   --danger: #f1848d;  --danger-bg: rgba(212, 73, 76, 0.18);
   --ok: #6fcf97;      --ok-bg: rgba(46, 139, 87, 0.18);
-  --warn: #ffc065;    --warn-bg: rgba(255, 164, 58, 0.16);
+  --warn: #fecc64;    --warn-bg: rgba(254, 204, 100, 0.16);
 
-  --side-bg: #221507;
-  --side-bg-2: #170e04;
-  --side-ink: #d9c3a4;
-  --side-ink-strong: #fdf4e6;
-  --side-ink-faint: #9a805d;
+  --side-bg: #0e2138;
+  --side-bg-2: #081627;
+  --side-ink: #b6cfe9;
+  --side-ink-strong: #f2f8ff;
+  --side-ink-faint: #7c9cbf;
   --side-hover: rgba(255, 255, 255, 0.07);
   --side-line: rgba(255, 255, 255, 0.12);
-  --side-accent: #ffc065;
+  --side-accent: #fecc64;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.30);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.45);
@@ -328,7 +329,21 @@ html[lang='ar'] .table th {
 .login-card { animation: pop-in 0.4s cubic-bezier(0.22, 0.9, 0.35, 1.1) both; }
 .backdrop { animation: fade-in 0.2s ease both; }
 
-.btn { position: relative; overflow: hidden; }
+/* The primary gradient drifts on hover - a living button, not a flat fill. */
+.btn {
+  position: relative; overflow: hidden;
+  background-size: 160% 100%;
+  background-position: 0% 50%;
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease,
+              background-position 0.35s ease;
+}
+.btn:hover:not(:disabled) { background-position: 90% 50%; }
+
+@keyframes gentle-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.brand-mark { animation: gentle-float 3.2s ease-in-out infinite; }
 .btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 
 .badge { transition: transform 0.15s ease; }
