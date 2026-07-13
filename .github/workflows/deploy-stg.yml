@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - stg # Trigger when code is merged to the staging branch
+  workflow_dispatch: # Manual runs — e.g. after changing only a deploy secret
 
 jobs:
   build_and_deploy:
