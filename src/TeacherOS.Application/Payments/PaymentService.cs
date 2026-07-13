@@ -14,6 +14,12 @@ public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc
 
 public sealed record BulkSubscribeResultDto(int SubscribedCount, int SkippedCount);
 
+public sealed record RecordBulkPaymentRequest(
+    IReadOnlyList<Guid> StudentIds, decimal Amount,
+    string? PaymentMethod, string? ReferenceNumber, string? Notes);
+
+public sealed record BulkRecordResultDto(int RecordedCount, decimal TotalAmount);
+
 public sealed record RecordPaymentRequest(
     Guid StudentId, Guid? StudentSubscriptionId, decimal Amount,
     string? PaymentMethod, string? ReferenceNumber, string? Notes);
@@ -45,6 +51,8 @@ public interface IPaymentService
     Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default);
     Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default);
     Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default);
+    /// <summary>Records the same payment amount for each listed student in one save.</summary>
+    Task<BulkRecordResultDto> RecordBulkAsync(RecordBulkPaymentRequest request, CancellationToken ct = default);
     Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
     Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default);
     Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default);
@@ -190,6 +198,40 @@ public sealed class PaymentService(
         subscription.Status = SubscriptionStatus.Ended;
         subscription.EndDateUtc = clock.UtcNow;
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<BulkRecordResultDto> RecordBulkAsync(RecordBulkPaymentRequest request, CancellationToken ct = default)
+    {
+        if (request.StudentIds.Count == 0 || request.Amount <= 0)
+            throw new ConflictException(ValidationMessages.L(
+                "Select at least one student and a positive amount.",
+                "اختر طالبًا واحدًا على الأقل ومبلغًا موجبًا."));
+
+        var ids = request.StudentIds.Distinct().ToList();
+        var found = await students.Query()
+            .Where(s => ids.Contains(s.Id))
+            .Select(s => new { s.Id, s.TenantId })
+            .ToListAsync(ct);
+        var missing = ids.Except(found.Select(f => f.Id)).ToList();
+        if (missing.Count > 0)
+            throw new NotFoundException(nameof(Student), missing[0]);
+
+        var now = clock.UtcNow;
+        foreach (var student in found)
+        {
+            await transactions.AddAsync(new PaymentTransaction
+            {
+                TenantId = student.TenantId,
+                StudentId = student.Id,
+                Amount = request.Amount,
+                PaymentDateUtc = now,
+                PaymentMethod = request.PaymentMethod,
+                ReferenceNumber = request.ReferenceNumber,
+                Notes = request.Notes
+            }, ct);
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+        return new BulkRecordResultDto(found.Count, request.Amount * found.Count);
     }
 
     public async Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default)

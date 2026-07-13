@@ -68,12 +68,18 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
         <h3>{{ 'pay.record' | t }}</h3>
         <div class="field">
           <label>{{ 'pay.student' | t }}</label>
-          <select [(ngModel)]="recordStudentId">
-            <option value="" disabled>{{ 'pay.selectStudent' | t }}</option>
+          <label class="pick-all">
+            <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+            {{ 'pay.selectAllStudents' | t }}
+          </label>
+          <div class="student-picker">
             @for (student of students(); track student.id) {
-              <option [value]="student.id">{{ student.fullName }}</option>
+              <label class="pick-row">
+                <input type="checkbox" [checked]="selected().has(student.id)" (change)="toggle(student.id)" />
+                {{ student.fullName }}
+              </label>
             }
-          </select>
+          </div>
         </div>
         <div class="row">
           <div class="field">
@@ -93,8 +99,8 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             <input [(ngModel)]="recordReference" dir="ltr" />
           </div>
         </div>
-        <button class="btn" [disabled]="!recordStudentId || !recordAmount || busy()" (click)="record()">
-          {{ 'pay.record' | t }}
+        <button class="btn" [disabled]="selected().size === 0 || !recordAmount || busy()" (click)="record()">
+          {{ 'pay.record' | t }} ({{ selected().size }})
         </button>
 
         <h3 class="plans-title">{{ 'pay.plans' | t }}</h3>
@@ -150,6 +156,12 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     .row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .row .field { flex: 1; min-width: 120px; }
     .plans-title { margin-top: 1.4rem; }
+    .student-picker {
+      max-height: 190px; overflow-y: auto; border: 1px solid var(--line);
+      border-radius: 8px; padding: 0.35rem 0.6rem; display: grid; gap: 0.15rem;
+    }
+    .pick-row, .pick-all { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; cursor: pointer; }
+    .pick-all { margin-bottom: 0.35rem; color: var(--ink-soft); }
     .plan-row { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
     .assign-btn { padding: 0.25rem 0.7rem; font-size: 0.8rem; min-height: 0; }
     .plan-add { margin-top: 0.7rem; align-items: center; }
@@ -171,7 +183,7 @@ export class PaymentsPage {
   protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected readonly isError = signal(false);
 
-  protected recordStudentId = '';
+  protected readonly selected = signal<Set<string>>(new Set());
   protected recordAmount: number | null = null;
   protected recordMethod = 'Cash';
   protected recordReference = '';
@@ -185,18 +197,36 @@ export class PaymentsPage {
   }
 
   record(): void {
-    if (!this.recordStudentId || !this.recordAmount) return;
+    const ids = [...this.selected()];
+    if (ids.length === 0 || !this.recordAmount) return;
     this.busy.set(true);
-    this.api.record(this.recordStudentId, this.recordAmount, this.recordMethod, this.recordReference || null)
+    this.api.recordBulk(ids, this.recordAmount, this.recordMethod, this.recordReference || null)
       .subscribe({
-        next: () => {
+        next: (result) => {
           this.recordAmount = null;
           this.recordReference = '';
-          this.notify(this.i18n.t('pay.recorded'), false);
+          this.selected.set(new Set());
+          this.notify(`${this.i18n.t('pay.recorded')} × ${result.recordedCount}`, false);
           this.reload();
         },
         error: (response: HttpErrorResponse) => this.fail(response),
       });
+  }
+
+  toggle(id: string): void {
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  allSelected(): boolean {
+    return this.students().length > 0 && this.selected().size === this.students().length;
+  }
+
+  toggleAll(): void {
+    this.selected.set(this.allSelected() ? new Set() : new Set(this.students().map((s) => s.id)));
   }
 
   addPlan(): void {

@@ -570,6 +570,13 @@ export class PaymentsApi {
     return this.http.get<StudentPaymentStatus>(`${environment.apiUrl}/students/${studentId}/payment-status`);
   }
 
+  recordBulk(studentIds: string[], amount: number, paymentMethod: string | null, referenceNumber: string | null):
+    Observable<{ recordedCount: number; totalAmount: number }> {
+    return this.http.post<{ recordedCount: number; totalAmount: number }>(`${this.base}/record-bulk`, {
+      studentIds, amount, paymentMethod, referenceNumber, notes: null,
+    });
+  }
+
   subscribeAll(planId: string): Observable<{ subscribedCount: number; skippedCount: number }> {
     return this.http.post<{ subscribedCount: number; skippedCount: number }>(
       `${this.base}/plans/${planId}/subscribe-all`, {});

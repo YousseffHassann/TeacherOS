@@ -177,5 +177,25 @@ public class PaymentServiceTests : IDisposable
         Assert.Equal(0, again.SubscribedCount);
     }
 
+    [Fact]
+    public async Task RecordBulk_CreatesOneTransactionPerStudent()
+    {
+        var second = new Student { TenantId = _tenantId, FirstName = "Second", LastName = "S", EnrollmentDateUtc = _clock.UtcNow };
+        _db.Context.Add(second);
+        _db.Context.SaveChanges();
+
+        var result = await _service.RecordBulkAsync(new RecordBulkPaymentRequest(
+            [_student.Id, second.Id], 250, "Cash", null, null));
+
+        Assert.Equal(2, result.RecordedCount);
+        Assert.Equal(500, result.TotalAmount);
+        Assert.Equal(2, _db.Context.PaymentTransactions.Count(t => t.Amount == 250));
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.NotFoundException>(() => _service.RecordBulkAsync(
+            new RecordBulkPaymentRequest([Guid.NewGuid()], 250, "Cash", null, null)));
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(() => _service.RecordBulkAsync(
+            new RecordBulkPaymentRequest([], 250, "Cash", null, null)));
+    }
+
     public void Dispose() => _db.Dispose();
 }
