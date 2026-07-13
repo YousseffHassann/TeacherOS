@@ -244,6 +244,7 @@ export interface SessionRosterEntry {
 export interface SessionDetail {
   session: AttendanceSession;
   roster: SessionRosterEntry[];
+  whatsAppContacts?: WhatsAppContact[] | null;
 }
 
 export interface QrSessionCheckinResult {

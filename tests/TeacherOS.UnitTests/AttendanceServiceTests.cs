@@ -52,6 +52,11 @@ public class AttendanceServiceTests : IDisposable
             _db.Repo<Group>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
             _qrService, new FakeNotificationService(),
             new FakeCurrentUser { TenantId = _tenantId }, _clock,
+            new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
+                _db.Repo<TeacherOS.Domain.Students.Student>(),
+                _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),
+                _db.Repo<TeacherOS.Domain.Parents.Parent>(),
+                Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
             new CreateAttendanceSessionRequestValidator());
     }
 

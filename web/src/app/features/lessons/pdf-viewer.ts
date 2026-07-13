@@ -1,0 +1,104 @@
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+import { TPipe } from '../../core/i18n';
+
+GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs';
+
+/**
+ * Canvas-based PDF rendering (pdf.js) for protected lesson files. Unlike the
+ * browser's built-in <iframe> viewer, there is no download/print toolbar and
+ * the underlying URL is a short-lived grant — same deterrence level as the
+ * protected video player. Pages render vertically at container width.
+ */
+@Component({
+  selector: 'app-pdf-viewer',
+  imports: [TPipe],
+  template: `
+    <div class="pdf-host">
+      @if (error()) {
+        <div class="alert alert-danger">{{ error() }}</div>
+      } @else if (!pageCount()) {
+        <p class="muted loading">{{ 'common.loading' | t }}</p>
+      }
+      <div class="pages" #pages></div>
+      @if (pageCount() > 0) {
+        <div class="muted page-note">{{ pageCount() }} {{ 'lessons.pdfPages' | t }}</div>
+      }
+    </div>
+  `,
+  styles: `
+    .pdf-host { background: var(--raised, #f4f4f6); border-radius: 8px; padding: 0.4rem; }
+    .pages { max-height: 480px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
+    .pages canvas { width: 100%; display: block; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+    .loading { padding: 1rem; }
+    .page-note { font-size: 0.75rem; text-align: center; padding-top: 0.35rem; }
+    @media print { .pages { display: none; } }
+  `,
+})
+export class PdfViewer implements OnDestroy {
+  /** Grant-bearing stream URL; re-renders when the grant is renewed. */
+  readonly src = input.required<string>();
+
+  private readonly host = inject(ElementRef<HTMLElement>);
+  protected readonly pageCount = signal(0);
+  protected readonly error = signal<string | null>(null);
+
+  private loadingTask: PDFDocumentLoadingTask | null = null;
+  private renderRun = 0;
+
+  constructor() {
+    effect(() => {
+      const url = this.src();
+      void this.render(url);
+    });
+  }
+
+  private async render(url: string): Promise<void> {
+    const run = ++this.renderRun;
+    this.error.set(null);
+    try {
+      const task = getDocument({ url });
+      const doc = await task.promise;
+      if (run !== this.renderRun) {
+        void task.destroy();
+        return;
+      }
+      await this.loadingTask?.destroy();
+      this.loadingTask = task;
+
+      const container = this.host.nativeElement.querySelector('.pages') as HTMLElement;
+      container.innerHTML = '';
+      this.pageCount.set(doc.numPages);
+
+      const width = container.clientWidth || 640;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (let i = 1; i <= doc.numPages; i++) {
+        if (run !== this.renderRun) return;
+        const page = await doc.getPage(i);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: (width / base.width) * dpr });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        container.appendChild(canvas);
+        await page.render({ canvas, viewport }).promise;
+      }
+    } catch (e) {
+      if (run === this.renderRun)
+        this.error.set(e instanceof Error ? e.message : 'PDF rendering failed.');
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.renderRun++;
+    void this.loadingTask?.destroy();
+  }
+}

@@ -15,6 +15,7 @@ import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
 import { LessonResourceType } from '../../core/models';
 import { environment } from '../../../environments/environment';
+import { PdfViewer } from './pdf-viewer';
 
 /**
  * Protected media viewer. Defense-in-depth on top of the server-side rules:
@@ -26,7 +27,7 @@ import { environment } from '../../../environments/environment';
  */
 @Component({
   selector: 'app-protected-player',
-  imports: [TPipe],
+  imports: [TPipe, PdfViewer],
   template: `
     <div class="player-wrap" (contextmenu)="$event.preventDefault()">
       @if (src(); as url) {
@@ -45,6 +46,12 @@ import { environment } from '../../../environments/environment';
         } @else if (resourceType() === 'Image') {
           <img [src]="url" [alt]="fileName()" draggable="false" />
           <div class="watermark" [style.top.%]="markY()" [style.inset-inline-start.%]="markX()">
+            {{ watermark() }}
+          </div>
+        } @else if (resourceType() === 'Pdf') {
+          <!-- pdf.js instead of the browser viewer: no download/print toolbar. -->
+          <app-pdf-viewer [src]="url" />
+          <div class="watermark dark" [style.top.%]="markY()" [style.inset-inline-start.%]="markX()">
             {{ watermark() }}
           </div>
         } @else {
@@ -71,6 +78,7 @@ import { environment } from '../../../environments/environment';
       user-select: none;
       z-index: 2;
     }
+    .watermark.dark { color: rgba(20, 20, 40, 0.35); text-shadow: none; }
     .note { font-size: 0.78rem; margin-top: 0.4rem; }
   `,
 })

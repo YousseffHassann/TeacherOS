@@ -65,7 +65,7 @@ public sealed class NotificationService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
-    IOptions<AppOptions> appOptions,
+    WhatsAppContactsBuilder whatsAppContacts,
     IValidator<AnnouncementRequest> announcementValidator) : INotificationService
 {
     public async Task<PagedResult<MyNotificationDto>> GetMyAsync(int page, int pageSize, CancellationToken ct = default)
@@ -197,36 +197,9 @@ public sealed class NotificationService(
             parentUserIds, ct);
     }
 
-    /// <summary>WhatsApp has no send API here — wa.me links let staff tap-to-send the
-    /// same message to each family contact that has a phone number on file.</summary>
-    private async Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(
-        IReadOnlyCollection<Guid> studentIds, string message, CancellationToken ct)
-    {
-        var studentContacts = await students.Query()
-            .Where(s => studentIds.Contains(s.Id) && s.PhoneNumber != null && s.PhoneNumber != "")
-            .Select(s => new { s.FirstName, s.LastName, s.PhoneNumber })
-            .ToListAsync(ct);
-        var parentContacts = await studentParents.Query()
-            .Where(l => studentIds.Contains(l.StudentId))
-            .Join(parents.Query(), l => l.ParentId, p => p.Id,
-                (l, p) => new { p.FirstName, p.LastName, p.PhoneNumber })
-            .Where(p => p.PhoneNumber != null && p.PhoneNumber != "")
-            .Distinct()
-            .ToListAsync(ct);
-
-        var countryCode = appOptions.Value.DefaultPhoneCountryCode;
-        return studentContacts.Concat(parentContacts)
-            .DistinctBy(c => c.PhoneNumber)
-            .Select(c => new
-            {
-                Name = $"{c.FirstName} {c.LastName}",
-                c.PhoneNumber,
-                Link = WhatsAppLink.TryBuild(c.PhoneNumber, countryCode, message)
-            })
-            .Where(c => c.Link is not null)
-            .Select(c => new WhatsAppContactDto(c.Name, c.PhoneNumber!, c.Link!))
-            .ToList();
-    }
+    private Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(
+        IReadOnlyCollection<Guid> studentIds, string message, CancellationToken ct) =>
+        whatsAppContacts.ForFamiliesAsync(studentIds, message, ct);
 
     /// <summary>Portal user ids of the students themselves plus their linked parents.</summary>
     private async Task<List<Guid>> FamilyUserIdsAsync(IReadOnlyCollection<Guid> studentIds, CancellationToken ct)

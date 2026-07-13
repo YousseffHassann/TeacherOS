@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IParentPortalQueries, ParentPortalQueries>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<WhatsAppContactsBuilder>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();

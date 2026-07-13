@@ -23,7 +23,10 @@ public sealed record SessionRosterEntry(
     Guid StudentId, string FullName, string? GradeLevel,
     AttendanceStatus? Status, string? Note, CheckinMethod? Method);
 
-public sealed record SessionDetailDto(AttendanceSessionDto Session, IReadOnlyList<SessionRosterEntry> Roster);
+public sealed record SessionDetailDto(
+    AttendanceSessionDto Session,
+    IReadOnlyList<SessionRosterEntry> Roster,
+    IReadOnlyList<WhatsAppContactDto>? WhatsAppContacts = null);
 
 public sealed record QrSessionCheckinRequest(string Token);
 public sealed record QrSessionCheckinResult(bool IsValid, string? Reason, Guid? StudentId, string? StudentName, bool Marked);
@@ -51,6 +54,7 @@ public sealed class AttendanceService(
     INotificationService notificationService,
     ICurrentUser currentUser,
     IClock clock,
+    WhatsAppContactsBuilder whatsAppContacts,
     IValidator<CreateAttendanceSessionRequest> createValidator) : IAttendanceService
 {
     public async Task<AttendanceSessionDto> CreateSessionAsync(CreateAttendanceSessionRequest request, CancellationToken ct = default)
@@ -178,7 +182,21 @@ public sealed class AttendanceService(
         foreach (var studentId in newlyAbsent)
             await notificationService.NotifyAbsenceAsync(studentId, session.SessionDateUtc, ct);
 
-        return await GetSessionAsync(sessionId, ct);
+        var detail = await GetSessionAsync(sessionId, ct);
+        if (newlyAbsent.Count == 0) return detail;
+
+        // Tap-to-send WhatsApp list for the parents of newly absent students, one
+        // personalized message per student, in the teacher's UI language.
+        var contacts = new List<WhatsAppContactDto>();
+        foreach (var studentId in newlyAbsent)
+        {
+            var name = detail.Roster.FirstOrDefault(r => r.StudentId == studentId)?.FullName ?? "";
+            var message = ValidationMessages.L(
+                $"{name} was marked absent from the session on {session.SessionDateUtc:yyyy-MM-dd}.",
+                $"تغيّب {name} عن حصة يوم {session.SessionDateUtc:yyyy-MM-dd}.");
+            contacts.AddRange(await whatsAppContacts.ForParentsAsync([studentId], message, ct));
+        }
+        return detail with { WhatsAppContacts = contacts };
     }
 
     /// <summary>Scan a monthly student QR pass and mark the student present in this session.</summary>

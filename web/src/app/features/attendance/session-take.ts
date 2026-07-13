@@ -4,7 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AttendanceApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
-import { AttendanceStatus, SessionDetail, SessionRosterEntry } from '../../core/models';
+import { WhatsAppShareList } from '../notifications/whatsapp-share';
+import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } from '../../core/models';
 
 interface RosterRow {
   studentId: string;
@@ -18,7 +19,7 @@ interface RosterRow {
 /** Fast-entry attendance grid: one tap per student, QR quick-scan, one save for the class. */
 @Component({
   selector: 'app-session-take',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList],
   template: `
     @if (detail(); as d) {
       <div class="page-head">
@@ -34,6 +35,10 @@ interface RosterRow {
       @if (message()) {
         <div class="alert" [class.alert-ok]="!isError()" [class.alert-danger]="isError()">{{ message() }}</div>
       }
+
+      <div class="no-print">
+        <app-whatsapp-share [contacts]="whatsAppContacts()" />
+      </div>
 
       <div class="card scan-card no-print">
         <p class="muted">{{ 'attendance.scanHint' | t }}</p>
@@ -120,6 +125,7 @@ export class SessionTakePage {
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly isError = signal(false);
+  protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected scanToken = '';
 
   protected readonly statuses: AttendanceStatus[] = ['Present', 'Absent', 'Late', 'Excused'];
@@ -171,6 +177,10 @@ export class SessionTakePage {
 
   private apply(detail: SessionDetail): void {
     this.detail.set(detail);
+    // Only the save response carries contacts (for newly absent students);
+    // plain reloads keep whatever list is already showing.
+    if (detail.whatsAppContacts !== undefined && detail.whatsAppContacts !== null)
+      this.whatsAppContacts.set(detail.whatsAppContacts);
     this.rows.set(detail.roster.map((entry: SessionRosterEntry) => ({ ...entry })));
     this.busy.set(false);
   }
