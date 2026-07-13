@@ -102,8 +102,10 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
         {
             ["model"] = model,
             // OpenAI's newest models require max_completion_tokens; most compatible
-            // hosts still expect the classic max_tokens.
-            [isOpenAiItself ? "max_completion_tokens" : "max_tokens"] = prompt.MaxTokens,
+            // hosts still expect the classic max_tokens. Free tiers (Groq: 8k TPM,
+            // where max_tokens counts against the budget) need the output capped.
+            [isOpenAiItself ? "max_completion_tokens" : "max_tokens"] =
+                isOpenAiItself ? prompt.MaxTokens : Math.Min(prompt.MaxTokens, 4000),
             ["messages"] = new object[]
             {
                 new { role = "system", content = prompt.System },
