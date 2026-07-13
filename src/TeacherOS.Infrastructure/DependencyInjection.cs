@@ -70,21 +70,24 @@ public static class DependencyInjection
         services.AddScoped<INotificationDispatcher, CompositeNotificationDispatcher>();
 
         // AI provider: picked explicitly, or inferred from the key in "Auto"
-        // (sk-ant-… → Anthropic, any other key → OpenAI, no key → offline stub).
+        // (sk-ant-… → Anthropic, AIza…/AQ.… → Gemini, other keys → OpenAI, none → stub).
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
         services.AddSingleton<IAiCompletionProvider>(sp =>
         {
             var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
             var resolved = options.Provider.ToLowerInvariant() switch
             {
-                "anthropic" or "openai" or "stub" => options.Provider.ToLowerInvariant(),
+                "anthropic" or "openai" or "gemini" or "stub" => options.Provider.ToLowerInvariant(),
                 _ => string.IsNullOrWhiteSpace(options.ResolveApiKey()) ? "stub"
-                    : options.KeyLooksAnthropic() ? "anthropic" : "openai"
+                    : options.KeyLooksAnthropic() ? "anthropic"
+                    : options.KeyLooksGoogle() ? "gemini"
+                    : "openai"
             };
             return resolved switch
             {
                 "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp),
                 "openai" => ActivatorUtilities.CreateInstance<OpenAiCompletionProvider>(sp),
+                "gemini" => ActivatorUtilities.CreateInstance<GeminiCompletionProvider>(sp),
                 _ => new StubCompletionProvider()
             };
         });

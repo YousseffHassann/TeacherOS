@@ -11,20 +11,30 @@ public sealed class AiOptions
 {
     public const string SectionName = "Ai";
 
-    /// <summary>"Auto" (provider inferred from the key, Stub when none), "Anthropic", "OpenAI", or "Stub".</summary>
+    /// <summary>"Auto" (provider inferred from the key, Stub when none), "Anthropic", "OpenAI", "Gemini", or "Stub".</summary>
     public string Provider { get; set; } = "Auto";
-    /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY environment variables over putting the key here.</summary>
+    /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY env variables over putting the key here.</summary>
     public string? ApiKey { get; set; }
     public string Model { get; set; } = "claude-opus-4-8";
 
     public string? ResolveApiKey() =>
         !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey
         : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
-            ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+            ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY")
+            ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 
     /// <summary>Anthropic keys are "sk-ant-…"; any other key is treated as OpenAI.</summary>
     public bool KeyLooksAnthropic() =>
         ResolveApiKey()?.StartsWith("sk-ant-", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Google keys: "AIza…" (AI Studio) or "AQ.…" (Vertex express mode).</summary>
+    public bool KeyLooksGoogle()
+    {
+        var key = ResolveApiKey();
+        return key is not null
+            && (key.StartsWith("AIza", StringComparison.Ordinal)
+                || key.StartsWith("AQ.", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>Claude via the official Anthropic SDK. Adaptive thinking, text-only extraction.</summary>
@@ -101,6 +111,56 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
             throw new InvalidOperationException("The model returned no text.");
 
         var modelName = json.RootElement.TryGetProperty("model", out var m) ? m.GetString() : null;
+        return new AiCompletion(text, modelName ?? model);
+    }
+}
+
+/// <summary>Gemini via the Google AI Studio REST API (no SDK dependency).</summary>
+public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiCompletionProvider
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(3) };
+
+    public async Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
+    {
+        // Guard against a Claude/GPT model name left in config when the key is Google's.
+        var model = options.Value.Model.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
+                    || options.Value.Model.StartsWith("gpt", StringComparison.OrdinalIgnoreCase)
+            ? "gemini-flash-latest"
+            : options.Value.Model;
+
+        var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+                  $"{model}:generateContent?key={options.Value.ResolveApiKey()}";
+        var payload = new
+        {
+            systemInstruction = new { parts = new[] { new { text = prompt.System } } },
+            contents = new[] { new { role = "user", parts = new[] { new { text = prompt.User } } } },
+            generationConfig = new { maxOutputTokens = prompt.MaxTokens },
+        };
+
+        // The free tier 429/503s under load; a couple of spaced retries usually land.
+        string body = "";
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            using var response = await Http.PostAsJsonAsync(url, payload, ct);
+            body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode) break;
+
+            var retryable = (int)response.StatusCode is 429 or 500 or 503;
+            if (!retryable || attempt == 3)
+                throw new InvalidOperationException(
+                    $"Gemini request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+            await Task.Delay(TimeSpan.FromSeconds(3 * attempt), ct);
+        }
+
+        using var json = JsonDocument.Parse(body);
+        var parts = json.RootElement.GetProperty("candidates")[0]
+            .GetProperty("content").GetProperty("parts");
+        var text = string.Concat(parts.EnumerateArray()
+            .Select(p => p.TryGetProperty("text", out var t) ? t.GetString() : null));
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException("The model returned no text.");
+
+        var modelName = json.RootElement.TryGetProperty("modelVersion", out var v) ? v.GetString() : null;
         return new AiCompletion(text, modelName ?? model);
     }
 }
