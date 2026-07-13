@@ -13,9 +13,24 @@ import { NotificationBell } from '../core/notification-bell';
   imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, NotificationBell],
   template: `
     <div class="shell">
-      <aside class="sidebar no-print">
+      <header class="mobile-bar no-print">
+        <button class="icon-btn menu-btn" (click)="menuOpen.set(true)" aria-label="Menu">☰</button>
         <div class="logo">Teacher<span>OS</span></div>
-        <nav>
+        <div class="mobile-actions">
+          <app-notification-bell />
+          <button class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t">
+            {{ theme.isDark() ? '☀️' : '🌙' }}
+          </button>
+        </div>
+      </header>
+
+      @if (menuOpen()) {
+        <div class="backdrop no-print" (click)="menuOpen.set(false)"></div>
+      }
+
+      <aside class="sidebar no-print" [class.open]="menuOpen()">
+        <div class="logo">Teacher<span>OS</span></div>
+        <nav (click)="menuOpen.set(false)">
           <a routerLink="/dashboard" routerLinkActive="active">{{ 'nav.dashboard' | t }}</a>
           <a routerLink="/students" routerLinkActive="active">{{ 'nav.students' | t }}</a>
           <a routerLink="/parents" routerLinkActive="active">{{ 'nav.parents' | t }}</a>
@@ -109,14 +124,39 @@ import { NotificationBell } from '../core/notification-bell';
     .user-name { font-weight: 650; color: var(--side-ink-strong); }
     .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
     .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
-    .content { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; }
-    @media (max-width: 720px) {
+    .content { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; min-width: 0; }
+
+    /* Mobile: the sidebar becomes an off-canvas drawer behind a hamburger. */
+    .mobile-bar { display: none; }
+    .backdrop {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(10, 14, 26, 0.5);
+    }
+    @media (max-width: 900px) {
       .shell { flex-direction: column; }
-      .sidebar { width: 100%; flex-direction: row; align-items: center; overflow-x: auto; }
-      nav { flex-direction: row; }
-      .sidebar-footer { border: 0; padding: 0; margin-inline-start: auto; }
-      .user-roles, .user-name { display: none; }
-      .content { padding: 1rem; }
+      .mobile-bar {
+        display: flex; align-items: center; gap: 0.7rem;
+        position: sticky; top: 0; z-index: 40;
+        padding: 0.55rem 0.9rem;
+        background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+        color: var(--side-ink-strong);
+      }
+      .mobile-bar .logo { font-size: 1.1rem; flex: 1; }
+      .mobile-bar .icon-btn { color: var(--side-ink-strong); border-color: var(--side-line); }
+      .mobile-actions { display: flex; gap: 0.5rem; align-items: center; }
+      .menu-btn { font-size: 1.25rem; }
+      .sidebar {
+        position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 60;
+        width: min(80vw, 300px);
+        transform: translateX(-105%);
+        transition: transform 0.22s ease;
+        overflow-y: auto;
+        box-shadow: var(--shadow-2);
+      }
+      :host-context(html[dir='rtl']) .sidebar { transform: translateX(105%); }
+      .sidebar.open { transform: translateX(0) !important; }
+      nav a { padding: 0.7rem 0.85rem; } /* comfortable tap targets */
+      .content { padding: 1rem 0.9rem; }
     }
   `,
 })
@@ -127,6 +167,7 @@ export class ShellLayout {
   private readonly licenseApi = inject(LicenseApi);
 
   protected readonly license = signal<LicenseStatus | null>(null);
+  protected readonly menuOpen = signal(false);
 
   constructor() {
     this.licenseApi.status().subscribe((status) => this.license.set(status));

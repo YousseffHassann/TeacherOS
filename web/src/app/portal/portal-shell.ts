@@ -56,6 +56,17 @@ import { ThemeService } from '../core/theme';
     .lang:hover { background: var(--side-line); }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
+    @media (max-width: 900px) {
+      .topbar { padding: 0.6rem 0.8rem; gap: 0.6rem; }
+      /* One swipeable row of links instead of a tall wrapped block. */
+      nav {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        order: 3; flex-basis: 100%; padding-bottom: 0.2rem;
+      }
+      nav a { white-space: nowrap; padding: 0.55rem 0.85rem; }
+      .user-area { margin-inline-start: auto; }
+      .user-name { display: none; }
+    }
   `,
 })
 export class PortalShell {

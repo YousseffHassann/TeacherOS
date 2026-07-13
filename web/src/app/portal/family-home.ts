@@ -46,6 +46,11 @@ import { ThemeService } from '../core/theme';
     .lang:hover { background: var(--side-line); }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
+    @media (max-width: 900px) {
+      .topbar { padding: 0.6rem 0.8rem; gap: 0.6rem; }
+      .title, .user-name { display: none; }
+      .user-area { margin-inline-start: auto; flex-wrap: wrap; }
+    }
   `,
 })
 export class FamilyShell {
