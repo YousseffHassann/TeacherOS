@@ -13,6 +13,7 @@ using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
 using TeacherOS.Infrastructure.Telegram;
+using TeacherOS.Infrastructure.WhatsApp;
 using TeacherOS.Infrastructure.Tenancy;
 
 namespace TeacherOS.Infrastructure;
@@ -65,8 +66,11 @@ public static class DependencyInjection
         services.AddSingleton<TelegramBotClient>();
         services.AddSingleton<ITelegramSender>(sp => sp.GetRequiredService<TelegramBotClient>());
         services.AddHostedService<TelegramLinkPollingService>();
+        services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
+        services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
+        services.AddScoped<WhatsAppNotificationDispatcher>();
         services.AddScoped<INotificationDispatcher, CompositeNotificationDispatcher>();
 
         // AI provider: picked explicitly, or inferred from the key in "Auto"

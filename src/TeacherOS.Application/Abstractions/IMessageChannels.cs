@@ -9,6 +9,14 @@ public interface IEmailSender
     Task<bool> SendAsync(string to, string subject, string body, CancellationToken ct = default);
 }
 
+/// <summary>Direct WhatsApp messages through a linked-number gateway (Green-API).</summary>
+public interface IWhatsAppSender
+{
+    bool IsConfigured { get; }
+    /// <summary>Sends to an international number (digits only, e.g. 2010…). Best-effort.</summary>
+    Task<bool> SendAsync(string phoneDigits, string text, CancellationToken ct = default);
+}
+
 /// <summary>Direct messages through the tenant's Telegram bot.</summary>
 public interface ITelegramSender
 {

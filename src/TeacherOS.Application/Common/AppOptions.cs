@@ -14,13 +14,18 @@ public sealed class AppOptions
 /// <summary>Builds wa.me "click to chat" links — WhatsApp without any API credentials.</summary>
 public static class WhatsAppLink
 {
-    /// <summary>Link with prefilled text, or null when the phone number is unusable.</summary>
-    public static string? TryBuild(string? phone, string countryCode, string message)
+    /// <summary>International digits (e.g. "201012345678"), or null when unusable.</summary>
+    public static string? TryNormalize(string? phone, string countryCode)
     {
         var digits = new string((phone ?? "").Where(char.IsAsciiDigit).ToArray());
         if (digits.StartsWith("00")) digits = digits[2..];                      // 0020… → 20…
         else if (digits.StartsWith('0')) digits = countryCode + digits.TrimStart('0'); // local → E.164
-        if (digits.Length < 10) return null;
-        return $"https://wa.me/{digits}?text={Uri.EscapeDataString(message)}";
+        return digits.Length < 10 ? null : digits;
     }
+
+    /// <summary>Link with prefilled text, or null when the phone number is unusable.</summary>
+    public static string? TryBuild(string? phone, string countryCode, string message) =>
+        TryNormalize(phone, countryCode) is { } digits
+            ? $"https://wa.me/{digits}?text={Uri.EscapeDataString(message)}"
+            : null;
 }

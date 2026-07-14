@@ -41,12 +41,14 @@ public sealed class TelegramNotificationDispatcher(
 /// <summary>Fans dispatch out to every configured channel; each leg is independent.</summary>
 public sealed class CompositeNotificationDispatcher(
     SmtpNotificationDispatcher smtp,
-    TelegramNotificationDispatcher telegram) : INotificationDispatcher
+    TelegramNotificationDispatcher telegram,
+    WhatsAppNotificationDispatcher whatsApp) : INotificationDispatcher
 {
     public async Task DispatchAsync(
         Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
         await smtp.DispatchAsync(notification, userIds, ct);
         await telegram.DispatchAsync(notification, userIds, ct);
+        await whatsApp.DispatchAsync(notification, userIds, ct);
     }
 }
