@@ -19,6 +19,14 @@ export interface TelegramStatus {
   botUsername: string | null;
 }
 
+export interface WhatsAppSettings {
+  configured: boolean;
+  state: string; // notConfigured | notAuthorized | authorized | blocked | error | ...
+  qrBase64: string | null;
+  phone: string | null;
+  idInstance: string | null;
+}
+
 export interface TelegramLinkCode {
   code: string;
   deepLink: string;

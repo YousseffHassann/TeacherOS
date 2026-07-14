@@ -22,6 +22,7 @@ public sealed class WhatsAppNotificationDispatcher(
     IRepository<User> users,
     IRepository<Student> students,
     IRepository<Parent> parents,
+    IRepository<TeacherOS.Domain.Tenancy.Tenant> tenants,
     IWhatsAppSender whatsApp,
     IOptions<AppOptions> appOptions,
     ILogger<WhatsAppNotificationDispatcher> logger) : INotificationDispatcher
@@ -29,7 +30,16 @@ public sealed class WhatsAppNotificationDispatcher(
     public async Task DispatchAsync(
         Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
-        if (!whatsApp.IsConfigured || userIds.Count == 0) return;
+        if (userIds.Count == 0) return;
+
+        // The center's own linked number wins; the server-level instance is a fallback.
+        var tenantCreds = await tenants.Query()
+            .Where(t => t.Id == notification.TenantId)
+            .Select(t => new { t.WhatsAppIdInstance, t.WhatsAppApiToken })
+            .FirstOrDefaultAsync(ct);
+        var hasTenantInstance = !string.IsNullOrWhiteSpace(tenantCreds?.WhatsAppIdInstance)
+            && !string.IsNullOrWhiteSpace(tenantCreds?.WhatsAppApiToken);
+        if (!hasTenantInstance && !whatsApp.IsConfigured) return;
 
         var accountPhones = await users.Query()
             .Where(u => userIds.Contains(u.Id) && u.IsActive)
@@ -62,12 +72,17 @@ public sealed class WhatsAppNotificationDispatcher(
 
         // Detached from the request: pacing 30 parents would otherwise hold the
         // teacher's HTTP call for a minute+. Only captured data crosses the boundary.
+        var idInstance = hasTenantInstance ? tenantCreds!.WhatsAppIdInstance : null;
+        var apiToken = hasTenantInstance ? tenantCreds!.WhatsAppApiToken : null;
         _ = Task.Run(async () =>
         {
             var sent = 0;
             foreach (var number in numbers)
             {
-                if (await whatsApp.SendAsync(number, text, CancellationToken.None)) sent++;
+                var ok = idInstance is not null
+                    ? await whatsApp.SendAsync(idInstance, apiToken!, number, text, CancellationToken.None)
+                    : await whatsApp.SendAsync(number, text, CancellationToken.None);
+                if (ok) sent++;
                 await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2500, 4500)));
             }
             logger.LogInformation("WhatsApp notification {Type} delivered to {Sent}/{Total} number(s)",

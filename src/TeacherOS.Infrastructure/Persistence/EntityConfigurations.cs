@@ -22,6 +22,8 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.Slug).HasMaxLength(200);
         b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.WhatsAppIdInstance).HasMaxLength(50);
+        b.Property(x => x.WhatsAppApiToken).HasMaxLength(100);
         b.HasIndex(x => x.Slug).IsUnique();
     }
 }

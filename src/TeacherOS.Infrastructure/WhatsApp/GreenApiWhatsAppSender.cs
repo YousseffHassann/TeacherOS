@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
@@ -9,16 +10,16 @@ public sealed class WhatsAppOptions
 {
     public const string SectionName = "WhatsApp";
 
-    /// <summary>Green-API instance id; empty = WhatsApp channel disabled.</summary>
+    /// <summary>Server-level fallback instance; empty = only per-center instances send.</summary>
     public string IdInstance { get; set; } = "";
     public string ApiToken { get; set; } = "";
     public string BaseUrl { get; set; } = "https://api.green-api.com";
 }
 
 /// <summary>
-/// WhatsApp via a Green-API linked-number instance (the teacher scans a QR once on
-/// the Green-API console; messages then go out from that number). Best-effort by
-/// design: failures are logged and reported as false, never thrown.
+/// WhatsApp via Green-API linked-number instances (a teacher scans a QR once and
+/// messages go out from their own number). Best-effort by design: failures are
+/// logged and reported as false, never thrown.
 /// </summary>
 public sealed class GreenApiWhatsAppSender(
     IOptions<WhatsAppOptions> options,
@@ -30,14 +31,18 @@ public sealed class GreenApiWhatsAppSender(
         !string.IsNullOrWhiteSpace(options.Value.IdInstance)
         && !string.IsNullOrWhiteSpace(options.Value.ApiToken);
 
-    public async Task<bool> SendAsync(string phoneDigits, string text, CancellationToken ct = default)
+    public Task<bool> SendAsync(string phoneDigits, string text, CancellationToken ct = default) =>
+        IsConfigured
+            ? SendAsync(options.Value.IdInstance, options.Value.ApiToken, phoneDigits, text, ct)
+            : Task.FromResult(false);
+
+    public async Task<bool> SendAsync(
+        string idInstance, string apiToken, string phoneDigits, string text, CancellationToken ct = default)
     {
-        if (!IsConfigured) return false;
-        var o = options.Value;
         try
         {
-            var url = $"{o.BaseUrl.TrimEnd('/')}/waInstance{o.IdInstance}/sendMessage/{o.ApiToken}";
-            var response = await Http.PostAsJsonAsync(url,
+            var response = await Http.PostAsJsonAsync(
+                Api(idInstance, apiToken, "sendMessage"),
                 new { chatId = $"{phoneDigits}@c.us", message = text }, ct);
             if (response.IsSuccessStatusCode) return true;
 
@@ -52,4 +57,55 @@ public sealed class GreenApiWhatsAppSender(
             return false;
         }
     }
+
+    public async Task<WhatsAppInstanceState> GetInstanceStateAsync(
+        string idInstance, string apiToken, CancellationToken ct = default)
+    {
+        try
+        {
+            var state = await Http.GetFromJsonAsync<JsonElement>(
+                Api(idInstance, apiToken, "getStateInstance"), ct);
+            var stateName = state.GetProperty("stateInstance").GetString() ?? "unknown";
+
+            switch (stateName)
+            {
+                case "authorized":
+                {
+                    string? phone = null;
+                    try
+                    {
+                        var settings = await Http.GetFromJsonAsync<JsonElement>(
+                            Api(idInstance, apiToken, "getWaSettings"), ct);
+                        phone = settings.TryGetProperty("phone", out var p) ? p.GetString() : null;
+                    }
+                    catch { /* phone is decorative */ }
+                    return new WhatsAppInstanceState("authorized", null, phone);
+                }
+                case "notAuthorized":
+                {
+                    // The pairing QR; Green-API rotates it every ~20 seconds.
+                    string? qr = null;
+                    try
+                    {
+                        var qrPayload = await Http.GetFromJsonAsync<JsonElement>(
+                            Api(idInstance, apiToken, "qr"), ct);
+                        if (qrPayload.TryGetProperty("type", out var qtype) && qtype.GetString() == "qrCode")
+                            qr = qrPayload.GetProperty("message").GetString();
+                    }
+                    catch (Exception ex) { logger.LogWarning(ex, "WhatsApp QR fetch failed"); }
+                    return new WhatsAppInstanceState("notAuthorized", qr, null);
+                }
+                default:
+                    return new WhatsAppInstanceState(stateName, null, null);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "WhatsApp state check failed for instance {Instance}", idInstance);
+            return new WhatsAppInstanceState("error", null, null);
+        }
+    }
+
+    private string Api(string idInstance, string apiToken, string method) =>
+        $"{options.Value.BaseUrl.TrimEnd('/')}/waInstance{idInstance}/{method}/{apiToken}";
 }

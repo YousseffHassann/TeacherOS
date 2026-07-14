@@ -53,6 +53,7 @@ import {
   StudentQrCode,
   Subject,
   TeacherDashboard,
+  WhatsAppSettings,
 } from './models';
 
 export interface StudentPayload {
@@ -474,6 +475,24 @@ export class ExamsApi {
     answers: { questionId: string; answerText: string | null; selectedOptionId: string | null }[],
   ): Observable<AttemptResult> {
     return this.http.post<AttemptResult>(`${this.base}/${examId}/submit`, { answers });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class WhatsAppSettingsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/whatsapp`;
+
+  status(): Observable<WhatsAppSettings> {
+    return this.http.get<WhatsAppSettings>(this.base);
+  }
+
+  save(idInstance: string, apiToken: string): Observable<WhatsAppSettings> {
+    return this.http.put<WhatsAppSettings>(this.base, { idInstance, apiToken });
+  }
+
+  clear(): Observable<void> {
+    return this.http.delete<void>(this.base);
   }
 }
 

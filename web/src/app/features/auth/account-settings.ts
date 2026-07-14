@@ -1,14 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, TelegramLinkCode, TelegramStatus } from '../../core/models';
+import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppSettings } from '../../core/models';
+import { WhatsAppSettingsApi } from '../../core/api.services';
 
 /** Role-agnostic account page: change password + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [ReactiveFormsModule, TPipe],
+  imports: [FormsModule, ReactiveFormsModule, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -69,6 +70,59 @@ import { ApiProblem, TelegramLinkCode, TelegramStatus } from '../../core/models'
         <p class="muted">{{ 'common.loading' | t }}</p>
       }
     </div>
+
+    @if (isStaff) {
+    <div class="card form-card">
+      <h2>{{ 'account.whatsapp' | t }}</h2>
+      <p class="muted">{{ 'account.waHint' | t }}</p>
+
+      @if (wa(); as w) {
+        @if (!w.configured) {
+          <p class="muted">
+            {{ 'account.waSetup' | t }}
+            <a href="https://green-api.com" target="_blank" rel="noopener" dir="ltr">green-api.com</a>
+          </p>
+          <div class="field">
+            <label for="waId">{{ 'account.waIdInstance' | t }}</label>
+            <input id="waId" [(ngModel)]="waId" dir="ltr" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="waToken">{{ 'account.waApiToken' | t }}</label>
+            <input id="waToken" [(ngModel)]="waToken" dir="ltr" autocomplete="off" />
+          </div>
+          <button class="btn" (click)="waSave()" [disabled]="waBusy() || !waId.trim() || !waToken.trim()">
+            {{ 'account.waSave' | t }}
+          </button>
+        } @else if (w.state === 'authorized') {
+          <div class="alert alert-ok">
+            {{ 'account.waLinked' | t }}
+            @if (w.phone) { <span dir="ltr">— +{{ w.phone }}</span> }
+          </div>
+          <button class="btn btn-outline-danger" (click)="waClear()" [disabled]="waBusy()">
+            {{ 'account.waUnlink' | t }}
+          </button>
+        } @else if (w.state === 'notAuthorized') {
+          <p>{{ 'account.waScan' | t }}</p>
+          @if (w.qrBase64) {
+            <img class="wa-qr" [src]="'data:image/png;base64,' + w.qrBase64" alt="WhatsApp QR" />
+          } @else {
+            <p class="muted">{{ 'common.loading' | t }}</p>
+          }
+          <button class="btn btn-outline-danger" (click)="waClear()" [disabled]="waBusy()">
+            {{ 'account.waUnlink' | t }}
+          </button>
+        } @else {
+          <div class="alert alert-warn">{{ 'account.waState' | t }} {{ w.state }}</div>
+          <button class="btn btn-outline" (click)="waRefresh()" [disabled]="waBusy()">↻</button>
+          <button class="btn btn-outline-danger" (click)="waClear()" [disabled]="waBusy()">
+            {{ 'account.waUnlink' | t }}
+          </button>
+        }
+      } @else {
+        <p class="muted">{{ 'common.loading' | t }}</p>
+      }
+    </div>
+    }
   `,
   styles: `
     .form-card { max-width: 560px; margin-bottom: 1rem; }
@@ -78,12 +132,18 @@ import { ApiProblem, TelegramLinkCode, TelegramStatus } from '../../core/models'
     small { display: block; margin-top: 0.3rem; }
     .code-hint { margin-top: 0.6rem; font-size: 0.85rem; }
     .btn-outline-danger { background: none; color: var(--danger, #c33); border: 1px solid currentColor; }
+    .wa-qr {
+      width: min(70vw, 260px); display: block; margin: 0.6rem 0;
+      background: #fff; padding: 10px; border-radius: 12px; border: 1px solid var(--line);
+      image-rendering: pixelated;
+    }
   `,
 })
-export class AccountSettingsPage {
+export class AccountSettingsPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
+  protected readonly isStaff = inject(AuthService).hasRole('Teacher', 'CenterAdmin');
 
   protected readonly saving = signal(false);
   protected readonly busy = signal(false);
@@ -94,6 +154,13 @@ export class AccountSettingsPage {
 
   private statusPoll?: ReturnType<typeof setInterval>;
 
+  private readonly waApi = inject(WhatsAppSettingsApi);
+  protected readonly wa = signal<WhatsAppSettings | null>(null);
+  protected readonly waBusy = signal(false);
+  protected waId = '';
+  protected waToken = '';
+  private waTimer?: ReturnType<typeof setTimeout>;
+
   protected readonly form = this.fb.nonNullable.group({
     currentPassword: ['', Validators.required],
     newPassword: ['', [Validators.required, Validators.minLength(8)]],
@@ -101,6 +168,58 @@ export class AccountSettingsPage {
 
   constructor() {
     this.refreshStatus();
+    if (this.isStaff) this.waRefresh();
+  }
+
+  waRefresh(): void {
+    this.waApi.status().subscribe({
+      next: (status) => {
+        this.wa.set(status);
+        // While waiting for the scan, keep pulling fresh QR codes (they rotate ~20s).
+        clearTimeout(this.waTimer);
+        if (status.state === 'notAuthorized')
+          this.waTimer = setTimeout(() => this.waRefresh(), 15000);
+      },
+      error: () => this.wa.set({ configured: false, state: 'error', qrBase64: null, phone: null, idInstance: null }),
+    });
+  }
+
+  waSave(): void {
+    this.waBusy.set(true);
+    this.waApi.save(this.waId.trim(), this.waToken.trim()).subscribe({
+      next: (status) => {
+        this.wa.set(status);
+        this.waBusy.set(false);
+        this.waId = '';
+        this.waToken = '';
+        clearTimeout(this.waTimer);
+        if (status.state === 'notAuthorized')
+          this.waTimer = setTimeout(() => this.waRefresh(), 15000);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.passwordMessage.set(problem?.detail ?? this.i18n.t('common.error'));
+        this.passwordError.set(true);
+        this.waBusy.set(false);
+      },
+    });
+  }
+
+  waClear(): void {
+    this.waBusy.set(true);
+    clearTimeout(this.waTimer);
+    this.waApi.clear().subscribe({
+      next: () => {
+        this.waBusy.set(false);
+        this.waRefresh();
+      },
+      error: () => this.waBusy.set(false),
+    });
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.waTimer);
+    clearInterval(this.statusPoll);
   }
 
   changePassword(): void {

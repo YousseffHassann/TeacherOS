@@ -27,4 +27,10 @@ public class Tenant : AuditableEntity
     /// <summary>Self-registered centers start Pending; a platform admin approves them.</summary>
     public TenantApprovalStatus ApprovalStatus { get; set; } = TenantApprovalStatus.Pending;
     public DateTime? ApprovedAtUtc { get; set; }
+
+    /// <summary>Green-API instance for this center's own WhatsApp number; the teacher
+    /// links it by scanning a QR in Account settings. Null = channel off for the center
+    /// (a server-level fallback instance may still apply).</summary>
+    public string? WhatsAppIdInstance { get; set; }
+    public string? WhatsAppApiToken { get; set; }
 }
