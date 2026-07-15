@@ -124,8 +124,6 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
                 || model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)))
             model = "gpt-4o-mini";
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
-        request.Headers.Authorization = new("Bearer", options.Value.ResolveApiKey());
         var payload = new Dictionary<string, object>
         {
             ["model"] = model,
@@ -140,13 +138,29 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
                 new { role = "user", content = prompt.User },
             },
         };
-        request.Content = JsonContent.Create(payload);
 
-        using var response = await Http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException(
-                $"AI request to {baseUrl} failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+        // Free/compatible tiers (e.g. Groq's 8k tokens/minute) return 429 under load; a few
+        // spaced retries — honoring Retry-After — let a transient rate limit clear instead of
+        // failing the document. (A fresh request per attempt: HttpRequestMessage is single-use.)
+        string body = "";
+        for (var attempt = 1; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
+            request.Headers.Authorization = new("Bearer", options.Value.ResolveApiKey());
+            request.Content = JsonContent.Create(payload);
+
+            using var response = await Http.SendAsync(request, ct);
+            body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode) break;
+
+            var retryable = (int)response.StatusCode is 429 or 500 or 503;
+            if (!retryable || attempt == 3)
+                throw new InvalidOperationException(
+                    $"AI request to {baseUrl} failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+
+            var seconds = response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 3 * attempt;
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 30)), ct);
+        }
 
         using var json = JsonDocument.Parse(body);
         var text = json.RootElement.GetProperty("choices")[0]
