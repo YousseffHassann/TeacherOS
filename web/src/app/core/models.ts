@@ -527,7 +527,7 @@ export interface ParentDashboard {
 
 // --- Phase 6: payments, notifications, reports ---
 
-export type BillingCycle = 'Monthly' | 'Quarterly' | 'OneTime';
+export type BillingCycle = 'Monthly' | 'Quarterly' | 'OneTime' | 'PerSession';
 
 export interface PaymentPlan {
   id: string;

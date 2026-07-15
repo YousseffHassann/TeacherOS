@@ -39,7 +39,7 @@ public class AiToolsServiceTests : IDisposable
                 _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(),
                 new PaymentService(
                     _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-                    _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock,
+                    _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork, currentUser, _clock,
                     new CreatePlanRequestValidator(), new RecordPaymentRequestValidator()), _clock),
             new FakeNotificationService(), currentUser, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
@@ -51,7 +51,7 @@ public class AiToolsServiceTests : IDisposable
         var grades = new GradeService(_db.Repo<Student>(), _db.Repo<AssignmentSubmission>(), _db.Repo<ExamAttempt>());
         var payments = new PaymentService(
             _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-            _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock,
+            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork, currentUser, _clock,
             new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
 
         _service = new AiToolsService(

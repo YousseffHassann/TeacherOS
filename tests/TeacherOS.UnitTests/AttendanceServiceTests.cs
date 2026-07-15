@@ -49,7 +49,8 @@ public class AttendanceServiceTests : IDisposable
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
             new QrCoderImageGenerator(), new PaymentService(
                 _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-                _db.Repo<Student>(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
+                _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork,
+                new FakeCurrentUser { TenantId = _tenantId }, _clock,
                 new CreatePlanRequestValidator(), new RecordPaymentRequestValidator()), _clock);
 
         _service = new AttendanceService(
@@ -197,6 +198,94 @@ public class AttendanceServiceTests : IDisposable
         Assert.False(result.IsValid);
         Assert.Contains("Payment overdue", result.Reason);
         Assert.Equal(0, _db.Context.AttendanceRecords.Count()); // nothing was marked
+    }
+
+    [Fact]
+    public async Task QrCheckin_PerSessionPlan_RefusedUntilAttendedSessionsArePaid()
+    {
+        var student = _students[0];
+        var plan = new TeacherOS.Domain.Payments.PaymentPlan
+        {
+            TenantId = _tenantId, Name = "Per session", Amount = 100,
+            BillingCycle = TeacherOS.Domain.Payments.BillingCycle.PerSession
+        };
+        _db.Context.Add(plan);
+        _db.Context.Add(new TeacherOS.Domain.Payments.StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = student.Id, PaymentPlanId = plan.Id,
+            StartDateUtc = _clock.UtcNow.AddDays(-7)
+        });
+        _db.Context.SaveChanges();
+
+        var pass = await _qrService.GetOrCreateCurrentAsync(student.Id);
+
+        // Nothing attended yet, so nothing is owed: the first scan goes through.
+        var first = await _service.QrCheckinAsync((await NewSession()).Id, pass.Token);
+        Assert.True(first.IsValid);
+
+        // That session was never paid for → the next scan is refused, nothing marked.
+        var second = await _service.QrCheckinAsync((await NewSession()).Id, pass.Token);
+        Assert.False(second.IsValid);
+        Assert.False(second.Marked);
+        Assert.Contains("Payment overdue", second.Reason);
+        Assert.Equal(1, _db.Context.AttendanceRecords.Count());
+
+        // Settling the session fee at the door reopens the very same pass.
+        _db.Context.Add(new TeacherOS.Domain.Payments.PaymentTransaction
+        {
+            TenantId = _tenantId, StudentId = student.Id, Amount = 100, PaymentDateUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
+        var settled = await _service.QrCheckinAsync((await NewSession()).Id, pass.Token);
+        Assert.True(settled.IsValid);
+        Assert.True(settled.Marked);
+    }
+
+    [Fact]
+    public async Task TempRepro_PerSession_SameSessionRescan()
+    {
+        var student = _students[0];
+        var plan = new TeacherOS.Domain.Payments.PaymentPlan
+        {
+            TenantId = _tenantId, Name = "Per session", Amount = 100,
+            BillingCycle = TeacherOS.Domain.Payments.BillingCycle.PerSession
+        };
+        _db.Context.Add(plan);
+        _db.Context.Add(new TeacherOS.Domain.Payments.StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = student.Id, PaymentPlanId = plan.Id,
+            StartDateUtc = _clock.UtcNow.AddDays(-7)
+        });
+        _db.Context.SaveChanges();
+
+        var pass = await _qrService.GetOrCreateCurrentAsync(student.Id);
+
+        // Fully settled (owes 0, paid 0). First scan of session N passes.
+        var session = await NewSession();
+        var first = await _service.QrCheckinAsync(session.Id, pass.Token);
+        Assert.True(first.IsValid);
+
+        // Immediate re-scan of the SAME session.
+        var second = await _service.QrCheckinAsync(session.Id, pass.Token);
+        Console.WriteLine($"REPRO double-scan: IsValid={second.IsValid} Marked={second.Marked} Reason={second.Reason}");
+
+        // Variant: settled student (paid for session N), marked Late by teacher in
+        // session N+1, then scans to correct Late -> Present.
+        _db.Context.Add(new TeacherOS.Domain.Payments.PaymentTransaction
+        {
+            TenantId = _tenantId, StudentId = student.Id, Amount = 100, PaymentDateUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
+        var next = await NewSession();
+        await _service.MarkRecordsAsync(next.Id, new MarkRecordsRequest([
+            new MarkRecordItem(student.Id, AttendanceStatus.Late, null)
+        ]));
+        var corrective = await _service.QrCheckinAsync(next.Id, pass.Token);
+        Console.WriteLine($"REPRO late-correct: IsValid={corrective.IsValid} Marked={corrective.Marked} Reason={corrective.Reason}");
+        var status = _db.Context.AttendanceRecords.Single(r => r.AttendanceSessionId == next.Id).Status;
+        Console.WriteLine($"REPRO late-correct record status stays: {status}");
     }
 
     public void Dispose() => _db.Dispose();

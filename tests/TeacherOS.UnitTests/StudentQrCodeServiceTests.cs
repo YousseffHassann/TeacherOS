@@ -1,5 +1,7 @@
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using TeacherOS.Infrastructure.QrCodes;
@@ -34,7 +36,8 @@ public class StudentQrCodeServiceTests : IDisposable
 
         _payments = new PaymentService(
                 _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-                _db.Repo<Student>(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
+                _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork,
+                new FakeCurrentUser { TenantId = _tenantId }, _clock,
                 new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
         _service = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
@@ -173,6 +176,44 @@ public class StudentQrCodeServiceTests : IDisposable
             PaymentDateUtc = _clock.UtcNow.AddMonths(-monthsAgo)
         });
         _db.Context.SaveChanges();
+    }
+
+    private void Attend(int daysAgo)
+    {
+        var session = new AttendanceSession
+        {
+            TenantId = _student.TenantId,
+            GroupId = Guid.NewGuid(),
+            SessionDateUtc = _clock.UtcNow.AddDays(-daysAgo)
+        };
+        _db.Context.Add(session);
+        _db.Context.Add(new AttendanceRecord
+        {
+            AttendanceSessionId = session.Id,
+            StudentId = _student.Id,
+            Status = AttendanceStatus.Present,
+            RecordedAtUtc = session.SessionDateUtc
+        });
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Scan_PerSessionPlan_BlockedWhileAttendedSessionsUnpaid()
+    {
+        Subscribe(BillingCycle.PerSession, startMonthsAgo: 1); // 300 per session
+        Attend(daysAgo: 8);
+        Attend(daysAgo: 1);
+        Pay(monthsAgo: 0); // recent, but covers only one of the two sessions
+
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        Assert.False(pass.PaymentCurrent);
+
+        var blocked = await _service.ValidateTokenAsync(pass.Token);
+        Assert.False(blocked.IsValid);
+        Assert.Contains("Payment overdue", blocked.Reason);
+
+        Pay(monthsAgo: 0); // settling the second session at the door reopens the pass
+        Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
     }
 
     [Fact]

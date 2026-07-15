@@ -1,4 +1,6 @@
 using TeacherOS.Application.Payments;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using Xunit;
@@ -24,7 +26,7 @@ public class PaymentServiceTests : IDisposable
 
         _service = new PaymentService(
             _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-            _db.Repo<Student>(), _db.UnitOfWork,
+            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId }, _clock,
             new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
     }
@@ -127,7 +129,7 @@ public class PaymentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PaidThrough_PerSessionPlan_UsesRollingMonthFromLastPayment()
+    public async Task PerSessionPlan_SoleActivePlan_StaysCurrentThroughSilenceUntilAnUnpaidSessionIsAttended()
     {
         var plan = new PaymentPlan { TenantId = _tenantId, Name = "Per session", Amount = 100, BillingCycle = BillingCycle.PerSession };
         _db.Context.Add(plan);
@@ -135,11 +137,185 @@ public class PaymentServiceTests : IDisposable
         _db.Context.Add(new PaymentTransaction { TenantId = _tenantId, StudentId = _student.Id, Amount = 100, PaymentDateUtc = _clock.UtcNow.AddDays(-10) });
         _db.Context.SaveChanges();
 
+        // Nothing attended → nothing owed → current, and it does NOT lapse on silence
+        // alone the way the old rolling-month gate did.
         Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
-        Assert.Equal(_clock.UtcNow.AddDays(-10).AddMonths(1), await _service.GetPaidThroughUtcAsync(_student.Id));
+        _clock.UtcNow = _clock.UtcNow.AddMonths(2);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
 
-        _clock.UtcNow = _clock.UtcNow.AddMonths(2); // long silence → lapsed
+        // The 100 already paid covers the first attended session; a second, unpaid
+        // session is what suspends the pass.
+        Attend(daysAgo: 2);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+        Attend(daysAgo: 1);
         Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        // Materials locking still follows the rolling month from the last payment.
+        Assert.Equal(_clock.UtcNow.AddMonths(-2).AddDays(-10).AddMonths(1),
+            await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    private Guid SubscribePerSession(int startDaysAgo, decimal amount, Guid? groupId = null)
+    {
+        var plan = new PaymentPlan { TenantId = _tenantId, Name = "Per session", Amount = amount, BillingCycle = BillingCycle.PerSession };
+        _db.Context.Add(plan);
+        var sub = new StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = _student.Id, PaymentPlanId = plan.Id,
+            GroupId = groupId, StartDateUtc = _clock.UtcNow.AddDays(-startDaysAgo)
+        };
+        _db.Context.Add(sub);
+        _db.Context.SaveChanges();
+        return sub.Id;
+    }
+
+    private void Attend(int daysAgo, AttendanceStatus status = AttendanceStatus.Present, Guid? groupId = null)
+    {
+        var session = new AttendanceSession
+        {
+            TenantId = _tenantId, GroupId = groupId ?? Guid.NewGuid(), SessionDateUtc = _clock.UtcNow.AddDays(-daysAgo)
+        };
+        _db.Context.Add(session);
+        _db.Context.Add(new AttendanceRecord
+        {
+            AttendanceSessionId = session.Id, StudentId = _student.Id,
+            Status = status, RecordedAtUtc = session.SessionDateUtc
+        });
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_UnpaidAttendedSessions_SuspendEvenAfterRecentPayment()
+    {
+        SubscribePerSession(startDaysAgo: 25, amount: 100);
+        Attend(daysAgo: 20);
+        Attend(daysAgo: 13);
+        Attend(daysAgo: 6, AttendanceStatus.Late); // late still counts as attended
+
+        // A recent payment is no longer enough on its own — it must cover the dues.
+        await Pay(200);
+        Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        await Pay(100);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_ChargesOnlyAttendedSessionsSinceSubscribing()
+    {
+        SubscribePerSession(startDaysAgo: 15, amount: 100);
+        Attend(daysAgo: 45); // before the subscription started
+        Attend(daysAgo: 10, AttendanceStatus.Absent);
+        Attend(daysAgo: 5, AttendanceStatus.Excused);
+
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(0, status.ExpectedTotal);
+        Assert.Equal("Paid", status.Status);
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_StatusAccruesPerAttendedSession()
+    {
+        SubscribePerSession(startDaysAgo: 25, amount: 100);
+        Attend(daysAgo: 40); // before subscribing — not charged
+        Attend(daysAgo: 20);
+        Attend(daysAgo: 13, AttendanceStatus.Late);
+        Attend(daysAgo: 10, AttendanceStatus.Absent); // not attended — not charged
+        Attend(daysAgo: 6);
+        await Pay(200);
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+
+        Assert.Equal("Partial", status.Status);
+        Assert.Equal(300, status.ExpectedTotal);
+        Assert.Equal(100, status.Balance);
+        Assert.Equal(3, Assert.Single(status.Subscriptions).PeriodsElapsed);
+
+        var overdue = await _service.GetOverdueAsync();
+        var entry = Assert.Single(overdue);
+        Assert.Equal(_student.Id, entry.StudentId);
+        Assert.Equal(100, entry.Balance);
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_GroupScoped_ChargesOnlyThatGroupsSessions()
+    {
+        var groupA = Guid.NewGuid();
+        var groupB = Guid.NewGuid();
+        SubscribePerSession(startDaysAgo: 30, amount: 100, groupId: groupA);
+
+        Attend(daysAgo: 20, groupId: groupA);
+        Attend(daysAgo: 15, groupId: groupA);
+        Attend(daysAgo: 10, groupId: groupB); // different group → not billed by this plan
+        Attend(daysAgo: 5, groupId: groupB);
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(200, status.ExpectedTotal); // only the two group-A sessions
+        Assert.Equal(2, Assert.Single(status.Subscriptions).PeriodsElapsed);
+        Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        await Pay(200);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_MixedWithMonthly_ScopedPlanIgnoresTheMonthlyGroupsSessions()
+    {
+        var monthlyGroup = Guid.NewGuid();
+        var perSessionGroup = Guid.NewGuid();
+
+        // Monthly plan (settled) plus a per-session plan scoped to a different group.
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)); // Jul, 1200
+        SubscribePerSession(startDaysAgo: 20, amount: 100, groupId: perSessionGroup);
+
+        // The student attends only the monthly group's sessions this period.
+        Attend(daysAgo: 10, groupId: monthlyGroup);
+        Attend(daysAgo: 3, groupId: monthlyGroup);
+        await Pay(1200); // settles the monthly period
+
+        // Per-session plan bills its own (empty) group only → no session dues, pass open.
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(1200, status.ExpectedTotal);
+        Assert.Equal(0, status.Balance);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_GateAndOverdueListAgree()
+    {
+        var group = Guid.NewGuid();
+        SubscribePerSession(startDaysAgo: 20, amount: 150, groupId: group);
+        Attend(daysAgo: 10, groupId: group);
+        Attend(daysAgo: 4, groupId: group); // 2 × 150 = 300 owed, nothing paid
+
+        // Suspended at the door AND listed as overdue with the same balance.
+        Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+        var overdue = await _service.GetOverdueAsync();
+        Assert.Equal(300, Assert.Single(overdue).Balance);
+
+        await Pay(300);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+        Assert.Empty(await _service.GetOverdueAsync());
+    }
+
+    [Fact]
+    public async Task PerSessionPlan_EndedSubscription_StopsAccruing()
+    {
+        SubscribePerSession(startDaysAgo: 25, amount: 100);
+        Attend(daysAgo: 20);
+
+        var subscription = _db.Context.StudentSubscriptions.Single();
+        subscription.Status = SubscriptionStatus.Ended;
+        subscription.EndDateUtc = _clock.UtcNow.AddDays(-15);
+        _db.Context.SaveChanges();
+
+        Attend(daysAgo: 5); // after the subscription ended — not charged
+
+        var status = await _service.GetStudentStatusAsync(_student.Id);
+        Assert.Equal(100, status.ExpectedTotal);
+        Assert.Equal(1, Assert.Single(status.Subscriptions).PeriodsElapsed);
     }
 
     [Fact]

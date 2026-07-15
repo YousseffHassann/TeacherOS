@@ -601,10 +601,11 @@ export class PaymentsApi {
       `${this.base}/plans/${planId}/subscribe-all`, {});
   }
 
-  subscribe(studentId: string, paymentPlanId: string): Observable<void> {
+  subscribe(studentId: string, paymentPlanId: string, groupId: string | null = null): Observable<void> {
     return this.http.post<void>(`${environment.apiUrl}/students/${studentId}/subscriptions`, {
       paymentPlanId,
       startDateUtc: null,
+      groupId,
     });
   }
 

@@ -1256,6 +1256,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("EndDateUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("PaymentPlanId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1280,6 +1283,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
 
                     b.HasIndex("PaymentPlanId");
 
@@ -1790,6 +1795,11 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeacherOS.Domain.Payments.StudentSubscription", b =>
                 {
+                    b.HasOne("TeacherOS.Domain.Academics.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TeacherOS.Domain.Payments.PaymentPlan", "Plan")
                         .WithMany()
                         .HasForeignKey("PaymentPlanId")
@@ -1801,6 +1811,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Plan");
 
