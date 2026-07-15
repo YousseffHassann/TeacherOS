@@ -2,6 +2,8 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 
@@ -10,7 +12,7 @@ namespace TeacherOS.Application.Payments;
 public sealed record CreatePlanRequest(string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
 public sealed record PlanDto(Guid Id, string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
 
-public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc);
+public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc, Guid? GroupId = null);
 
 public sealed record BulkSubscribeResultDto(int SubscribedCount, int SkippedCount);
 
@@ -38,6 +40,8 @@ public sealed record StudentPaymentStatusDto(
     string Status, // Paid | Partial | Unpaid | NoPlan
     IReadOnlyList<SubscriptionStatusDto> Subscriptions);
 
+/// <summary>PeriodsElapsed counts billing periods — for per-session plans it is the
+/// number of attended sessions, since that's what accrues the charge.</summary>
 public sealed record SubscriptionStatusDto(
     Guid SubscriptionId, string PlanName, decimal PlanAmount, BillingCycle BillingCycle,
     DateTime StartDateUtc, int PeriodsElapsed, decimal Expected, decimal Paid, decimal Balance);
@@ -56,8 +60,9 @@ public interface IPaymentService
     Task<PagedResult<PaymentTransactionDto>> GetTransactionsAsync(int page, int pageSize, Guid? studentId, CancellationToken ct = default);
     Task<StudentPaymentStatusDto> GetStudentStatusAsync(Guid studentId, CancellationToken ct = default);
     Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default);
-    /// <summary>False when the student is payment-managed and their paid-through
-    /// moment is in the past. Students with no payment footprint are never gated.</summary>
+    /// <summary>False when a per-session plan has attended sessions the payments don't
+    /// cover, or (for other plans) the paid-through moment is in the past. Students with
+    /// no payment footprint are never gated.</summary>
     Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default);
     /// <summary>The moment the student's payments cover up to, or null when
     /// unrestricted (no payment footprint, or a settled one-time plan). Materials
@@ -70,6 +75,8 @@ public sealed class PaymentService(
     IRepository<StudentSubscription> subscriptions,
     IRepository<PaymentTransaction> transactions,
     IRepository<Student> students,
+    IRepository<AttendanceRecord> attendanceRecords,
+    IRepository<Group> groups,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
@@ -78,8 +85,101 @@ public sealed class PaymentService(
 {
     public async Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default)
     {
+        var details = (await ComputeSubscriptionDetailsAsync(studentId, ct)).Rows;
+        var activePerSession = details
+            .Where(d => d.Subscription.Status == SubscriptionStatus.Active
+                        && d.Subscription.Plan!.BillingCycle == BillingCycle.PerSession)
+            .ToList();
+
+        // Per-session dues govern the pass: any unpaid attended session suspends it,
+        // and it stays open only while every attended session is settled.
+        if (activePerSession.Any(d => d.Balance > 0))
+            return false;
+
+        // A student whose only active plan is per-session and who owes nothing is
+        // current outright — no month-of-silence lapse once the sessions are paid.
+        var hasOtherActive = details.Any(d => d.Subscription.Status == SubscriptionStatus.Active
+                                              && d.Subscription.Plan!.BillingCycle != BillingCycle.PerSession);
+        if (activePerSession.Count > 0 && !hasOtherActive)
+            return true;
+
         var paidThrough = await GetPaidThroughUtcAsync(studentId, ct);
         return paidThrough is not { } limit || clock.UtcNow <= limit;
+    }
+
+    /// <summary>Attended (present or late) session count in the window — the accrual
+    /// basis for per-session plans. A group scopes the count to that group's sessions;
+    /// null counts center-wide. An open end means every session since counts.</summary>
+    private Task<int> AttendedSessionCountAsync(Guid studentId, DateTime fromUtc, DateTime? toUtc, Guid? groupId, CancellationToken ct) =>
+        attendanceRecords.Query().CountAsync(r =>
+            r.StudentId == studentId
+            && (r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late)
+            && !r.Session!.IsDeleted
+            && (groupId == null || r.Session.GroupId == groupId)
+            && r.Session.SessionDateUtc >= fromUtc
+            && (toUtc == null || r.Session.SessionDateUtc <= toUtc), ct);
+
+    /// <summary>One row per subscription with its expected charge, allocated payment,
+    /// and floored balance — the single source of truth behind the status screen,
+    /// the overdue list, and the QR payment gate, so they can never disagree.
+    /// TotalPaid is every transaction on record (including any overpayment).</summary>
+    private async Task<(IReadOnlyList<SubscriptionBalance> Rows, decimal TotalPaid)> ComputeSubscriptionDetailsAsync(Guid studentId, CancellationToken ct)
+    {
+        var subs = await subscriptions.Query()
+            .Include(s => s.Plan)
+            .Where(s => s.StudentId == studentId)
+            .ToListAsync(ct);
+        if (subs.Count == 0) return ([], 0m);
+
+        var paidBySubscription = await transactions.Query()
+            .Where(t => t.StudentId == studentId)
+            .GroupBy(t => t.StudentSubscriptionId)
+            .Select(g => new { SubscriptionId = g.Key, Total = g.Sum(t => t.Amount) })
+            .ToListAsync(ct);
+        var linkedPaid = paidBySubscription
+            .Where(p => p.SubscriptionId != null)
+            .ToDictionary(p => p.SubscriptionId!.Value, p => p.Total);
+        var unlinked = paidBySubscription.FirstOrDefault(p => p.SubscriptionId == null)?.Total ?? 0m;
+
+        var now = clock.UtcNow;
+        var rows = new List<(StudentSubscription Sub, int Periods, decimal Expected, decimal Paid)>();
+        foreach (var sub in subs)
+        {
+            // Per-session plans accrue per attended session (scoped to the plan's group),
+            // not per elapsed period.
+            var periods = sub.Plan!.BillingCycle == BillingCycle.PerSession
+                ? await AttendedSessionCountAsync(
+                    studentId, sub.StartDateUtc,
+                    sub.Status == SubscriptionStatus.Ended ? sub.EndDateUtc : null, sub.GroupId, ct)
+                : PeriodsElapsed(sub, now);
+            rows.Add((sub, periods, periods * sub.Plan.Amount, linkedPaid.GetValueOrDefault(sub.Id)));
+        }
+
+        // Unlinked payments — how door/cash payments are recorded — settle outstanding
+        // dues, per-session subs first (that is what cash at the door is for), then the
+        // rest oldest-start first. Flooring each balance at zero stops an overpayment on
+        // one plan from masking a shortfall on another.
+        var remaining = unlinked;
+        var paid = rows.ToDictionary(r => r.Sub.Id, r => r.Paid);
+        foreach (var r in rows
+            .OrderBy(r => r.Sub.Plan!.BillingCycle == BillingCycle.PerSession ? 0 : 1)
+            .ThenBy(r => r.Sub.StartDateUtc))
+        {
+            var applied = Math.Min(remaining, Math.Max(0, r.Expected - paid[r.Sub.Id]));
+            paid[r.Sub.Id] += applied;
+            remaining -= applied;
+        }
+
+        var totalPaid = rows.Sum(r => linkedPaid.GetValueOrDefault(r.Sub.Id)) + unlinked;
+        var result = rows
+            .Select(r => new SubscriptionBalance(r.Sub, r.Periods, r.Expected, paid[r.Sub.Id]))
+            .ToList();
+        return (result, totalPaid);
+    }
+
+    private sealed record SubscriptionBalance(StudentSubscription Subscription, int Periods, decimal Expected, decimal Paid)
+    {
+        public decimal Balance => Math.Max(0, Expected - Paid);
     }
 
     public async Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default)
@@ -101,8 +201,9 @@ public sealed class PaymentService(
         if (cycles.Contains(BillingCycle.OneTime) && lastPayment is not null)
             return null;
 
-        // Window follows the most lenient recurring cycle; PerSession pays often
-        // enough that a monthly window is the honest signal of a lapse.
+        // Window follows the most lenient recurring cycle; for PerSession the real
+        // gate is the attended-session balance in IsPaymentCurrentAsync — this window
+        // only applies when a per-session plan is mixed with another active plan.
         var months = cycles.Contains(BillingCycle.Quarterly) ? 3 : 1;
         var reference = lastPayment
             ?? await subscriptions.Query()
@@ -145,11 +246,17 @@ public sealed class PaymentService(
         if (duplicate)
             throw new ConflictException(ValidationMessages.L("The student already has an active subscription to this plan.", "لدى الطالب اشتراك نشط في هذه الخطة بالفعل."));
 
+        // A group scopes a per-session plan to that group's sessions; verify it exists
+        // (and, via the tenant query filter, belongs to this center).
+        if (request.GroupId is { } groupId && await groups.GetByIdAsync(groupId, ct) is null)
+            throw new NotFoundException(nameof(Group), groupId);
+
         await subscriptions.AddAsync(new StudentSubscription
         {
             TenantId = student.TenantId,
             StudentId = student.Id,
             PaymentPlanId = plan.Id,
+            GroupId = request.GroupId,
             StartDateUtc = request.StartDateUtc ?? clock.UtcNow
         }, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -308,44 +415,31 @@ public sealed class PaymentService(
 
     private async Task<StudentPaymentStatusDto> ComputeStatusAsync(Guid studentId, string studentName, CancellationToken ct)
     {
-        var subs = await subscriptions.Query()
-            .Include(s => s.Plan)
-            .Where(s => s.StudentId == studentId)
-            .ToListAsync(ct);
-        var paidBySubscription = await transactions.Query()
-            .Where(t => t.StudentId == studentId)
-            .GroupBy(t => t.StudentSubscriptionId)
-            .Select(g => new { SubscriptionId = g.Key, Total = g.Sum(t => t.Amount) })
-            .ToListAsync(ct);
-        var unlinkedPaid = paidBySubscription.FirstOrDefault(p => p.SubscriptionId == null)?.Total ?? 0m;
+        var (rows, paidTotal) = await ComputeSubscriptionDetailsAsync(studentId, ct);
 
-        var now = clock.UtcNow;
-        var details = new List<SubscriptionStatusDto>();
-        foreach (var subscription in subs)
-        {
-            var periods = PeriodsElapsed(subscription, now);
-            var expected = periods * subscription.Plan!.Amount;
-            var paid = paidBySubscription.FirstOrDefault(p => p.SubscriptionId == subscription.Id)?.Total ?? 0m;
-            details.Add(new SubscriptionStatusDto(
-                subscription.Id, subscription.Plan.Name, subscription.Plan.Amount,
-                subscription.Plan.BillingCycle, subscription.StartDateUtc,
-                periods, expected, paid, expected - paid));
-        }
+        var details = rows
+            .Select(r => new SubscriptionStatusDto(
+                r.Subscription.Id, r.Subscription.Plan!.Name, r.Subscription.Plan.Amount,
+                r.Subscription.Plan.BillingCycle, r.Subscription.StartDateUtc,
+                r.Periods, r.Expected, r.Paid, r.Balance))
+            .ToList();
 
         var expectedTotal = details.Sum(d => d.Expected);
-        // Unlinked payments still count toward the student's overall balance.
-        var paidTotal = details.Sum(d => d.Paid) + unlinkedPaid;
-        var balance = expectedTotal - paidTotal;
+        // Sum the per-subscription balances rather than expected − paid, so an
+        // overpayment on one plan cannot cancel out a shortfall on another.
+        var balance = rows.Sum(r => r.Balance);
         var status = details.Count == 0 ? "NoPlan"
             : balance <= 0 ? "Paid"
             : paidTotal > 0 ? "Partial"
             : "Unpaid";
 
         return new StudentPaymentStatusDto(
-            studentId, studentName, expectedTotal, paidTotal, Math.Max(0, balance), status, details);
+            studentId, studentName, expectedTotal, paidTotal, balance, status, details);
     }
 
-    /// <summary>Billing periods from the subscription start through "now" (inclusive).</summary>
+    /// <summary>Billing periods from the subscription start through "now" (inclusive).
+    /// PerSession never reaches here — its accrual is attendance-based, see
+    /// AttendedSessionCountAsync in ComputeSubscriptionDetailsAsync.</summary>
     internal static int PeriodsElapsed(StudentSubscription subscription, DateTime nowUtc)
     {
         var start = subscription.StartDateUtc;

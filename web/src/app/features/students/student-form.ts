@@ -2,10 +2,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, signal, effect } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { AttendanceApi, ParentsApi, PaymentsApi, StudentsApi } from '../../core/api.services';
+import { AttendanceApi, GroupsApi, ParentsApi, PaymentsApi, StudentsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import {
   ApiProblem,
+  Group,
   Parent,
   PaymentPlan,
   PortalAccount,
@@ -172,7 +173,7 @@ import {
           </p>
           @for (sub of pay.subscriptions; track sub.subscriptionId) {
             <div class="sub-row">
-              <span>{{ sub.planName }} <span class="muted">({{ sub.periodsElapsed }} {{ 'pay.periods' | t }})</span></span>
+              <span>{{ sub.planName }} <span class="muted">({{ sub.periodsElapsed }} {{ (sub.billingCycle === 'PerSession' ? 'pay.sessions' : 'pay.periods') | t }})</span></span>
               <span>
                 {{ sub.paid }} / {{ sub.expected }}
                 <button class="btn btn-outline btn-small" (click)="endSubscription(sub.subscriptionId)">
@@ -188,8 +189,19 @@ import {
                 <option [value]="plan.id">{{ plan.name }} ({{ plan.amount }} · {{ 'pay.cycle.' + plan.billingCycle | t }})</option>
               }
             </select>
+            @if (isPerSessionSelected()) {
+              <select [(ngModel)]="selectedGroupId" [ngModelOptions]="{ standalone: true }">
+                <option value="">{{ 'pay.scopeAllGroups' | t }}</option>
+                @for (group of groups(); track group.id) {
+                  <option [value]="group.id">{{ group.name }} · {{ group.courseTitle }}</option>
+                }
+              </select>
+            }
             <button class="btn" [disabled]="!selectedPlanId" (click)="subscribe()">{{ 'pay.subscribe' | t }}</button>
           </div>
+          @if (isPerSessionSelected()) {
+            <p class="muted hint">{{ 'pay.scopeHint' | t }}</p>
+          }
         }
       </div>
 
@@ -246,6 +258,7 @@ export class StudentFormPage {
   private readonly parentsApi = inject(ParentsApi);
   private readonly attendanceApi = inject(AttendanceApi);
   private readonly paymentsApi = inject(PaymentsApi);
+  private readonly groupsApi = inject(GroupsApi);
   private readonly router = inject(Router);
 
   protected readonly saving = signal(false);
@@ -265,7 +278,14 @@ export class StudentFormPage {
 
   protected readonly payment = signal<StudentPaymentStatus | null>(null);
   protected readonly plans = signal<PaymentPlan[]>([]);
+  protected readonly groups = signal<Group[]>([]);
   protected selectedPlanId = '';
+  protected selectedGroupId = '';
+
+  /// A group only scopes per-session (بالحصة) plans; other cycles bill regardless of group.
+  protected isPerSessionSelected(): boolean {
+    return this.plans().find((p) => p.id === this.selectedPlanId)?.billingCycle === 'PerSession';
+  }
 
   protected linkableParents(): Parent[] {
     const linkedIds = new Set((this.linkedParents() ?? []).map((p) => p.id));
@@ -293,6 +313,7 @@ export class StudentFormPage {
       this.attendanceApi.studentSummary(studentId).subscribe((s) => this.attendance.set(s));
       this.api.portalAccount(studentId).subscribe((account) => this.portal.set(account));
       this.paymentsApi.plans().subscribe((list) => this.plans.set(list));
+      this.groupsApi.list(1, 100).subscribe((r) => this.groups.set(r.items));
       this.reloadPayment(studentId);
       this.api.get(studentId).subscribe((student) =>
         this.form.patchValue({
@@ -334,9 +355,11 @@ export class StudentFormPage {
 
   subscribe(): void {
     if (!this.selectedPlanId) return;
-    this.paymentsApi.subscribe(this.id()!, this.selectedPlanId).subscribe({
+    const groupId = this.isPerSessionSelected() && this.selectedGroupId ? this.selectedGroupId : null;
+    this.paymentsApi.subscribe(this.id()!, this.selectedPlanId, groupId).subscribe({
       next: () => {
         this.selectedPlanId = '';
+        this.selectedGroupId = '';
         this.reloadPayment(this.id()!);
       },
       error: (response: HttpErrorResponse) => {

@@ -418,6 +418,9 @@ const EN: Record<string, string> = {
   'pay.selectPlan': 'Select a plan…',
   'pay.startDate': 'Start date',
   'pay.periods': 'periods',
+  'pay.sessions': 'sessions attended',
+  'pay.scopeAllGroups': 'All groups (whole center)',
+  'pay.scopeHint': 'Optional: bill only one group’s sessions. Leave on all groups to charge every session the student attends.',
   'pay.endSub': 'End',
   // notifications
   'notif.title': 'Notifications',
@@ -497,7 +500,7 @@ const EN: Record<string, string> = {
   'sportal.myPass': 'My pass',
   'sportal.passValidUntil': 'Valid until',
   'sportal.passHint': 'Show this code at the door — the teacher scans it to mark you present. It renews automatically every month.',
-  'sportal.passSuspended': 'Your pass is suspended because the monthly fees are overdue. It reactivates automatically once payment is recorded.',
+  'sportal.passSuspended': 'Your pass is suspended because of outstanding fees. It reactivates automatically once the balance is settled.',
   'sportal.pendingHW': 'Pending homework',
   'sportal.upcomingExams': 'Upcoming exams',
   'sportal.avgGrade': 'Average grade',
@@ -546,7 +549,7 @@ const EN: Record<string, string> = {
   'qr.regen': 'Regenerate (revokes current)',
   'qr.regenerating': 'Regenerating…',
   'qr.hint': 'Regenerate if a pass was lost or shared. The old code stops working immediately.',
-  'qr.paymentSuspended': 'Scanning is suspended — the last payment is over a month old. Recording a payment reactivates the pass instantly.',
+  'qr.paymentSuspended': 'Scanning is suspended — this student has outstanding fees. The pass reactivates once the balance is settled.',
 };
 
 const AR: Record<string, string> = {
@@ -963,6 +966,9 @@ const AR: Record<string, string> = {
   'pay.selectPlan': 'اختر خطة…',
   'pay.startDate': 'تاريخ البدء',
   'pay.periods': 'فترة',
+  'pay.sessions': 'حصة حضرها',
+  'pay.scopeAllGroups': 'كل المجموعات (السنتر بالكامل)',
+  'pay.scopeHint': 'اختياري: احتساب حصص مجموعة واحدة فقط. اتركها على كل المجموعات لاحتساب كل حصة يحضرها الطالب.',
   'pay.endSub': 'إنهاء',
   // notifications
   'notif.title': 'الإشعارات',
@@ -1042,7 +1048,7 @@ const AR: Record<string, string> = {
   'sportal.myPass': 'بطاقة الدخول',
   'sportal.passValidUntil': 'صالحة حتى',
   'sportal.passHint': 'اعرض هذا الكود عند الباب — يقوم المدرّس بمسحه لتسجيل حضورك. يتجدد تلقائيًا كل شهر.',
-  'sportal.passSuspended': 'بطاقتك موقوفة بسبب تأخر سداد المصاريف الشهرية. تُفعَّل تلقائيًا فور تسجيل الدفع.',
+  'sportal.passSuspended': 'بطاقتك موقوفة بسبب وجود مصاريف مستحقة. تُفعَّل تلقائيًا بعد سداد المبلغ المستحق.',
   'sportal.pendingHW': 'واجبات معلّقة',
   'sportal.upcomingExams': 'امتحانات قادمة',
   'sportal.avgGrade': 'متوسط الدرجات',
@@ -1091,7 +1097,7 @@ const AR: Record<string, string> = {
   'qr.regen': 'إعادة إنشاء (يلغي الحالية)',
   'qr.regenerating': 'جارٍ الإنشاء…',
   'qr.hint': 'أعد الإنشاء إذا فُقدت البطاقة أو تمت مشاركتها. يتوقف الكود القديم فورًا.',
-  'qr.paymentSuspended': 'المسح موقوف — آخر دفعة مضى عليها أكثر من شهر. تسجيل دفعة جديدة يعيد تفعيل البطاقة فورًا.',
+  'qr.paymentSuspended': 'المسح موقوف — على هذا الطالب مصاريف مستحقة. تُفعَّل البطاقة بعد سداد المبلغ المستحق.',
 };
 
 const DICTS: Record<Lang, Record<string, string>> = { en: EN, ar: AR };

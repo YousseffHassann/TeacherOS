@@ -357,6 +357,7 @@ public class StudentSubscriptionConfiguration : IEntityTypeConfiguration<Student
         b.HasIndex(x => x.TenantId);
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Plan).WithMany().HasForeignKey(x => x.PaymentPlanId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.StudentSubscriptionId);
     }
 }

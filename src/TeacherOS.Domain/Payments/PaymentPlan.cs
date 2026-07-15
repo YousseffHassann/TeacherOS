@@ -1,3 +1,4 @@
+using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
 using TeacherOS.Domain.Students;
 
@@ -8,8 +9,8 @@ public enum BillingCycle
     Monthly = 1,
     Quarterly = 2,
     OneTime = 3,
-    /// <summary>Paid per attended session (الحصة) — gated like Monthly: any payment
-    /// in the last month keeps the student current.</summary>
+    /// <summary>Paid per attended session (الحصة) — the QR pass is suspended while
+    /// attended sessions are unpaid, and lapses after a month of payment silence.</summary>
     PerSession = 4
 }
 
@@ -36,12 +37,19 @@ public class StudentSubscription : AuditableEntity, ITenantOwned
     public Guid TenantId { get; set; }
     public Guid StudentId { get; set; }
     public Guid PaymentPlanId { get; set; }
+
+    /// <summary>Scopes a per-session (الحصة) plan to one group: only that group's
+    /// attended sessions accrue charges. Null bills every attended session
+    /// center-wide, and is ignored by time-based cycles.</summary>
+    public Guid? GroupId { get; set; }
+
     public DateTime StartDateUtc { get; set; }
     public DateTime? EndDateUtc { get; set; }
     public SubscriptionStatus Status { get; set; } = SubscriptionStatus.Active;
 
     public Student? Student { get; set; }
     public PaymentPlan? Plan { get; set; }
+    public Group? Group { get; set; }
     public ICollection<PaymentTransaction> Transactions { get; set; } = new List<PaymentTransaction>();
 }
 
