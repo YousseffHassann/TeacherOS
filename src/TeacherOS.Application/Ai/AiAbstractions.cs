@@ -7,7 +7,9 @@ public enum AiPromptKind
     HomeworkText = 2,
     SummaryText = 3,
     ParentMessageText = 4,
-    InsightText = 5
+    InsightText = 5,
+    QuestionExtractionJson = 6,
+    QuestionClassificationJson = 7
 }
 
 public sealed record AiPrompt(

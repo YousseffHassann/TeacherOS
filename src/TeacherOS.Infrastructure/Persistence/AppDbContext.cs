@@ -11,6 +11,7 @@ using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Teachers;
 using TeacherOS.Domain.Tenancy;
@@ -59,6 +60,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
+    public DbSet<DocumentUpload> DocumentUploads => Set<DocumentUpload>();
+    public DbSet<Question> Questions => Set<Question>();
+    public DbSet<QuestionChoice> QuestionChoices => Set<QuestionChoice>();
+    public DbSet<QuestionImage> QuestionImages => Set<QuestionImage>();
+    public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<QuestionTag> QuestionTags => Set<QuestionTag>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

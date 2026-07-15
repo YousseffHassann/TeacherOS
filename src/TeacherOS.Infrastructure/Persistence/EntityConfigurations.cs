@@ -9,6 +9,7 @@ using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Teachers;
 using TeacherOS.Domain.Tenancy;
@@ -419,5 +420,103 @@ public class StudentQrCodeConfiguration : IEntityTypeConfiguration<StudentQrCode
         b.HasIndex(x => x.Token).IsUnique();
         b.HasIndex(x => new { x.StudentId, x.PeriodYear, x.PeriodMonth });
         b.HasOne(x => x.Student).WithMany(s => s.QrCodes).HasForeignKey(x => x.StudentId);
+    }
+}
+
+// --- Question bank & document extraction ---
+
+public class DocumentUploadConfiguration : IEntityTypeConfiguration<DocumentUpload>
+{
+    public void Configure(EntityTypeBuilder<DocumentUpload> b)
+    {
+        b.Property(x => x.FileName).HasMaxLength(400);
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.DocumentType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.StatusDetail).HasMaxLength(2000);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.Status });
+        b.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Questions).WithOne(q => q.DocumentUpload).HasForeignKey(q => q.DocumentUploadId).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+public class QuestionConfiguration : IEntityTypeConfiguration<Question>
+{
+    public void Configure(EntityTypeBuilder<Question> b)
+    {
+        b.Property(x => x.QuestionText).HasMaxLength(4000);
+        b.Property(x => x.QuestionType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.BloomLevel).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Source).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Marks).HasPrecision(9, 2);
+        b.Property(x => x.CorrectAnswer).HasMaxLength(2000);
+        b.Property(x => x.Explanation).HasMaxLength(4000);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.Property(x => x.EmbeddingModel).HasMaxLength(100);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.SubjectId, x.ReviewStatus });
+        b.HasIndex(x => x.DocumentUploadId);
+        b.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Topic).WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Choices).WithOne(c => c.Question).HasForeignKey(c => c.QuestionId).OnDelete(DeleteBehavior.Cascade);
+        b.HasMany(x => x.Images).WithOne(i => i.Question).HasForeignKey(i => i.QuestionId).OnDelete(DeleteBehavior.Cascade);
+        b.HasMany(x => x.Tags).WithOne(t => t.Question).HasForeignKey(t => t.QuestionId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class QuestionChoiceConfiguration : IEntityTypeConfiguration<QuestionChoice>
+{
+    public void Configure(EntityTypeBuilder<QuestionChoice> b)
+    {
+        b.Property(x => x.ChoiceText).HasMaxLength(2000);
+        b.HasIndex(x => x.QuestionId);
+    }
+}
+
+public class QuestionImageConfiguration : IEntityTypeConfiguration<QuestionImage>
+{
+    public void Configure(EntityTypeBuilder<QuestionImage> b)
+    {
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.Caption).HasMaxLength(500);
+        b.HasIndex(x => x.QuestionId);
+    }
+}
+
+public class TopicConfiguration : IEntityTypeConfiguration<Topic>
+{
+    public void Configure(EntityTypeBuilder<Topic> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(200);
+        b.HasIndex(x => x.TenantId);
+        // Unique per (tenant, subject) so concurrent find-or-create can't create duplicate
+        // topics; the losing writer fails and its (idempotent) job retry finds the winner.
+        b.HasIndex(x => new { x.TenantId, x.SubjectId, x.Name }).IsUnique();
+        b.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class TagConfiguration : IEntityTypeConfiguration<Tag>
+{
+    public void Configure(EntityTypeBuilder<Tag> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(100);
+        b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+    }
+}
+
+public class QuestionTagConfiguration : IEntityTypeConfiguration<QuestionTag>
+{
+    public void Configure(EntityTypeBuilder<QuestionTag> b)
+    {
+        b.HasIndex(x => new { x.QuestionId, x.TagId }).IsUnique();
+        b.HasIndex(x => x.TagId);
+        b.HasOne(x => x.Tag).WithMany().HasForeignKey(x => x.TagId).OnDelete(DeleteBehavior.Cascade);
     }
 }

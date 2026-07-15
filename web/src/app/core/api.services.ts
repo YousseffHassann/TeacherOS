@@ -54,6 +54,11 @@ import {
   Subject,
   TeacherDashboard,
   WhatsAppSettings,
+  DocumentUpload,
+  QuestionSummary,
+  QuestionDetail,
+  QuestionSearchFilters,
+  GenerateExamRequest,
 } from './models';
 
 export interface StudentPayload {
@@ -445,6 +450,10 @@ export class ExamsApi {
     return this.http.post<Exam>(this.base, payload);
   }
 
+  generateFromBank(request: GenerateExamRequest): Observable<Exam> {
+    return this.http.post<Exam>(`${this.base}/generate`, request);
+  }
+
   update(id: string, payload: ExamPayload): Observable<Exam> {
     return this.http.put<Exam>(`${this.base}/${id}`, payload);
   }
@@ -712,5 +721,53 @@ export class LicenseApi {
 
   status(): Observable<LicenseStatus> {
     return this.http.get<LicenseStatus>(`${environment.apiUrl}/license/status`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class QuestionBankApi {
+  private readonly http = inject(HttpClient);
+  private readonly documents = `${environment.apiUrl}/documents`;
+  private readonly questions = `${environment.apiUrl}/questions`;
+
+  upload(file: File, subjectId: string, gradeLevel: string | null): Observable<DocumentUpload> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('subjectId', subjectId);
+    if (gradeLevel) form.append('gradeLevel', gradeLevel);
+    return this.http.post<DocumentUpload>(`${this.documents}/upload`, form);
+  }
+
+  listDocuments(page: number, pageSize: number): Observable<PagedResult<DocumentUpload>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<DocumentUpload>>(this.documents, { params });
+  }
+
+  getDocument(id: string): Observable<DocumentUpload> {
+    return this.http.get<DocumentUpload>(`${this.documents}/${id}`);
+  }
+
+  search(filters: QuestionSearchFilters): Observable<PagedResult<QuestionSummary>> {
+    let params = new HttpParams().set('page', filters.page).set('pageSize', filters.pageSize);
+    if (filters.subjectId) params = params.set('subjectId', filters.subjectId);
+    if (filters.questionType) params = params.set('questionType', filters.questionType);
+    if (filters.difficulty) params = params.set('difficulty', filters.difficulty);
+    if (filters.reviewStatus) params = params.set('reviewStatus', filters.reviewStatus);
+    if (filters.search) params = params.set('search', filters.search);
+    return this.http.get<PagedResult<QuestionSummary>>(this.questions, { params });
+  }
+
+  get(id: string): Observable<QuestionDetail> {
+    return this.http.get<QuestionDetail>(`${this.questions}/${id}`);
+  }
+
+  semanticSearch(query: string, subjectId: string | null, topK = 20): Observable<PagedResult<QuestionSummary>> {
+    let params = new HttpParams().set('q', query).set('topK', topK);
+    if (subjectId) params = params.set('subjectId', subjectId);
+    return this.http.get<PagedResult<QuestionSummary>>(`${this.questions}/semantic-search`, { params });
+  }
+
+  review(id: string, approve: boolean): Observable<void> {
+    return this.http.post<void>(`${this.questions}/${id}/review`, { approve });
   }
 }

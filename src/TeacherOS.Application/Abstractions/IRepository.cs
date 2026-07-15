@@ -20,4 +20,9 @@ public interface IRepository<TEntity> where TEntity : BaseEntity
 public interface IUnitOfWork
 {
     Task<int> SaveChangesAsync(CancellationToken ct = default);
+
+    /// <summary>Detaches all tracked entities, discarding pending changes. Used to recover
+    /// after a failed save so a subsequent save (e.g. writing a failure status) doesn't
+    /// re-flush the entities from the batch that threw.</summary>
+    void DiscardChanges();
 }

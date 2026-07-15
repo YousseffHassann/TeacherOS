@@ -630,3 +630,105 @@ export interface AiHistoryItem {
   status: 'Completed' | 'Failed';
   createdAtUtc: string;
 }
+
+// --- Question bank & document extraction ---
+
+export type DocumentType = 'Pdf' | 'Docx' | 'Image' | 'Text';
+
+export type DocumentProcessingStatus =
+  | 'Uploaded' | 'Parsing' | 'Extracting' | 'Classifying' | 'Validating'
+  | 'Embedding' | 'Deduplicating' | 'ReadyForReview' | 'Completed' | 'Failed';
+
+export type BankQuestionType =
+  | 'Mcq' | 'TrueFalse' | 'FillBlank' | 'ShortAnswer' | 'Essay'
+  | 'Matching' | 'Ordering' | 'Programming' | 'Mathematical';
+
+export type QuestionDifficulty = 'Easy' | 'Medium' | 'Hard';
+export type BloomLevel = 'Remember' | 'Understand' | 'Apply' | 'Analyze' | 'Evaluate' | 'Create';
+export type QuestionReviewStatus = 'PendingReview' | 'Approved' | 'Rejected';
+export type QuestionSource = 'Manual' | 'Extracted';
+
+export interface DocumentUpload {
+  id: string;
+  fileName: string;
+  documentType: DocumentType;
+  fileSizeBytes: number;
+  status: DocumentProcessingStatus;
+  statusDetail: string | null;
+  extractedQuestionCount: number;
+  subjectId: string | null;
+  gradeLevel: string | null;
+  createdAtUtc: string;
+}
+
+export interface DocumentProcessingUpdate {
+  documentId: string;
+  status: DocumentProcessingStatus;
+  detail: string | null;
+  extractedQuestionCount: number;
+}
+
+export interface QuestionChoiceInfo {
+  id: string;
+  choiceText: string;
+  isCorrect: boolean;
+  displayOrder: number;
+}
+
+export interface QuestionSummary {
+  id: string;
+  questionText: string;
+  questionType: BankQuestionType;
+  difficulty: QuestionDifficulty;
+  marks: number;
+  reviewStatus: QuestionReviewStatus;
+  subjectId: string;
+  subjectName: string;
+  topicName: string | null;
+  tags: string[];
+}
+
+export interface QuestionDetail {
+  id: string;
+  questionText: string;
+  questionType: BankQuestionType;
+  difficulty: QuestionDifficulty;
+  marks: number;
+  bloomLevel: BloomLevel | null;
+  correctAnswer: string | null;
+  explanation: string | null;
+  estimatedTimeSeconds: number | null;
+  reviewStatus: QuestionReviewStatus;
+  source: QuestionSource;
+  subjectId: string;
+  subjectName: string;
+  topicId: string | null;
+  topicName: string | null;
+  gradeLevel: string | null;
+  documentUploadId: string | null;
+  choices: QuestionChoiceInfo[];
+  tags: string[];
+}
+
+export interface QuestionSearchFilters {
+  page: number;
+  pageSize: number;
+  subjectId?: string | null;
+  questionType?: BankQuestionType | null;
+  difficulty?: QuestionDifficulty | null;
+  reviewStatus?: QuestionReviewStatus | null;
+  search?: string | null;
+}
+
+export interface GenerateExamRequest {
+  courseId: string;
+  groupId: string | null;
+  title: string;
+  durationMinutes: number;
+  subjectId: string;
+  topicIds: string[] | null;
+  totalQuestions: number | null;
+  easyCount: number | null;
+  mediumCount: number | null;
+  hardCount: number | null;
+}

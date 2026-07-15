@@ -20,11 +20,39 @@ public sealed class AiOptions
     /// Null/empty = api.openai.com. Set Model to a name that host serves.</summary>
     public string? BaseUrl { get; set; }
 
+    /// <summary>Embedding model for the question-bank semantic layer (OpenAI embeddings API).</summary>
+    public string EmbeddingModel { get; set; } = "text-embedding-3-small";
+
+    /// <summary>Key for the embeddings API. Falls back to OPENAI_API_KEY, then to the main key
+    /// if that one is an OpenAI-style key. When none resolves, the offline stub is used.</summary>
+    public string? EmbeddingApiKey { get; set; }
+
+    public string? ResolveEmbeddingApiKey()
+    {
+        if (!string.IsNullOrWhiteSpace(EmbeddingApiKey)) return EmbeddingApiKey;
+        var openAiEnv = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        if (!string.IsNullOrWhiteSpace(openAiEnv)) return openAiEnv;
+        // The main key is usable for embeddings only if it's an OpenAI-style key.
+        var main = ResolveApiKey();
+        return !string.IsNullOrWhiteSpace(main) && !KeyLooksAnthropic() && !KeyLooksGoogle() ? main : null;
+    }
+
     public string? ResolveApiKey() =>
         !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey
         : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
             ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY")
             ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+
+    /// <summary>The concrete provider to use: the explicit setting, or inferred from the key
+    /// ("anthropic"/"openai"/"gemini"), or "stub" when no key is configured.</summary>
+    public string ResolveProvider() => Provider.ToLowerInvariant() switch
+    {
+        "anthropic" or "openai" or "gemini" or "stub" => Provider.ToLowerInvariant(),
+        _ => string.IsNullOrWhiteSpace(ResolveApiKey()) ? "stub"
+            : KeyLooksAnthropic() ? "anthropic"
+            : KeyLooksGoogle() ? "gemini"
+            : "openai"
+    };
 
     /// <summary>Anthropic keys are "sk-ant-…"; any other key is treated as OpenAI.</summary>
     public bool KeyLooksAnthropic() =>
@@ -199,6 +227,20 @@ public sealed class StubCompletionProvider : IAiCompletionProvider
                 {"questionType":"Mcq","questionText":"[SAMPLE — configure an Anthropic API key for real generation] Which statement best describes the topic?","points":2,"correctAnswer":null,"explanation":"Option A is the definition.","options":[{"optionText":"The correct definition","isCorrect":true},{"optionText":"A common misconception","isCorrect":false},{"optionText":"An unrelated concept","isCorrect":false},{"optionText":"A partial answer","isCorrect":false}]},
                 {"questionType":"TrueFalse","questionText":"The key principle of this topic always applies.","points":1,"correctAnswer":"false","explanation":"There are exceptions.","options":[]},
                 {"questionType":"ShortAnswer","questionText":"Name the unit used to measure the main quantity in this topic.","points":2,"correctAnswer":"Sample answer","explanation":null,"options":[]}
+                ]}
+                """,
+            AiPromptKind.QuestionExtractionJson => """
+                {"questions":[
+                {"question":"[SAMPLE — configure an Anthropic API key for real extraction] What is polymorphism in object-oriented programming?","questionType":"MCQ","difficulty":"Medium","marks":2,"correctAnswer":null,"explanation":"Polymorphism lets one interface represent many forms.","estimatedTime":90,"bloomLevel":"Understand","subject":"Programming","lesson":"OOP","topic":"Polymorphism","tags":["OOP","C#"],"choices":[{"text":"The ability to take many forms","isCorrect":true},{"text":"Hiding internal state","isCorrect":false},{"text":"Reusing a base class","isCorrect":false},{"text":"Grouping related data","isCorrect":false}]},
+                {"question":"A subclass can override a virtual method of its base class.","questionType":"TrueFalse","difficulty":"Easy","marks":1,"correctAnswer":"true","explanation":null,"estimatedTime":30,"bloomLevel":"Remember","subject":"Programming","lesson":"OOP","topic":"Inheritance","tags":["OOP"],"choices":[]},
+                {"question":"Define encapsulation in one sentence.","questionType":"ShortAnswer","difficulty":"Medium","marks":2,"correctAnswer":"Bundling data with the methods that operate on it and restricting direct access.","explanation":null,"estimatedTime":120,"bloomLevel":"Understand","subject":"Programming","lesson":"OOP","topic":"Encapsulation","tags":["OOP"],"choices":[]}
+                ]}
+                """,
+            AiPromptKind.QuestionClassificationJson => """
+                {"classifications":[
+                {"index":0,"difficulty":"Hard","bloomLevel":"Analyze","estimatedTime":120,"topic":"Polymorphism","keywords":["inheritance","abstraction"]},
+                {"index":1,"difficulty":"Easy","bloomLevel":"Remember","estimatedTime":30,"topic":"Inheritance","keywords":["virtual methods"]},
+                {"index":2,"difficulty":"Medium","bloomLevel":"Understand","estimatedTime":90,"topic":"Encapsulation","keywords":["data hiding"]}
                 ]}
                 """,
             AiPromptKind.HomeworkText => """

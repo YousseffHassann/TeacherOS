@@ -227,6 +227,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/ai/ai-tools-page').then((m) => m.AiToolsPage),
       },
       {
+        path: 'question-bank',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/question-bank/question-bank-page').then((m) => m.QuestionBankPage),
+      },
+      {
+        path: 'question-bank/upload',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/question-bank/question-bank-upload').then((m) => m.QuestionBankUploadPage),
+      },
+      {
+        path: 'question-bank/generate',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/question-bank/exam-generator').then((m) => m.ExamGeneratorPage),
+      },
+      {
         path: 'assignments',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
