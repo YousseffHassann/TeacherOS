@@ -7,6 +7,8 @@ using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Infrastructure.Ai;
 using TeacherOS.Infrastructure.Auth;
+using TeacherOS.Infrastructure.Documents;
+using TeacherOS.Infrastructure.Execution;
 using TeacherOS.Infrastructure.Notifications;
 using TeacherOS.Infrastructure.Licensing;
 using TeacherOS.Infrastructure.Persistence;
@@ -37,6 +39,12 @@ public static class DependencyInjection
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();
         services.AddSingleton<IClock, SystemClock>();
+
+        // Background jobs establish their own tenant/user scope through this (no HTTP principal).
+        services.AddScoped<IExecutionContextOverride, ExecutionContextOverride>();
+
+        // Document text extraction for the question-extraction pipeline (DOCX/plain text).
+        services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();
 
         // Security services
         services.AddOptions<JwtOptions>()
@@ -79,21 +87,33 @@ public static class DependencyInjection
         services.AddSingleton<IAiCompletionProvider>(sp =>
         {
             var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            var resolved = options.Provider.ToLowerInvariant() switch
-            {
-                "anthropic" or "openai" or "gemini" or "stub" => options.Provider.ToLowerInvariant(),
-                _ => string.IsNullOrWhiteSpace(options.ResolveApiKey()) ? "stub"
-                    : options.KeyLooksAnthropic() ? "anthropic"
-                    : options.KeyLooksGoogle() ? "gemini"
-                    : "openai"
-            };
-            return resolved switch
+            return options.ResolveProvider() switch
             {
                 "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp),
                 "openai" => ActivatorUtilities.CreateInstance<OpenAiCompletionProvider>(sp),
                 "gemini" => ActivatorUtilities.CreateInstance<GeminiCompletionProvider>(sp),
                 _ => new StubCompletionProvider()
             };
+        });
+
+        // OCR for scanned images/PDFs: the same vision-capable model transcribes them, so no
+        // extra OCR service — falls back to the offline stub when no key is configured.
+        services.AddSingleton<IOcrProvider>(sp =>
+        {
+            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            return options.ResolveProvider() == "stub"
+                ? new StubOcrProvider()
+                : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp);
+        });
+
+        // Embeddings (question-bank semantic layer): OpenAI when a key resolves, else the
+        // deterministic offline stub so dedup/search still work without a network.
+        services.AddSingleton<IEmbeddingProvider>(sp =>
+        {
+            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            return string.IsNullOrWhiteSpace(options.ResolveEmbeddingApiKey())
+                ? new StubEmbeddingProvider()
+                : ActivatorUtilities.CreateInstance<OpenAiEmbeddingProvider>(sp);
         });
 
         return services;

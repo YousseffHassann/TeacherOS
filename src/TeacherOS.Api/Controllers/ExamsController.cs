@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
@@ -10,11 +11,21 @@ namespace TeacherOS.Api.Controllers;
 [Route("api/v1/exams")]
 public sealed class ExamsController(
     IExamService examService,
-    IExamAttemptService attemptService) : ControllerBase
+    IExamAttemptService attemptService,
+    IExamGenerationService examGenerationService) : ControllerBase
 {
     private const string Staff = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}";
 
     // --- Teacher: builder ---
+
+    /// <summary>Generates a Draft exam from the approved question bank.</summary>
+    [HttpPost("generate")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<ExamDto>> Generate(GenerateExamRequest request, CancellationToken ct)
+    {
+        var exam = await examGenerationService.GenerateAsync(request, ct);
+        return CreatedAtAction(nameof(GetById), new { examId = exam.Id }, exam);
+    }
 
     [HttpGet]
     [Authorize(Roles = Staff)]

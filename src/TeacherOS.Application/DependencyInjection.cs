@@ -11,6 +11,7 @@ using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Parents;
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Portal;
+using TeacherOS.Application.QuestionBank;
 using TeacherOS.Application.Reports;
 using TeacherOS.Application.Students;
 using TeacherOS.Application.Tenancy;
@@ -50,6 +51,13 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IQuestionExtractionService, QuestionExtractionService>();
+        services.AddScoped<IQuestionClassificationService, QuestionClassificationService>();
+        services.AddScoped<IQuestionValidationService, QuestionValidationService>();
+        services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
+        services.AddScoped<IQuestionBankService, QuestionBankService>();
+        services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
+        services.AddScoped<IExamGenerationService, ExamGenerationService>();
 
         return services;
     }

@@ -1,8 +1,11 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using Hangfire;
+using Hangfire.SqlServer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
+using TeacherOS.Api.Hubs;
 using TeacherOS.Api.Infrastructure;
 using TeacherOS.Application;
 using TeacherOS.Application.Abstractions;
@@ -54,6 +57,31 @@ try
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, CurrentUserService>();
 
+    // Question-extraction pipeline: background processing (Hangfire on the app database)
+    // + realtime progress (SignalR). The pipeline is long-running (OCR + several AI calls),
+    // so uploads return immediately and a background job does the work.
+    var appConnection = builder.Configuration.GetConnectionString("Default");
+    builder.Services.AddHangfire(config => config
+        .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+        .UseSimpleAssemblyNameTypeSerializer()
+        .UseRecommendedSerializerSettings()
+        .UseSqlServerStorage(appConnection, new SqlServerStorageOptions
+        {
+            PrepareSchemaIfNecessary = true,
+            SchemaName = "HangFire"
+        }));
+    builder.Services.AddHangfireServer();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
+    // deserialize into the same client models as the endpoints.
+    builder.Services.AddSignalR().AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.PropertyNamingPolicy =
+            System.Text.Json.JsonNamingPolicy.CamelCase;
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
+    builder.Services.AddScoped<IDocumentProcessingNotifier, SignalRDocumentProcessingNotifier>();
+
     // MVC + JSON
     builder.Services.AddControllers().AddJsonOptions(options =>
     {
@@ -87,6 +115,19 @@ try
                 NameClaimType = AppClaimTypes.UserId,
                 RoleClaimType = AppClaimTypes.Role
             };
+            // Browsers can't set an Authorization header on a WebSocket, so the SignalR
+            // client sends the JWT as ?access_token=… — accept it on hub routes only.
+            options.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    var accessToken = context.Request.Query["access_token"];
+                    if (!string.IsNullOrEmpty(accessToken)
+                        && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                        context.Token = accessToken;
+                    return Task.CompletedTask;
+                }
+            };
         });
     builder.Services.AddAuthorization();
 
@@ -97,7 +138,10 @@ try
     builder.Services.AddCors(options => options.AddPolicy("spa", policy => policy
         .WithOrigins(spaOrigins)
         .AllowAnyHeader()
-        .AllowAnyMethod()));
+        .AllowAnyMethod()
+        // Cross-origin SignalR (SPA on a different origin in dev) needs credentialed CORS;
+        // valid here because the origins are an explicit allow-list, not AllowAnyOrigin.
+        .AllowCredentials()));
 
     builder.Services.AddHealthChecks()
         .AddDbContextCheck<TeacherOS.Infrastructure.Persistence.AppDbContext>("database");
@@ -210,11 +254,16 @@ try
 
     app.MapControllers();
     app.MapHealthChecks("/health");
+    app.MapHub<DocumentProcessingHub>("/hubs/document-processing");
+
+    // Job monitoring UI — development only (the dashboard has no auth wired here).
+    if (app.Environment.IsDevelopment())
+        app.MapHangfireDashboard("/hangfire");
 
     // SPA deep links (e.g. /lessons/123) fall back to index.html when the bundled
     // frontend is present; API, docs and health paths keep their real status codes.
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
-        app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health).*$)}", "index.html");
+        app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
 
     // Migrate + seed (demo data only outside Production)
     try

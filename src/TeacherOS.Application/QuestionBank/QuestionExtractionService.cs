@@ -1,0 +1,176 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
+using TeacherOS.Domain.QuestionBank;
+
+namespace TeacherOS.Application.QuestionBank;
+
+public interface IQuestionExtractionService
+{
+    /// <summary>Extracts structured questions from already-parsed document text.</summary>
+    Task<QuestionExtractionResult> ExtractFromTextAsync(string documentText, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Turns plain document text into structured questions by prompting the LLM for strict JSON.
+/// This is the "QuestionExtractionAgent" of the pipeline; it owns only extraction — the
+/// classification, embedding, and persistence stages are separate services.
+/// </summary>
+public sealed class QuestionExtractionService(IAiCompletionProvider completionProvider) : IQuestionExtractionService
+{
+    private const int MaxTokens = 8000;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private const string SystemPrompt = """
+        You extract exam and assignment questions from raw document text and return them as
+        STRICT JSON only. Never return markdown, code fences, comments, or any prose outside
+        the JSON. If the text contains no questions, return {"questions":[]}.
+
+        Return this exact shape:
+        {"questions":[{
+          "question": "the full question text",
+          "questionType": "MCQ | TrueFalse | FillBlank | ShortAnswer | Essay | Matching | Ordering | Programming | Mathematical",
+          "difficulty": "Easy | Medium | Hard",
+          "marks": number,
+          "correctAnswer": "for TrueFalse use 'true'/'false'; for FillBlank/ShortAnswer the expected answer; otherwise null",
+          "explanation": "short rationale or null",
+          "estimatedTime": integer seconds or null,
+          "bloomLevel": "Remember | Understand | Apply | Analyze | Evaluate | Create or null",
+          "subject": "best guess or null",
+          "lesson": "best guess or null",
+          "topic": "best guess or null",
+          "tags": ["short", "keywords"],
+          "choices": [{"text": "option text", "isCorrect": true|false}]
+        }]}
+
+        Rules: choices is [] for non-choice questions. For MCQ, mark exactly the correct option(s)
+        isCorrect=true and include all options. Preserve the original wording of each question.
+        """;
+
+    public async Task<QuestionExtractionResult> ExtractFromTextAsync(string documentText, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(documentText))
+            throw new ConflictException(ValidationMessages.L(
+                "The document had no readable text to extract questions from.",
+                "لا يوجد نص قابل للقراءة في المستند لاستخراج الأسئلة منه."));
+
+        var prompt = new AiPrompt(AiPromptKind.QuestionExtractionJson, SystemPrompt, documentText, MaxTokens);
+        var completion = await completionProvider.CompleteAsync(prompt, ct);
+        var questions = ParseExtractionJson(completion.Text);
+        return new QuestionExtractionResult(questions, completion.ModelName);
+    }
+
+    /// <summary>Parses the model's JSON envelope into extracted questions. Public for tests.</summary>
+    public static IReadOnlyList<ExtractedQuestionDto> ParseExtractionJson(string text)
+    {
+        var json = AiToolsService.StripFences(text);
+        ExtractionEnvelope? envelope;
+        try
+        {
+            envelope = JsonSerializer.Deserialize<ExtractionEnvelope>(json, Json);
+        }
+        catch (JsonException)
+        {
+            throw new ConflictException(ValidationMessages.L(
+                "The AI response was not valid question JSON. Try again.",
+                "استجابة الذكاء الاصطناعي لم تكن بصيغة أسئلة صالحة. حاول مرة أخرى."));
+        }
+
+        return (envelope?.Questions ?? [])
+            .Where(q => !string.IsNullOrWhiteSpace(q.Question))
+            .Select(q => new ExtractedQuestionDto(
+                q.Question!.Trim(),
+                MapType(q.QuestionType),
+                MapDifficulty(q.Difficulty),
+                q.Marks is > 0 ? q.Marks.Value : 1,
+                string.IsNullOrWhiteSpace(q.CorrectAnswer) ? null : q.CorrectAnswer.Trim(),
+                string.IsNullOrWhiteSpace(q.Explanation) ? null : q.Explanation.Trim(),
+                q.EstimatedTime is > 0 ? q.EstimatedTime : null,
+                MapBloom(q.BloomLevel),
+                Clean(q.Subject),
+                Clean(q.Lesson),
+                Clean(q.Topic),
+                (q.Tags ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Distinct().ToList(),
+                (q.Choices ?? [])
+                    .Where(c => !string.IsNullOrWhiteSpace(c.Text))
+                    .Select(c => new ExtractedChoiceDto(c.Text!.Trim(), c.IsCorrect))
+                    .ToList()))
+            .ToList();
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    internal static BankQuestionType MapType(string? raw) => Normalize(raw) switch
+    {
+        "mcq" or "multiplechoice" or "choice" or "singlechoice" or "multichoice" => BankQuestionType.Mcq,
+        "truefalse" or "tf" or "boolean" or "yesno" => BankQuestionType.TrueFalse,
+        "fillblank" or "fillintheblank" or "fillinblank" or "cloze" or "blank" => BankQuestionType.FillBlank,
+        "shortanswer" or "short" or "brief" => BankQuestionType.ShortAnswer,
+        "essay" or "long" or "openended" or "written" => BankQuestionType.Essay,
+        "matching" or "match" => BankQuestionType.Matching,
+        "ordering" or "order" or "sequence" or "sequencing" => BankQuestionType.Ordering,
+        "programming" or "coding" or "code" => BankQuestionType.Programming,
+        "mathematical" or "math" or "maths" or "calculation" or "numeric" => BankQuestionType.Mathematical,
+        _ => BankQuestionType.ShortAnswer
+    };
+
+    internal static QuestionDifficulty MapDifficulty(string? raw) =>
+        MapDifficultyOrNull(raw) ?? QuestionDifficulty.Medium;
+
+    /// <summary>Maps a difficulty label, or null when unrecognized — so a refinement stage
+    /// can tell "the model said Medium" from "the model said nothing usable".</summary>
+    internal static QuestionDifficulty? MapDifficultyOrNull(string? raw) => Normalize(raw) switch
+    {
+        "easy" or "beginner" or "basic" or "low" => QuestionDifficulty.Easy,
+        "medium" or "moderate" or "intermediate" or "normal" => QuestionDifficulty.Medium,
+        "hard" or "difficult" or "advanced" or "high" => QuestionDifficulty.Hard,
+        _ => null
+    };
+
+    internal static BloomLevel? MapBloom(string? raw) => Normalize(raw) switch
+    {
+        "remember" or "knowledge" or "recall" => BloomLevel.Remember,
+        "understand" or "comprehension" or "comprehend" => BloomLevel.Understand,
+        "apply" or "application" => BloomLevel.Apply,
+        "analyze" or "analyse" or "analysis" => BloomLevel.Analyze,
+        "evaluate" or "evaluation" or "evaluating" => BloomLevel.Evaluate,
+        "create" or "synthesis" or "creating" => BloomLevel.Create,
+        _ => null
+    };
+
+    private static string Normalize(string? raw) =>
+        new string((raw ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+    private sealed class ExtractionEnvelope
+    {
+        [JsonPropertyName("questions")] public List<ExtractionItem>? Questions { get; set; }
+    }
+
+    private sealed class ExtractionItem
+    {
+        [JsonPropertyName("question")] public string? Question { get; set; }
+        [JsonPropertyName("questionType")] public string? QuestionType { get; set; }
+        [JsonPropertyName("difficulty")] public string? Difficulty { get; set; }
+        [JsonPropertyName("marks")] public decimal? Marks { get; set; }
+        [JsonPropertyName("correctAnswer")] public string? CorrectAnswer { get; set; }
+        [JsonPropertyName("explanation")] public string? Explanation { get; set; }
+        [JsonPropertyName("estimatedTime")] public int? EstimatedTime { get; set; }
+        [JsonPropertyName("bloomLevel")] public string? BloomLevel { get; set; }
+        [JsonPropertyName("subject")] public string? Subject { get; set; }
+        [JsonPropertyName("lesson")] public string? Lesson { get; set; }
+        [JsonPropertyName("topic")] public string? Topic { get; set; }
+        [JsonPropertyName("tags")] public List<string>? Tags { get; set; }
+        [JsonPropertyName("choices")] public List<ExtractionChoice>? Choices { get; set; }
+    }
+
+    private sealed class ExtractionChoice
+    {
+        [JsonPropertyName("text")] public string? Text { get; set; }
+        [JsonPropertyName("isCorrect")] public bool IsCorrect { get; set; }
+    }
+}
