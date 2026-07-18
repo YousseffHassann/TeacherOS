@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
+using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
@@ -52,6 +53,7 @@ public sealed class AttendanceService(
     IUnitOfWork unitOfWork,
     IStudentQrCodeService qrCodeService,
     INotificationService notificationService,
+    IPaymentService payments,
     ICurrentUser currentUser,
     IClock clock,
     WhatsAppContactsBuilder whatsAppContacts,
@@ -218,6 +220,17 @@ public sealed class AttendanceService(
 
         var record = await records.Query()
             .FirstOrDefaultAsync(r => r.AttendanceSessionId == sessionId && r.StudentId == scan.StudentId, ct);
+
+        // Per-session plans are charged for the session being entered: a student who has
+        // used up their paid sessions is refused now (not one session later), unless this
+        // is a re-scan of a session they're already marked present for.
+        var alreadyAttended = record is { Status: AttendanceStatus.Present or AttendanceStatus.Late };
+        if (!await payments.CanAttendSessionAsync(scan.StudentId.Value, session.GroupId, alreadyAttended, ct))
+            return new QrSessionCheckinResult(false, ValidationMessages.L(
+                "This session isn't paid for yet — settle the per-session fee, then scan again.",
+                "لم يتم دفع رسوم هذه الحصة — سدّد رسوم الحصة ثم أعد المسح."),
+                scan.StudentId, scan.StudentName, false);
+
         if (record is null)
         {
             await records.AddAsync(new AttendanceRecord

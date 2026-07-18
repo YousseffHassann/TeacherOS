@@ -45,11 +45,13 @@ public sealed class LessonResourceService(
     IStreamTokenService streamTokens,
     ICurrentUser currentUser,
     IPaymentService payments,
+    Microsoft.Extensions.Options.IOptions<AppOptions> appOptions,
     IClock clock) : ILessonResourceService
 {
-    // Long enough to watch a full recorded lesson without interruption, short enough
-    // that a shared link is dead within the same afternoon.
-    private static readonly TimeSpan GrantLifetime = TimeSpan.FromHours(2);
+    // Configurable (App:LessonGrantHours, default 24h) so materials stay accessible
+    // across a study day. Every grant re-checks enrollment, active status and payment,
+    // so a longer link never widens who may access — only how long one opened link lasts.
+    private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
     private const long MaxUploadBytes = 500L * 1024 * 1024;
 
     /// <summary>Allowed upload types; anything else is rejected before touching disk.</summary>

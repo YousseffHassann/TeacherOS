@@ -264,7 +264,7 @@ const EN: Record<string, string> = {
   'lessons.play': 'Play',
   'lessons.noResources': 'No resources yet.',
   'lessons.protected': 'Protected',
-  'lessons.protectedNote': 'Playback links expire after 15 minutes and are bound to your account.',
+  'lessons.protectedNote': 'This content is private to your account — no downloads, and links can\u2019t be shared.',
   'lessons.pdfPages': 'page(s)',
   'lessons.uploadFailed': 'Upload failed.',
   // attendance
@@ -891,7 +891,7 @@ const AR: Record<string, string> = {
   'lessons.play': 'تشغيل',
   'lessons.noResources': 'لا توجد موارد بعد.',
   'lessons.protected': 'محمي',
-  'lessons.protectedNote': 'روابط التشغيل تنتهي بعد ١٥ دقيقة ومرتبطة بحسابك.',
+  'lessons.protectedNote': 'هذا المحتوى خاص بحسابك — بدون تنزيل، ولا يمكن مشاركة الروابط.',
   'lessons.pdfPages': 'صفحة/صفحات',
   'lessons.uploadFailed': 'فشل الرفع.',
   // attendance

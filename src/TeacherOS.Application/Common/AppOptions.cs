@@ -9,6 +9,12 @@ public sealed class AppOptions
 
     /// <summary>Country calling code used to normalize local phone numbers (wa.me links).</summary>
     public string DefaultPhoneCountryCode { get; set; } = "20";
+
+    /// <summary>How long an issued lesson-file playback grant stays valid, in hours.
+    /// Files remain private (random names, per-user HMAC token, and enrollment/active/
+    /// payment gates re-checked on every grant), so a longer window only lengthens how
+    /// long a single opened link keeps working — students re-open to get a fresh grant.</summary>
+    public int LessonGrantHours { get; set; } = 24;
 }
 
 /// <summary>Builds wa.me "click to chat" links — WhatsApp without any API credentials.</summary>
