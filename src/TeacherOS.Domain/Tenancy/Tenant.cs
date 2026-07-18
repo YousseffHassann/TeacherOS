@@ -17,7 +17,10 @@ public enum TenantApprovalStatus
 
 public class Tenant : AuditableEntity
 {
+    /// <summary>English center name — drives the <see cref="Slug"/> and the student email domain.</summary>
     public required string Name { get; set; }
+    /// <summary>Arabic center name, for display. Nullable so pre-bilingual rows still load.</summary>
+    public string? NameAr { get; set; }
     public required string Slug { get; set; }
     public TenantType Type { get; set; } = TenantType.SoloTeacher;
     public bool IsActive { get; set; } = true;

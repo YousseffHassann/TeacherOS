@@ -28,8 +28,24 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
     {
         RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
         RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.FirstNameAr).NotEmpty().MaximumLength(100)
+            .Matches(@"[؀-ۿ]").WithMessage(_ => ValidationMessages.L(
+                "Your Arabic first name must be written in Arabic.",
+                "يجب كتابة الاسم الأول بالعربية بأحرف عربية."));
+        RuleFor(x => x.LastNameAr).NotEmpty().MaximumLength(100)
+            .Matches(@"[؀-ۿ]").WithMessage(_ => ValidationMessages.L(
+                "Your Arabic last name must be written in Arabic.",
+                "يجب كتابة اسم العائلة بالعربية بأحرف عربية."));
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256);
-        RuleFor(x => x.TenantName).NotEmpty().MaximumLength(200);
+        // English name drives the login/email domain, so it must carry Latin letters.
+        RuleFor(x => x.TenantName).NotEmpty().MaximumLength(200)
+            .Matches("[A-Za-z]").WithMessage(_ => ValidationMessages.L(
+                "The English center name must include Latin letters — it forms the students' login domain.",
+                "يجب أن يحتوي اسم السنتر بالإنجليزية على حروف لاتينية — فهو يُكوِّن نطاق تسجيل دخول الطلاب."));
+        RuleFor(x => x.TenantNameAr).NotEmpty().MaximumLength(200)
+            .Matches(@"[؀-ۿ]").WithMessage(_ => ValidationMessages.L(
+                "The Arabic center name must be written in Arabic.",
+                "يجب كتابة اسم السنتر بالعربية بأحرف عربية."));
         RuleFor(x => x.Password).StrongPassword();
     }
 }

@@ -27,6 +27,8 @@ public static class ValidationLocalization
         ["Email"] = "البريد الإلكتروني",
         ["ExternalCode"] = "الكود",
         ["FirstName"] = "الاسم الأول",
+        ["FirstNameAr"] = "الاسم الأول (بالعربية)",
+        ["LastNameAr"] = "اسم العائلة (بالعربية)",
         ["FullName"] = "الاسم الكامل",
         ["GradeLevel"] = "الصف الدراسي",
         ["GroupId"] = "المجموعة",
@@ -52,7 +54,8 @@ public static class ValidationLocalization
         ["Subject"] = "المادة",
         ["SubjectId"] = "المادة",
         ["Summary"] = "الملخص",
-        ["TenantName"] = "اسم السنتر",
+        ["TenantName"] = "اسم السنتر (بالإنجليزية)",
+        ["TenantNameAr"] = "اسم السنتر (بالعربية)",
         ["Title"] = "العنوان",
         ["Topic"] = "الموضوع",
     };

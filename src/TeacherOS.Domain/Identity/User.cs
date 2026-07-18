@@ -8,6 +8,10 @@ public class User : AuditableEntity, ISoftDeletable
     public Guid? TenantId { get; set; }
     public required string FirstName { get; set; }
     public required string LastName { get; set; }
+    /// <summary>Arabic names, for display when the UI language is Arabic. Nullable so
+    /// pre-bilingual rows (and accounts without an Arabic source) still load.</summary>
+    public string? FirstNameAr { get; set; }
+    public string? LastNameAr { get; set; }
     public required string Email { get; set; }
     public string? PhoneNumber { get; set; }
     public required string PasswordHash { get; set; }
@@ -27,6 +31,8 @@ public class User : AuditableEntity, ISoftDeletable
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
 
     public string FullName => $"{FirstName} {LastName}";
+    /// <summary>Empty when no Arabic name is set — callers fall back to <see cref="FullName"/>.</summary>
+    public string FullNameAr => $"{FirstNameAr} {LastNameAr}".Trim();
 }
 
 public class Role : BaseEntity

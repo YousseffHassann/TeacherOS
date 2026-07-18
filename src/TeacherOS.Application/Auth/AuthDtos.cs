@@ -3,9 +3,12 @@ namespace TeacherOS.Application.Auth;
 public sealed record RegisterRequest(
     string FirstName,
     string LastName,
+    string FirstNameAr,
+    string LastNameAr,
     string Email,
     string Password,
-    string TenantName);
+    string TenantName,
+    string TenantNameAr);
 
 public sealed record LoginRequest(string Email, string Password);
 
@@ -14,6 +17,7 @@ public sealed record RefreshRequest(string RefreshToken);
 public sealed record UserSummaryDto(
     Guid Id,
     string FullName,
+    string? FullNameAr,
     string Email,
     IReadOnlyCollection<string> Roles,
     Guid? TenantId,

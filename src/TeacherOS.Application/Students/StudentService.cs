@@ -112,6 +112,8 @@ public sealed class StudentService(
             TenantId = tenantId,
             FirstName = student.FirstName,
             LastName = student.LastName,
+            FirstNameAr = student.FirstNameAr,
+            LastNameAr = student.LastNameAr,
             Email = email,
             PhoneNumber = student.PhoneNumber,
             PasswordHash = passwordHasher.Hash(tempPassword),

@@ -21,6 +21,7 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
     public void Configure(EntityTypeBuilder<Tenant> b)
     {
         b.Property(x => x.Name).HasMaxLength(200);
+        b.Property(x => x.NameAr).HasMaxLength(200);
         b.Property(x => x.Slug).HasMaxLength(200);
         b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.WhatsAppIdInstance).HasMaxLength(50);
@@ -35,6 +36,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
     {
         b.Property(x => x.FirstName).HasMaxLength(100);
         b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.FirstNameAr).HasMaxLength(100);
+        b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.Email).HasMaxLength(256);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
         b.Property(x => x.TelegramLinkCode).HasMaxLength(64);
@@ -43,6 +46,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         b.HasIndex(x => x.TelegramChatId);
         b.HasMany(x => x.UserRoles).WithOne().HasForeignKey(x => x.UserId);
         b.Ignore(x => x.FullName);
+        b.Ignore(x => x.FullNameAr);
     }
 }
 
