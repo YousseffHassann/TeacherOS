@@ -276,6 +276,7 @@ public sealed class AiToolsService(
     private static string LanguageName(string code) => code?.Trim().ToLowerInvariant() switch
     {
         "ar" => "Arabic",
+        "fr" => "French",
         _ => "English"
     };
 
