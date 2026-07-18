@@ -61,7 +61,7 @@ public sealed class StudentService(
 
         return await query
             .OrderBy(s => s.FirstName).ThenBy(s => s.LastName)
-            .Select(s => new StudentListItemDto(s.Id, s.FirstName + " " + s.LastName, s.GradeLevel, s.PhoneNumber, s.IsActive))
+            .Select(s => new StudentListItemDto(s.Id, s.FirstName + " " + s.LastName, s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel, s.PhoneNumber, s.IsActive))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 
@@ -302,6 +302,6 @@ public sealed class StudentService(
         currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
 
     private static StudentDto ToDto(Student s) => new(
-        s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.FullName, s.GradeLevel, s.PhoneNumber,
+        s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.FullName, s.FullNameAr, s.GradeLevel, s.PhoneNumber,
         s.DateOfBirth, s.Gender, s.Notes, s.ExternalCode, s.IsActive, s.EnrollmentDateUtc);
 }

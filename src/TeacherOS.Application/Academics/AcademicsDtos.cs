@@ -67,6 +67,7 @@ public sealed record EnrollStudentsResult(int EnrolledCount, int SkippedCount);
 public sealed record GroupStudentDto(
     Guid StudentId,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     GroupStudentStatus Status,
     DateTime EnrolledAtUtc);

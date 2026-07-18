@@ -46,6 +46,7 @@ public sealed record StudentDto(
     string? FirstNameAr,
     string? LastNameAr,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     DateOnly? DateOfBirth,
@@ -67,6 +68,7 @@ public sealed record StudentCreatedDto(
 public sealed record StudentListItemDto(
     Guid Id,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     bool IsActive);
@@ -75,6 +77,7 @@ public sealed record StudentListItemDto(
 public sealed record StudentQrCodeDto(
     Guid StudentId,
     string StudentName,
+    string? StudentNameAr,
     string Token,
     int PeriodYear,
     int PeriodMonth,
@@ -90,4 +93,5 @@ public sealed record QrCheckinResult(
     string? Reason,
     Guid? StudentId,
     string? StudentName,
+    string? StudentNameAr,
     string? GradeLevel);

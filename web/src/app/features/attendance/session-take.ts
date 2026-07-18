@@ -10,6 +10,7 @@ import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } 
 interface RosterRow {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: AttendanceStatus | null;
   note: string | null;
@@ -61,7 +62,7 @@ interface RosterRow {
             @for (row of rows(); track row.studentId) {
               <tr>
                 <td>
-                  {{ row.fullName }}
+                  {{ i18n.name(row.fullName, row.fullNameAr) }}
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
                 </td>
                 <td>{{ row.gradeLevel ?? '—' }}</td>
@@ -118,7 +119,7 @@ export class SessionTakePage {
   readonly id = input.required<string>();
 
   private readonly api = inject(AttendanceApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly detail = signal<SessionDetail | null>(null);
   protected readonly rows = signal<RosterRow[]>([]);
@@ -164,10 +165,11 @@ export class SessionTakePage {
         // A refused scan (overdue payment, wrong group, expired pass) still comes
         // back as HTTP 200 — success feedback must follow isValid, not the status.
         if (result.isValid) {
-          this.notifyRaw(`✓ ${result.studentName}`, false);
+          this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
           this.reload(this.id());
         } else {
-          this.notifyRaw(`✗ ${result.reason ?? ''}${result.studentName ? ' — ' + result.studentName : ''}`, true);
+          const name = this.i18n.name(result.studentName, result.studentNameAr);
+          this.notifyRaw(`✗ ${result.reason ?? ''}${name ? ' — ' + name : ''}`, true);
         }
       },
       error: (response) => {

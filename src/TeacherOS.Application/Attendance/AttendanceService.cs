@@ -21,7 +21,7 @@ public sealed record MarkRecordsRequest(IReadOnlyList<MarkRecordItem> Records);
 
 /// <summary>Roster row for the take-attendance screen: every active student + current mark.</summary>
 public sealed record SessionRosterEntry(
-    Guid StudentId, string FullName, string? GradeLevel,
+    Guid StudentId, string FullName, string? FullNameAr, string? GradeLevel,
     AttendanceStatus? Status, string? Note, CheckinMethod? Method);
 
 public sealed record SessionDetailDto(
@@ -30,7 +30,7 @@ public sealed record SessionDetailDto(
     IReadOnlyList<WhatsAppContactDto>? WhatsAppContacts = null);
 
 public sealed record QrSessionCheckinRequest(string Token);
-public sealed record QrSessionCheckinResult(bool IsValid, string? Reason, Guid? StudentId, string? StudentName, bool Marked);
+public sealed record QrSessionCheckinResult(bool IsValid, string? Reason, Guid? StudentId, string? StudentName, string? StudentNameAr, bool Marked);
 
 public sealed record StudentAttendanceSummaryDto(
     int TotalSessions, int Present, int Absent, int Late, int Excused, double AttendanceRate);
@@ -114,6 +114,7 @@ public sealed class AttendanceService(
             .Select(e => new SessionRosterEntry(
                 e.StudentId,
                 e.Student!.FirstName + " " + e.Student.LastName,
+                e.Student.FirstNameAr + " " + e.Student.LastNameAr,
                 e.Student.GradeLevel,
                 null, null, null))
             .ToListAsync(ct);
@@ -209,14 +210,14 @@ public sealed class AttendanceService(
 
         var scan = await qrCodeService.ValidateTokenAsync(qrToken, ct);
         if (!scan.IsValid || scan.StudentId is null)
-            return new QrSessionCheckinResult(false, scan.Reason, null, null, false);
+            return new QrSessionCheckinResult(false, scan.Reason, null, null, null, false);
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.GroupId == session.GroupId &&
             e.StudentId == scan.StudentId &&
             e.Status == GroupStudentStatus.Active, ct);
         if (!enrolled)
-            return new QrSessionCheckinResult(false, "Student is not enrolled in this group.", scan.StudentId, scan.StudentName, false);
+            return new QrSessionCheckinResult(false, "Student is not enrolled in this group.", scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
 
         var record = await records.Query()
             .FirstOrDefaultAsync(r => r.AttendanceSessionId == sessionId && r.StudentId == scan.StudentId, ct);
@@ -229,7 +230,7 @@ public sealed class AttendanceService(
             return new QrSessionCheckinResult(false, ValidationMessages.L(
                 "This session isn't paid for yet — settle the per-session fee, then scan again.",
                 "لم يتم دفع رسوم هذه الحصة — سدّد رسوم الحصة ثم أعد المسح."),
-                scan.StudentId, scan.StudentName, false);
+                scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
 
         if (record is null)
         {
@@ -250,7 +251,7 @@ public sealed class AttendanceService(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
-        return new QrSessionCheckinResult(true, null, scan.StudentId, scan.StudentName, true);
+        return new QrSessionCheckinResult(true, null, scan.StudentId, scan.StudentName, scan.StudentNameAr, true);
     }
 
     public async Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default)

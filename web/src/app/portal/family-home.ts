@@ -73,7 +73,7 @@ export class FamilyShell {
       @for (child of d.children; track child.studentId) {
         <div class="card child">
           <div class="child-head">
-            <h2>{{ child.fullName }}</h2>
+            <h2>{{ i18n.name(child.fullName, child.fullNameAr) }}</h2>
             @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel }}</span> }
           </div>
 
@@ -137,6 +137,7 @@ export class FamilyShell {
 })
 export class FamilyHomePage {
   private readonly api = inject(ParentPortalApi);
+  protected readonly i18n = inject(I18n);
   protected readonly data = signal<ParentDashboard | null>(null);
 
   constructor() {

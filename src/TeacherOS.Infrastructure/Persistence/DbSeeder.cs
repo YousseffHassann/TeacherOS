@@ -77,7 +77,12 @@ public static class DbSeeder
                 TenantId = tenant.Id, UserId = teacher.Id, Specialization = "Physics"
             });
 
-            string[][] sampleStudents = [["Ali", "Ahmed"], ["Mona", "Samir"], ["Omar", "Khaled"]];
+            string[][] sampleStudents =
+            [
+                ["Ali", "Ahmed", "علي", "أحمد"],
+                ["Mona", "Samir", "منى", "سمير"],
+                ["Omar", "Khaled", "عمر", "خالد"],
+            ];
             foreach (var name in sampleStudents)
             {
                 context.Students.Add(new Student
@@ -85,6 +90,8 @@ public static class DbSeeder
                     TenantId = tenant.Id,
                     FirstName = name[0],
                     LastName = name[1],
+                    FirstNameAr = name[2],
+                    LastNameAr = name[3],
                     GradeLevel = "Grade 11",
                     EnrollmentDateUtc = DateTime.UtcNow
                 });

@@ -176,6 +176,7 @@ public sealed class GroupService(
             .Select(e => new GroupStudentDto(
                 e.StudentId,
                 e.Student!.FirstName + " " + e.Student.LastName,
+                e.Student.FirstNameAr + " " + e.Student.LastNameAr,
                 e.Student.GradeLevel,
                 e.Status,
                 e.EnrolledAtUtc))

@@ -1348,6 +1348,15 @@ export class I18n {
     return DICTS[this.lang()][key] ?? EN[key] ?? key;
   }
 
+  /** Pick a person's name for the active language, falling back to the English form
+   * when no Arabic name is set. Reactive: re-evaluates when the language changes.
+   * The Arabic value is trimmed so a blank " " (e.g. an empty first+last concat) still
+   * falls back to English rather than rendering as an empty name. */
+  name(en: string | null | undefined, ar?: string | null): string {
+    const arTrimmed = ar?.trim();
+    return this.lang() === 'ar' && arTrimmed ? arTrimmed : (en ?? '');
+  }
+
   setLang(lang: Lang): void {
     this.lang.set(lang);
     localStorage.setItem(LANG_KEY, lang);
