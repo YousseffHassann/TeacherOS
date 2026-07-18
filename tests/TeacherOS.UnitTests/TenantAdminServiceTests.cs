@@ -33,7 +33,7 @@ public class TenantAdminServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         _service = new TenantAdminService(
-            _db.Repo<Tenant>(), _db.Repo<User>(), _db.UnitOfWork, _clock, _email,
+            _db.Repo<Tenant>(), _db.Repo<User>(), _db.Repo<RefreshToken>(), _db.UnitOfWork, _clock, _email,
             Microsoft.Extensions.Options.Options.Create(new AppOptions()),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TenantAdminService>.Instance);
     }
@@ -67,7 +67,33 @@ public class TenantAdminServiceTests : IDisposable
         var pending = Assert.Single(await _service.ListAsync(TenantApprovalStatus.Pending));
         Assert.Equal("New Center", pending.Name);
         Assert.Equal("owner@example.com", pending.OwnerEmail);
+        Assert.True(pending.IsActive);
         Assert.Empty(await _service.ListAsync(TenantApprovalStatus.Approved));
+    }
+
+    [Fact]
+    public async Task Deactivate_SetsInactive_AndRevokesLiveSessions()
+    {
+        var token = new RefreshToken
+        {
+            UserId = _owner.Id, TokenHash = "hash-1",
+            CreatedAtUtc = _clock.UtcNow, ExpiresAtUtc = _clock.UtcNow.AddDays(14)
+        };
+        _db.Context.Add(token);
+        _db.Context.SaveChanges();
+
+        await _service.DeactivateAsync(_tenant.Id);
+
+        Assert.False((await _db.Context.Tenants.SingleAsync()).IsActive);
+        Assert.NotNull((await _db.Context.Set<RefreshToken>().SingleAsync()).RevokedAtUtc);
+    }
+
+    [Fact]
+    public async Task Reactivate_RestoresActive()
+    {
+        await _service.DeactivateAsync(_tenant.Id);
+        await _service.ReactivateAsync(_tenant.Id);
+        Assert.True((await _db.Context.Tenants.SingleAsync()).IsActive);
     }
 
     public void Dispose() => _db.Dispose();

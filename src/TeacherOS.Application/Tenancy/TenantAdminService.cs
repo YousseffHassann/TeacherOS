@@ -9,7 +9,7 @@ using TeacherOS.Domain.Tenancy;
 namespace TeacherOS.Application.Tenancy;
 
 public sealed record TenantAdminListItemDto(
-    Guid Id, string Name, TenantApprovalStatus ApprovalStatus, DateTime CreatedAtUtc,
+    Guid Id, string Name, TenantApprovalStatus ApprovalStatus, bool IsActive, DateTime CreatedAtUtc,
     DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail);
 
 /// <summary>Platform-admin oversight of centers: registrations are approved here.</summary>
@@ -18,11 +18,16 @@ public interface ITenantAdminService
     Task<IReadOnlyList<TenantAdminListItemDto>> ListAsync(TenantApprovalStatus? status, CancellationToken ct = default);
     Task ApproveAsync(Guid tenantId, CancellationToken ct = default);
     Task RejectAsync(Guid tenantId, CancellationToken ct = default);
+    /// <summary>Suspends a center: blocks its users from logging in / refreshing and revokes
+    /// their live sessions. Reversible via <see cref="ReactivateAsync"/>.</summary>
+    Task DeactivateAsync(Guid tenantId, CancellationToken ct = default);
+    Task ReactivateAsync(Guid tenantId, CancellationToken ct = default);
 }
 
 public sealed class TenantAdminService(
     IRepository<Tenant> tenants,
     IRepository<User> users,
+    IRepository<RefreshToken> refreshTokens,
     IUnitOfWork unitOfWork,
     IClock clock,
     IEmailSender emailSender,
@@ -38,7 +43,7 @@ public sealed class TenantAdminService(
         return await query
             .OrderByDescending(t => t.CreatedAtUtc)
             .Select(t => new TenantAdminListItemDto(
-                t.Id, t.Name, t.ApprovalStatus, t.CreatedAtUtc, t.ApprovedAtUtc,
+                t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
                 users.Query().Where(u => u.TenantId == t.Id)
                     .OrderBy(u => u.CreatedAtUtc).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
                 users.Query().Where(u => u.TenantId == t.Id)
@@ -92,5 +97,39 @@ public sealed class TenantAdminService(
         tenant.ApprovalStatus = TenantApprovalStatus.Rejected;
         await unitOfWork.SaveChangesAsync(ct);
         logger.LogInformation("Tenant {TenantId} ({Name}) rejected", tenantId, tenant.Name);
+    }
+
+    public async Task DeactivateAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+        if (!tenant.IsActive) return; // idempotent
+
+        tenant.IsActive = false;
+
+        // Cut live sessions: revoke every active refresh token for the center's users, so once
+        // their short-lived access token expires they cannot renew it. The login/refresh gate in
+        // AuthService then keeps them out until the center is reactivated.
+        var userIds = await users.Query().Where(u => u.TenantId == tenantId).Select(u => u.Id).ToListAsync(ct);
+        var activeTokens = await refreshTokens.Query()
+            .Where(rt => userIds.Contains(rt.UserId) && rt.RevokedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var token in activeTokens)
+            token.RevokedAtUtc = clock.UtcNow;
+
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) deactivated; {Count} session(s) revoked",
+            tenantId, tenant.Name, activeTokens.Count);
+    }
+
+    public async Task ReactivateAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+        if (tenant.IsActive) return; // idempotent
+
+        tenant.IsActive = true;
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) reactivated", tenantId, tenant.Name);
     }
 }

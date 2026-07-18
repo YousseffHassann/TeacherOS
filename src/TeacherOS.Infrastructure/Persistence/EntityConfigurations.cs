@@ -103,6 +103,8 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
     {
         b.Property(x => x.FirstName).HasMaxLength(100);
         b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.FirstNameAr).HasMaxLength(100);
+        b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.GradeLevel).HasMaxLength(50);
         b.Property(x => x.Gender).HasMaxLength(20);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
@@ -110,6 +112,7 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
         b.Property(x => x.ExternalCode).HasMaxLength(50);
         b.HasIndex(x => x.TenantId);
         b.Ignore(x => x.FullName);
+        b.Ignore(x => x.FullNameAr);
     }
 }
 

@@ -12,6 +12,9 @@ public class User : AuditableEntity, ISoftDeletable
     public string? PhoneNumber { get; set; }
     public required string PasswordHash { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Set when the account is provisioned with a temporary password (e.g. a student
+    /// login auto-created at enrolment); cleared on the first successful password change/reset.</summary>
+    public bool MustChangePassword { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }
 

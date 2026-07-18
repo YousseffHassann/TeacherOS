@@ -4,6 +4,7 @@ export interface UserSummary {
   email: string;
   roles: string[];
   tenantId: string | null;
+  mustChangePassword?: boolean;
 }
 
 export interface AuthResponse {
@@ -65,6 +66,8 @@ export interface Student {
   id: string;
   firstName: string;
   lastName: string;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   fullName: string;
   gradeLevel: string | null;
   phoneNumber: string | null;

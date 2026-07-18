@@ -16,6 +16,8 @@ export class AuthService {
 
   readonly user = this.userSignal.asReadonly();
   readonly isAuthenticated = computed(() => this.userSignal() !== null);
+  /** True when the account was provisioned with a temporary password and must change it. */
+  readonly mustChangePassword = computed(() => this.userSignal()?.mustChangePassword === true);
 
   login(email: string, password: string): Observable<AuthResponse> {
     return this.http
@@ -95,6 +97,13 @@ export class AuthService {
     if (this.hasRole('Student')) return '/portal';
     if (this.hasRole('Parent')) return '/family';
     return '/login';
+  }
+
+  /** Role-appropriate account settings page (holds the change-password form). */
+  settingsUrl(): string {
+    if (this.hasRole('Student')) return '/portal/settings';
+    if (this.hasRole('Parent')) return '/family/settings';
+    return '/settings';
   }
 
   private persist(response: AuthResponse): void {

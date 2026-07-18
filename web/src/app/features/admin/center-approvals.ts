@@ -11,6 +11,7 @@ export interface TenantAdminListItem {
   id: string;
   name: string;
   approvalStatus: 'Pending' | 'Approved' | 'Rejected';
+  isActive: boolean;
   createdAtUtc: string;
   approvedAtUtc: string | null;
   ownerName: string | null;
@@ -33,6 +34,14 @@ export class AdminTenantsApi {
 
   reject(id: string): Observable<void> {
     return this.http.post<void>(`${this.base}/${id}/reject`, {});
+  }
+
+  deactivate(id: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/${id}/deactivate`, {});
+  }
+
+  reactivate(id: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/${id}/reactivate`, {});
   }
 }
 
@@ -82,6 +91,9 @@ export class AdminTenantsApi {
                           [class.badge-off]="center.approvalStatus !== 'Approved'">
                       {{ 'adminCenters.status' + center.approvalStatus | t }}
                     </span>
+                    @if (center.approvalStatus === 'Approved' && !center.isActive) {
+                      <span class="badge badge-danger">{{ 'adminCenters.deactivated' | t }}</span>
+                    }
                   </td>
                   <td class="actions">
                     @if (center.approvalStatus === 'Pending') {
@@ -91,6 +103,17 @@ export class AdminTenantsApi {
                       <button class="btn btn-sm btn-outline-danger" [disabled]="busy()" (click)="reject(center)">
                         {{ 'adminCenters.reject' | t }}
                       </button>
+                    }
+                    @if (center.approvalStatus === 'Approved') {
+                      @if (center.isActive) {
+                        <button class="btn btn-sm btn-outline-danger" [disabled]="busy()" (click)="deactivate(center)">
+                          {{ 'adminCenters.deactivate' | t }}
+                        </button>
+                      } @else {
+                        <button class="btn btn-sm" [disabled]="busy()" (click)="reactivate(center)">
+                          {{ 'adminCenters.reactivate' | t }}
+                        </button>
+                      }
                     }
                   </td>
                 </tr>
@@ -135,6 +158,14 @@ export class CenterApprovalsPage {
 
   reject(center: TenantAdminListItem): void {
     this.mutate(this.api.reject(center.id), `${this.i18n.t('adminCenters.rejected')} — ${center.name}`);
+  }
+
+  deactivate(center: TenantAdminListItem): void {
+    this.mutate(this.api.deactivate(center.id), `${this.i18n.t('adminCenters.deactivatedMsg')} — ${center.name}`);
+  }
+
+  reactivate(center: TenantAdminListItem): void {
+    this.mutate(this.api.reactivate(center.id), `${this.i18n.t('adminCenters.reactivatedMsg')} — ${center.name}`);
   }
 
   private mutate(request: ReturnType<AdminTenantsApi['approve']>, successText: string): void {

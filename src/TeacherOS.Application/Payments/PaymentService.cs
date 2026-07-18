@@ -343,6 +343,21 @@ public sealed class PaymentService(
     {
         var subscription = await subscriptions.GetByIdAsync(subscriptionId, ct)
             ?? throw new NotFoundException(nameof(StudentSubscription), subscriptionId);
+
+        // A plan can only be removed once it is settled: block ending an active subscription
+        // that still carries an outstanding balance (accrued dues exceed payments). Its own
+        // balance only — an unrelated plan's debt must not prevent ending this one. Already-
+        // ended subscriptions skip the check (re-ending is a harmless no-op).
+        if (subscription.Status == SubscriptionStatus.Active)
+        {
+            var (rows, _) = await ComputeSubscriptionDetailsAsync(subscription.StudentId, ct);
+            var balance = rows.FirstOrDefault(r => r.Subscription.Id == subscriptionId)?.Balance ?? 0m;
+            if (balance > 0)
+                throw new ConflictException(ValidationMessages.L(
+                    "Settle the outstanding balance before removing this plan.",
+                    "يجب تسوية الرصيد المستحق قبل إزالة هذه الخطة."));
+        }
+
         subscription.Status = SubscriptionStatus.Ended;
         subscription.EndDateUtc = clock.UtcNow;
         await unitOfWork.SaveChangesAsync(ct);

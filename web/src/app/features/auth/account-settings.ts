@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppSettings } from '../../core/models';
@@ -17,6 +18,10 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
 
     <div class="card form-card">
       <h2>{{ 'account.changePassword' | t }}</h2>
+
+      @if (auth.mustChangePassword()) {
+        <div class="alert alert-danger">{{ 'account.mustChange' | t }}</div>
+      }
 
       @if (passwordMessage()) {
         <div class="alert" [class.alert-ok]="!passwordError()" [class.alert-danger]="passwordError()">
@@ -141,7 +146,8 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
 })
 export class AccountSettingsPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
-  private readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   protected readonly i18n = inject(I18n);
   protected readonly isStaff = inject(AuthService).hasRole('Teacher', 'CenterAdmin');
 
@@ -227,6 +233,7 @@ export class AccountSettingsPage implements OnDestroy {
     this.saving.set(true);
     this.passwordMessage.set(null);
 
+    const wasForced = this.auth.mustChangePassword();
     const { currentPassword, newPassword } = this.form.getRawValue();
     this.auth.changePassword(currentPassword, newPassword).subscribe({
       next: () => {
@@ -234,6 +241,8 @@ export class AccountSettingsPage implements OnDestroy {
         this.passwordMessage.set(this.i18n.t('account.passwordChanged'));
         this.passwordError.set(false);
         this.saving.set(false);
+        // The server has cleared the must-change flag; release the student to their home.
+        if (wasForced) void this.router.navigateByUrl(this.auth.homeUrl());
       },
       error: (response: HttpErrorResponse) => {
         const problem = response.error as ApiProblem | null;

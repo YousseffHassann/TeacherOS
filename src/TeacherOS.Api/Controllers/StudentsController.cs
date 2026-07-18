@@ -30,10 +30,10 @@ public sealed class StudentsController(
         Ok(await studentService.GetByIdAsync(studentId, ct));
 
     [HttpPost]
-    public async Task<ActionResult<StudentDto>> Create(CreateStudentRequest request, CancellationToken ct)
+    public async Task<ActionResult<StudentCreatedDto>> Create(CreateStudentRequest request, CancellationToken ct)
     {
-        var student = await studentService.CreateAsync(request, ct);
-        return CreatedAtAction(nameof(GetById), new { studentId = student.Id }, student);
+        var result = await studentService.CreateAsync(request, ct);
+        return CreatedAtAction(nameof(GetById), new { studentId = result.Student.Id }, result);
     }
 
     [HttpPut("{studentId:guid}")]

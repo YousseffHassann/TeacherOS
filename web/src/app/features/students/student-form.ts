@@ -2,7 +2,15 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, signal, effect } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { AttendanceApi, GroupsApi, ParentsApi, PaymentsApi, StudentsApi } from '../../core/api.services';
+import {
+  AttendanceApi,
+  GroupsApi,
+  ParentsApi,
+  PaymentsApi,
+  StudentCreated,
+  StudentParentLinkPayload,
+  StudentsApi,
+} from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -14,6 +22,12 @@ import {
   StudentAttendanceSummary,
   StudentPaymentStatus,
 } from '../../core/models';
+
+/** A parent queued to be linked while creating a student (before the student id exists). */
+interface StagedParent {
+  label: string;
+  link: StudentParentLinkPayload;
+}
 
 @Component({
   selector: 'app-student-form',
@@ -31,16 +45,30 @@ import {
 
       <div class="grid">
         <div class="field">
-          <label for="firstName">{{ 'students.firstName' | t }}</label>
-          <input id="firstName" formControlName="firstName" />
+          <label for="firstName">{{ 'students.firstNameEn' | t }}</label>
+          <input id="firstName" formControlName="firstName" dir="ltr" />
           @if (fieldErrors()['FirstName']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
         <div class="field">
-          <label for="lastName">{{ 'students.lastName' | t }}</label>
-          <input id="lastName" formControlName="lastName" />
+          <label for="lastName">{{ 'students.lastNameEn' | t }}</label>
+          <input id="lastName" formControlName="lastName" dir="ltr" />
           @if (fieldErrors()['LastName']; as messages) {
+            <span class="field-error">{{ messages[0] }}</span>
+          }
+        </div>
+        <div class="field">
+          <label for="firstNameAr">{{ 'students.firstNameAr' | t }}</label>
+          <input id="firstNameAr" formControlName="firstNameAr" dir="rtl" />
+          @if (fieldErrors()['FirstNameAr']; as messages) {
+            <span class="field-error">{{ messages[0] }}</span>
+          }
+        </div>
+        <div class="field">
+          <label for="lastNameAr">{{ 'students.lastNameAr' | t }}</label>
+          <input id="lastNameAr" formControlName="lastNameAr" dir="rtl" />
+          @if (fieldErrors()['LastNameAr']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
@@ -84,10 +112,71 @@ import {
         <textarea id="notes" formControlName="notes" rows="3"></textarea>
       </div>
 
+      @if (!id()) {
+        <p class="muted hint">{{ 'students.autoLoginHint' | t }}</p>
+      }
+
       <button class="btn" type="submit" [disabled]="form.invalid || saving()">
         {{ (saving() ? 'common.saving' : 'students.save') | t }}
       </button>
     </form>
+
+    <!-- Create mode: stage parents to link when the student is saved. -->
+    @if (!id()) {
+      <div class="card form-card parents-card">
+        <h3>{{ 'students.parents' | t }}</h3>
+
+        @if (stagedParents().length === 0) {
+          <p class="muted">{{ 'students.noParents' | t }}</p>
+        } @else {
+          <table class="table">
+            <thead><tr><th>{{ 'common.name' | t }}</th><th>{{ 'students.relationship' | t }}</th><th></th></tr></thead>
+            <tbody>
+              @for (sp of stagedParents(); track $index) {
+                <tr>
+                  <td>{{ sp.label }}</td>
+                  <td>
+                    {{ 'rel.' + sp.link.relationshipType | t }}
+                    @if (sp.link.isPrimaryContact) { · {{ 'students.primaryContact' | t }} }
+                  </td>
+                  <td><button type="button" class="btn btn-outline btn-small" (click)="removeStagedParent($index)">{{ 'common.remove' | t }}</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+
+        <div class="link-row">
+          <select [(ngModel)]="parentMode" [ngModelOptions]="{ standalone: true }">
+            <option value="existing">{{ 'students.existingParent' | t }}</option>
+            <option value="new">{{ 'students.newParent' | t }}</option>
+          </select>
+          @if (parentMode === 'existing') {
+            <select [(ngModel)]="selectedParentId" [ngModelOptions]="{ standalone: true }">
+              <option value="" disabled>{{ 'students.linkParent' | t }}</option>
+              @for (parent of stageableParents(); track parent.id) {
+                <option [value]="parent.id">{{ parent.fullName }}</option>
+              }
+            </select>
+          } @else {
+            <input [(ngModel)]="newParentFirst" [ngModelOptions]="{ standalone: true }" [placeholder]="'students.firstName' | t" />
+            <input [(ngModel)]="newParentLast" [ngModelOptions]="{ standalone: true }" [placeholder]="'students.lastName' | t" />
+            <input [(ngModel)]="newParentPhone" [ngModelOptions]="{ standalone: true }" dir="ltr" [placeholder]="'common.phone' | t" />
+          }
+          <select [(ngModel)]="relationship" [ngModelOptions]="{ standalone: true }">
+            <option value="Mother">{{ 'rel.Mother' | t }}</option>
+            <option value="Father">{{ 'rel.Father' | t }}</option>
+            <option value="Guardian">{{ 'rel.Guardian' | t }}</option>
+            <option value="Other">{{ 'rel.Other' | t }}</option>
+          </select>
+          <label class="primary-check">
+            <input type="checkbox" [(ngModel)]="isPrimaryContact" [ngModelOptions]="{ standalone: true }" />
+            {{ 'students.primaryContact' | t }}
+          </label>
+          <button type="button" class="btn" (click)="addStagedParent()">{{ 'common.add' | t }}</button>
+        </div>
+      </div>
+    }
 
     @if (id()) {
       @if (attendance(); as summary) {
@@ -176,7 +265,10 @@ import {
               <span>{{ sub.planName }} <span class="muted">({{ sub.periodsElapsed }} {{ (sub.billingCycle === 'PerSession' ? 'pay.sessions' : 'pay.periods') | t }})</span></span>
               <span>
                 {{ sub.paid }} / {{ sub.expected }}
-                <button class="btn btn-outline btn-small" (click)="endSubscription(sub.subscriptionId)">
+                <button class="btn btn-outline btn-small"
+                        [disabled]="sub.balance > 0"
+                        [title]="sub.balance > 0 ? ('pay.endBlocked' | t) : ''"
+                        (click)="endSubscription(sub.subscriptionId)">
                   {{ 'pay.endSub' | t }}
                 </button>
               </span>
@@ -230,6 +322,24 @@ import {
         }
       </div>
     }
+
+    <!-- Credentials shown once after a student is created. -->
+    @if (created(); as result) {
+      <div class="modal-backdrop">
+        <div class="card modal">
+          <h3>{{ 'students.accountCreated' | t }}</h3>
+          <p class="muted">{{ 'students.credentialsIntro' | t }}</p>
+          <div class="cred-row"><span>{{ 'common.email' | t }}</span><code dir="ltr">{{ result.loginEmail }}</code></div>
+          <div class="cred-row"><span>{{ 'auth.password' | t }}</span><code dir="ltr">{{ result.temporaryPassword }}</code></div>
+          @if (result.credentialsSentWhatsApp) {
+            <p class="sent-ok">{{ 'students.credentialsSent' | t }}</p>
+          } @else {
+            <p class="sent-warn">{{ 'students.credentialsNotSent' | t }}</p>
+          }
+          <button type="button" class="btn" (click)="finishCreate()">{{ 'common.done' | t }}</button>
+        </div>
+      </div>
+    }
   `,
   styles: `
     .form-card { max-width: 720px; }
@@ -242,11 +352,17 @@ import {
     .att-row { display: flex; align-items: center; gap: 1.2rem; }
     .att-rate { font-size: 2.2rem; font-weight: 800; color: var(--brand); }
     .att-badges { display: flex; gap: 0.4rem; margin-top: 0.4rem; flex-wrap: wrap; }
-    .link-row { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
-    .link-row select { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
-    .link-row select:first-child { flex: 1; }
+    .link-row { display: flex; gap: 0.5rem; margin-top: 0.8rem; flex-wrap: wrap; align-items: center; }
+    .link-row select, .link-row input { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .primary-check { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; white-space: nowrap; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .hint { font-size: 0.82rem; margin-top: 0.6rem; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
+    .modal { max-width: 460px; width: 100%; }
+    .cred-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+    .cred-row code { font-size: 1rem; font-weight: 700; user-select: all; }
+    .sent-ok { color: var(--brand); font-size: 0.85rem; }
+    .sent-warn { color: var(--danger); font-size: 0.85rem; }
   `,
 })
 export class StudentFormPage {
@@ -271,6 +387,17 @@ export class StudentFormPage {
   protected selectedParentId = '';
   protected relationship: RelationshipType = 'Mother';
 
+  // Create-mode parent staging.
+  protected readonly stagedParents = signal<StagedParent[]>([]);
+  protected parentMode: 'existing' | 'new' = 'existing';
+  protected newParentFirst = '';
+  protected newParentLast = '';
+  protected newParentPhone = '';
+  protected isPrimaryContact = false;
+
+  // Credentials returned once when the student is created.
+  protected readonly created = signal<StudentCreated | null>(null);
+
   protected readonly portal = signal<PortalAccount | null>(null);
   protected readonly portalError = signal<string | null>(null);
   protected portalEmail = '';
@@ -292,9 +419,17 @@ export class StudentFormPage {
     return this.allParents().filter((p) => !linkedIds.has(p.id));
   }
 
+  /** Existing parents not already queued in the create-mode staging list. */
+  protected stageableParents(): Parent[] {
+    const staged = new Set(this.stagedParents().map((s) => s.link.parentId).filter(Boolean));
+    return this.allParents().filter((p) => !staged.has(p.id));
+  }
+
   protected readonly form = this.fb.group({
     firstName: this.fb.nonNullable.control('', Validators.required),
     lastName: this.fb.nonNullable.control('', Validators.required),
+    firstNameAr: this.fb.nonNullable.control('', Validators.required),
+    lastNameAr: this.fb.nonNullable.control('', Validators.required),
     gradeLevel: this.fb.control<string | null>(null),
     phoneNumber: this.fb.control<string | null>(null),
     dateOfBirth: this.fb.control<string | null>(null),
@@ -305,10 +440,12 @@ export class StudentFormPage {
   });
 
   constructor() {
+    // Parent list is needed in both create (staging) and edit (linking) modes.
+    this.parentsApi.list(1, 100).subscribe((r) => this.allParents.set(r.items));
+
     effect(() => {
       const studentId = this.id();
       if (!studentId) return;
-      this.parentsApi.list(1, 100).subscribe((r) => this.allParents.set(r.items));
       this.reloadParents(studentId);
       this.attendanceApi.studentSummary(studentId).subscribe((s) => this.attendance.set(s));
       this.api.portalAccount(studentId).subscribe((account) => this.portal.set(account));
@@ -319,6 +456,8 @@ export class StudentFormPage {
         this.form.patchValue({
           firstName: student.firstName,
           lastName: student.lastName,
+          firstNameAr: student.firstNameAr ?? '',
+          lastNameAr: student.lastNameAr ?? '',
           gradeLevel: student.gradeLevel,
           phoneNumber: student.phoneNumber,
           dateOfBirth: student.dateOfBirth,
@@ -329,6 +468,57 @@ export class StudentFormPage {
         }),
       );
     });
+  }
+
+  addStagedParent(): void {
+    if (this.parentMode === 'existing') {
+      const parent = this.allParents().find((p) => p.id === this.selectedParentId);
+      if (!parent) return;
+      if (this.stagedParents().some((s) => s.link.parentId === parent.id)) return;
+      this.stagedParents.update((list) => [
+        ...list,
+        {
+          label: parent.fullName,
+          link: {
+            parentId: parent.id,
+            firstName: null,
+            lastName: null,
+            phoneNumber: null,
+            email: null,
+            relationshipType: this.relationship,
+            isPrimaryContact: this.isPrimaryContact,
+          },
+        },
+      ]);
+      this.selectedParentId = '';
+    } else {
+      const first = this.newParentFirst.trim();
+      const last = this.newParentLast.trim();
+      if (!first || !last) return;
+      this.stagedParents.update((list) => [
+        ...list,
+        {
+          label: `${first} ${last}`,
+          link: {
+            parentId: null,
+            firstName: first,
+            lastName: last,
+            phoneNumber: this.newParentPhone.trim() || null,
+            email: null,
+            relationshipType: this.relationship,
+            isPrimaryContact: this.isPrimaryContact,
+          },
+        },
+      ]);
+      this.newParentFirst = '';
+      this.newParentLast = '';
+      this.newParentPhone = '';
+    }
+    this.isPrimaryContact = false;
+  }
+
+  removeStagedParent(index: number): void {
+    this.stagedParents.update((list) => list.filter((_, i) => i !== index));
   }
 
   link(): void {
@@ -370,7 +560,14 @@ export class StudentFormPage {
   }
 
   endSubscription(subscriptionId: string): void {
-    this.paymentsApi.endSubscription(subscriptionId).subscribe(() => this.reloadPayment(this.id()!));
+    this.error.set(null);
+    this.paymentsApi.endSubscription(subscriptionId).subscribe({
+      next: () => this.reloadPayment(this.id()!),
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.error.set(problem?.detail ?? 'Could not remove the plan.');
+      },
+    });
   }
 
   private reloadPayment(studentId: string): void {
@@ -389,6 +586,11 @@ export class StudentFormPage {
     });
   }
 
+  finishCreate(): void {
+    this.created.set(null);
+    void this.router.navigateByUrl('/students');
+  }
+
   submit(): void {
     if (this.form.invalid) return;
     this.saving.set(true);
@@ -396,17 +598,30 @@ export class StudentFormPage {
     this.fieldErrors.set({});
 
     const value = this.form.getRawValue();
-    const payload = { ...value, dateOfBirth: value.dateOfBirth || null };
-    const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);
+    const base = { ...value, dateOfBirth: value.dateOfBirth || null };
 
-    request.subscribe({
-      next: () => void this.router.navigateByUrl('/students'),
-      error: (response: HttpErrorResponse) => {
-        const problem = response.error as ApiProblem | null;
-        this.fieldErrors.set(problem?.errors ?? {});
-        this.error.set(problem?.detail ?? problem?.title ?? 'Saving failed.');
-        this.saving.set(false);
-      },
-    });
+    if (this.id()) {
+      this.api.update(this.id()!, base).subscribe({
+        next: () => void this.router.navigateByUrl('/students'),
+        error: (response: HttpErrorResponse) => this.handleSaveError(response),
+      });
+    } else {
+      const payload = { ...base, parents: this.stagedParents().map((s) => s.link) };
+      this.api.create(payload).subscribe({
+        // Hold on the page to surface the generated credentials, then navigate on "Done".
+        next: (result) => {
+          this.saving.set(false);
+          this.created.set(result);
+        },
+        error: (response: HttpErrorResponse) => this.handleSaveError(response),
+      });
+    }
+  }
+
+  private handleSaveError(response: HttpErrorResponse): void {
+    const problem = response.error as ApiProblem | null;
+    this.fieldErrors.set(problem?.errors ?? {});
+    this.error.set(problem?.detail ?? problem?.title ?? 'Saving failed.');
+    this.saving.set(false);
   }
 }
