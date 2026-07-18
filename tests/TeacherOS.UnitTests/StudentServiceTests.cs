@@ -117,6 +117,28 @@ public class StudentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_RejectsLatinLettersInArabicName()
+    {
+        var request = Payload() with { FirstNameAr = "Youssef" };
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.CreateAsync(request));
+    }
+
+    [Fact]
+    public async Task Create_RejectsArabicLettersInEnglishName()
+    {
+        var request = Payload() with { LastName = "حسن" };
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.CreateAsync(request));
+    }
+
+    [Fact]
+    public async Task Create_AllowsCompoundNamesWithSpacesAndHyphens()
+    {
+        var request = Payload(first: "Abdel-Rahman", last: "El Sayed") with { FirstNameAr = "عبد الرحمن", LastNameAr = "السيد" };
+        var result = await _service.CreateAsync(request);
+        Assert.NotNull(result.Student);
+    }
+
+    [Fact]
     public async Task Create_IgnoresDuplicateParentLinkInSameRequest()
     {
         var existing = new Parent { TenantId = _tenantId, FirstName = "Dup", LastName = "Parent" };

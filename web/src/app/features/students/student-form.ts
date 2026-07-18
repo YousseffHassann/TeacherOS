@@ -29,6 +29,11 @@ interface StagedParent {
   link: StudentParentLinkPayload;
 }
 
+// Name script constraints (mirrors the backend validators): Latin-only vs Arabic-only,
+// allowing spaces / hyphens / apostrophes for compound names.
+const EN_NAME = /^[A-Za-z][A-Za-z '-]*$/;
+const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
+
 @Component({
   selector: 'app-student-form',
   imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe],
@@ -47,28 +52,36 @@ interface StagedParent {
         <div class="field">
           <label for="firstName">{{ 'students.firstNameEn' | t }}</label>
           <input id="firstName" formControlName="firstName" dir="ltr" />
-          @if (fieldErrors()['FirstName']; as messages) {
+          @if (form.controls.firstName.touched && form.controls.firstName.hasError('pattern')) {
+            <span class="field-error">{{ 'students.englishOnly' | t }}</span>
+          } @else if (fieldErrors()['FirstName']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
         <div class="field">
           <label for="lastName">{{ 'students.lastNameEn' | t }}</label>
           <input id="lastName" formControlName="lastName" dir="ltr" />
-          @if (fieldErrors()['LastName']; as messages) {
+          @if (form.controls.lastName.touched && form.controls.lastName.hasError('pattern')) {
+            <span class="field-error">{{ 'students.englishOnly' | t }}</span>
+          } @else if (fieldErrors()['LastName']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
         <div class="field">
           <label for="firstNameAr">{{ 'students.firstNameAr' | t }}</label>
           <input id="firstNameAr" formControlName="firstNameAr" dir="rtl" />
-          @if (fieldErrors()['FirstNameAr']; as messages) {
+          @if (form.controls.firstNameAr.touched && form.controls.firstNameAr.hasError('pattern')) {
+            <span class="field-error">{{ 'students.arabicOnly' | t }}</span>
+          } @else if (fieldErrors()['FirstNameAr']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
         <div class="field">
           <label for="lastNameAr">{{ 'students.lastNameAr' | t }}</label>
           <input id="lastNameAr" formControlName="lastNameAr" dir="rtl" />
-          @if (fieldErrors()['LastNameAr']; as messages) {
+          @if (form.controls.lastNameAr.touched && form.controls.lastNameAr.hasError('pattern')) {
+            <span class="field-error">{{ 'students.arabicOnly' | t }}</span>
+          } @else if (fieldErrors()['LastNameAr']; as messages) {
             <span class="field-error">{{ messages[0] }}</span>
           }
         </div>
@@ -426,10 +439,10 @@ export class StudentFormPage {
   }
 
   protected readonly form = this.fb.group({
-    firstName: this.fb.nonNullable.control('', Validators.required),
-    lastName: this.fb.nonNullable.control('', Validators.required),
-    firstNameAr: this.fb.nonNullable.control('', Validators.required),
-    lastNameAr: this.fb.nonNullable.control('', Validators.required),
+    firstName: this.fb.nonNullable.control('', [Validators.required, Validators.pattern(EN_NAME)]),
+    lastName: this.fb.nonNullable.control('', [Validators.required, Validators.pattern(EN_NAME)]),
+    firstNameAr: this.fb.nonNullable.control('', [Validators.required, Validators.pattern(AR_NAME)]),
+    lastNameAr: this.fb.nonNullable.control('', [Validators.required, Validators.pattern(AR_NAME)]),
     gradeLevel: this.fb.control<string | null>(null),
     phoneNumber: this.fb.control<string | null>(null),
     dateOfBirth: this.fb.control<string | null>(null),

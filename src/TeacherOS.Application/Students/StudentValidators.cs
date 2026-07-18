@@ -3,14 +3,35 @@ using TeacherOS.Application.Common;
 
 namespace TeacherOS.Application.Students;
 
+/// <summary>Script constraints for the bilingual name fields, shared by create + update.</summary>
+internal static class StudentNameRules
+{
+    // Latin letters only (plus space / hyphen / apostrophe for compound names like "Abdel-Rahman").
+    internal const string EnglishNamePattern = @"^[A-Za-z][A-Za-z '\-]*$";
+    // Arabic letters + marks + tatweel only (plus space / hyphen / apostrophe).
+    internal const string ArabicNamePattern = @"^[ء-ي][ء-يً-ْـ '\-]*$";
+
+    internal static IRuleBuilderOptions<T, string> EnglishName<T>(this IRuleBuilderInitial<T, string> rule) =>
+        rule.Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(100)
+            .Matches(EnglishNamePattern).WithMessage(_ => ValidationMessages.L(
+                "Use English letters only for the English name.",
+                "استخدم حروفًا إنجليزية فقط للاسم بالإنجليزية."));
+
+    internal static IRuleBuilderOptions<T, string> ArabicName<T>(this IRuleBuilderInitial<T, string> rule) =>
+        rule.Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(100)
+            .Matches(ArabicNamePattern).WithMessage(_ => ValidationMessages.L(
+                "Use Arabic letters only for the Arabic name.",
+                "استخدم حروفًا عربية فقط للاسم بالعربية."));
+}
+
 public sealed class CreateStudentRequestValidator : AbstractValidator<CreateStudentRequest>
 {
     public CreateStudentRequestValidator()
     {
-        RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.FirstNameAr).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.LastNameAr).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.FirstName).EnglishName();
+        RuleFor(x => x.LastName).EnglishName();
+        RuleFor(x => x.FirstNameAr).ArabicName();
+        RuleFor(x => x.LastNameAr).ArabicName();
         RuleFor(x => x.GradeLevel).MaximumLength(50);
         RuleFor(x => x.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Notes).MaximumLength(2000);
@@ -23,10 +44,10 @@ public sealed class UpdateStudentRequestValidator : AbstractValidator<UpdateStud
 {
     public UpdateStudentRequestValidator()
     {
-        RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.FirstNameAr).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.LastNameAr).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.FirstName).EnglishName();
+        RuleFor(x => x.LastName).EnglishName();
+        RuleFor(x => x.FirstNameAr).ArabicName();
+        RuleFor(x => x.LastNameAr).ArabicName();
         RuleFor(x => x.GradeLevel).MaximumLength(50);
         RuleFor(x => x.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Notes).MaximumLength(2000);
