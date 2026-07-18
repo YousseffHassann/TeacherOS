@@ -373,5 +373,22 @@ public class PaymentServiceTests : IDisposable
             new RecordBulkPaymentRequest([], 250, "Cash", null, null)));
     }
 
+    [Fact]
+    public async Task CanAttendSession_OverlappingPerSessionSubs_RequirePrepayingBothCharges()
+    {
+        // A student on BOTH a center-wide (null-group) and a group-scoped per-session plan:
+        // a session in group A accrues on both, so the scan gate must require both charges
+        // prepaid — not just one — before admission.
+        var groupA = Guid.NewGuid();
+        SubscribePerSession(startDaysAgo: 7, amount: 100, groupId: null);
+        SubscribePerSession(startDaysAgo: 7, amount: 100, groupId: groupA);
+        await Pay(100); // only one session's worth of door cash
+
+        Assert.False(await _service.CanAttendSessionAsync(_student.Id, groupA, sessionAlreadyAttended: false));
+
+        await Pay(100); // total 200 now covers both per-session charges for the upcoming session
+        Assert.True(await _service.CanAttendSessionAsync(_student.Id, groupA, sessionAlreadyAttended: false));
+    }
+
     public void Dispose() => _db.Dispose();
 }
