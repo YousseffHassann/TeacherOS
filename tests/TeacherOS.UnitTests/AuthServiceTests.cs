@@ -38,7 +38,7 @@ public class AuthServiceTests : IDisposable
     }
 
     private static RegisterRequest NewRegistration(string email = "teacher@example.com") =>
-        new("Youssef", "Hassan", email, "StrongPass123", "Physics Academy");
+        new("Youssef", "Hassan", "يوسف", "حسن", email, "StrongPass123", "Physics Academy", "أكاديمية الفيزياء");
 
     /// <summary>Registers and simulates platform-admin approval (the default happy path).</summary>
     private async Task<AuthResponse> RegisterApprovedAsync(string email = "teacher@example.com")
@@ -97,6 +97,7 @@ public class AuthServiceTests : IDisposable
         await ApproveAllTenantsAsync();
         var login = await _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123"));
         Assert.Equal("Youssef Hassan", login.User.FullName);
+        Assert.Equal("يوسف حسن", login.User.FullNameAr); // Arabic name flows through for language-aware display
     }
 
     [Fact]

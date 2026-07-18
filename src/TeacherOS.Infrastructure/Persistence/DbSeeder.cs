@@ -42,6 +42,8 @@ public static class DbSeeder
             {
                 FirstName = "Platform",
                 LastName = "Admin",
+                FirstNameAr = "مدير",
+                LastNameAr = "المنصة",
                 Email = adminEmail,
                 PasswordHash = hasher.Hash(config["Seed:AdminPassword"] ?? "Admin123!")
             };
@@ -53,7 +55,7 @@ public static class DbSeeder
         // 3) Demo tenant with teacher + students (development only)
         if (seedDemoData && !await context.Tenants.AnyAsync(t => t.Slug == "demo-physics-academy"))
         {
-            var tenant = new Tenant { Name = "Demo Physics Academy", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved };
+            var tenant = new Tenant { Name = "Demo Physics Academy", NameAr = "أكاديمية الفيزياء التجريبية", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved };
             context.Tenants.Add(tenant);
 
             var teacher = new User
@@ -61,6 +63,8 @@ public static class DbSeeder
                 TenantId = tenant.Id,
                 FirstName = "Youssef",
                 LastName = "Hassan",
+                FirstNameAr = "يوسف",
+                LastNameAr = "حسن",
                 Email = "teacher@demo.local",
                 PasswordHash = hasher.Hash("Teacher123!")
             };

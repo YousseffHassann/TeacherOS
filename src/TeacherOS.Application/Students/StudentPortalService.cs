@@ -46,6 +46,8 @@ public sealed class StudentPortalService(
             TenantId = student.TenantId,
             FirstName = student.FirstName,
             LastName = student.LastName,
+            FirstNameAr = student.FirstNameAr,
+            LastNameAr = student.LastNameAr,
             Email = email,
             PasswordHash = passwordHasher.Hash(request.Password)
         };

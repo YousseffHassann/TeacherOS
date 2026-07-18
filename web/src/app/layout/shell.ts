@@ -61,7 +61,7 @@ import { NotificationBell } from '../core/notification-bell';
             </button>
             <app-notification-bell />
           </div>
-          <div class="user-name">{{ auth.user()?.fullName }}</div>
+          <div class="user-name">{{ auth.displayName() }}</div>
           <div class="user-roles muted">{{ auth.user()?.roles?.join(', ') }}</div>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>

@@ -75,6 +75,7 @@ public sealed class AuthService(
         var tenant = new Tenant
         {
             Name = request.TenantName.Trim(),
+            NameAr = request.TenantNameAr.Trim(),
             Slug = await CreateUniqueSlugAsync(request.TenantName, ct),
             Type = TenantType.SoloTeacher,
             ApprovalStatus = TenantApprovalStatus.Pending
@@ -86,6 +87,8 @@ public sealed class AuthService(
             TenantId = tenant.Id,
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
+            FirstNameAr = request.FirstNameAr.Trim(),
+            LastNameAr = request.LastNameAr.Trim(),
             Email = email,
             PasswordHash = passwordHasher.Hash(request.Password),
             IsActive = false // activated on approval
@@ -409,7 +412,7 @@ public sealed class AuthService(
             ExpiresAtUtc = clock.UtcNow.AddDays(RefreshTokenDays)
         }, ct);
 
-        var summary = new UserSummaryDto(user.Id, user.FullName, user.Email, roleNames, user.TenantId, user.MustChangePassword);
+        var summary = new UserSummaryDto(user.Id, user.FullName, user.FullNameAr, user.Email, roleNames, user.TenantId, user.MustChangePassword);
         return new AuthResponse(access.Token, rawRefreshToken, access.ExpiresInSeconds, summary);
     }
 
@@ -421,8 +424,10 @@ public sealed class AuthService(
 
     private async Task<string> CreateUniqueSlugAsync(string name, CancellationToken ct)
     {
+        // ASCII-only: the slug becomes the students' email domain, so non-Latin
+        // letters (e.g. an Arabic name) must not leak into it.
         var baseSlug = new string(name.Trim().ToLowerInvariant()
-                .Select(c => char.IsLetterOrDigit(c) ? c : '-')
+                .Select(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') ? c : '-')
                 .ToArray())
             .Trim('-');
         if (string.IsNullOrEmpty(baseSlug)) baseSlug = "tenant";

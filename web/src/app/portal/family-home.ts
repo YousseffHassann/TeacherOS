@@ -23,7 +23,7 @@ import { ThemeService } from '../core/theme';
           <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
-          <span class="user-name">{{ auth.user()?.fullName }}</span>
+          <span class="user-name">{{ auth.displayName() }}</span>
           <a class="lang" routerLink="/family/settings">{{ 'nav.account' | t }}</a>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>

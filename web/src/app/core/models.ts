@@ -1,6 +1,8 @@
 export interface UserSummary {
   id: string;
   fullName: string;
+  /** Arabic display name; null/empty when the account has no Arabic name set. */
+  fullNameAr?: string | null;
   email: string;
   roles: string[];
   tenantId: string | null;
