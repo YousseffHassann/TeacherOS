@@ -32,16 +32,17 @@ public class AiToolsServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         var currentUser = new FakeCurrentUser { TenantId = _tenantId, Roles = [RoleNames.Teacher] };
+        var payments = new PaymentService(
+            _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
+            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork, currentUser, _clock,
+            new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
         var attendance = new AttendanceService(
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(),
             _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new TeacherOS.Application.Students.StudentQrCodeService(
                 _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(),
-                new PaymentService(
-                    _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-                    _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork, currentUser, _clock,
-                    new CreatePlanRequestValidator(), new RecordPaymentRequestValidator()), _clock),
-            new FakeNotificationService(), currentUser, _clock,
+                payments, _clock),
+            new FakeNotificationService(), payments, currentUser, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<Student>(),
                 _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),
@@ -49,10 +50,6 @@ public class AiToolsServiceTests : IDisposable
                 Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
             new CreateAttendanceSessionRequestValidator());
         var grades = new GradeService(_db.Repo<Student>(), _db.Repo<AssignmentSubmission>(), _db.Repo<ExamAttempt>());
-        var payments = new PaymentService(
-            _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(), _db.Repo<PaymentTransaction>(),
-            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork, currentUser, _clock,
-            new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
 
         _service = new AiToolsService(
             new StubCompletionProvider(), _db.Repo<AiGeneration>(), _db.Repo<Student>(),

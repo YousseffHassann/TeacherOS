@@ -64,6 +64,13 @@ public interface IPaymentService
     /// cover, or (for other plans) the paid-through moment is in the past. Students with
     /// no payment footprint are never gated.</summary>
     Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default);
+    /// <summary>Whether the student may be marked present for a session in this group
+    /// right now — the same rule as <see cref="IsPaymentCurrentAsync"/> but counting the
+    /// session about to be recorded, so a per-session student who has used up their paid
+    /// sessions is refused on the new scan rather than one session later. Pass
+    /// <paramref name="sessionAlreadyAttended"/> true for a re-scan of a session already
+    /// recorded (no extra credit is required).</summary>
+    Task<bool> CanAttendSessionAsync(Guid studentId, Guid groupId, bool sessionAlreadyAttended, CancellationToken ct = default);
     /// <summary>The moment the student's payments cover up to, or null when
     /// unrestricted (no payment footprint, or a settled one-time plan). Materials
     /// dated after this moment are locked until a new payment lands.</summary>
@@ -86,6 +93,22 @@ public sealed class PaymentService(
     public async Task<bool> IsPaymentCurrentAsync(Guid studentId, CancellationToken ct = default)
     {
         var details = (await ComputeSubscriptionDetailsAsync(studentId, ct)).Rows;
+        return await EvaluateCurrentAsync(studentId, details, ct);
+    }
+
+    public async Task<bool> CanAttendSessionAsync(
+        Guid studentId, Guid groupId, bool sessionAlreadyAttended, CancellationToken ct = default)
+    {
+        // A re-scan of a session already recorded needs no fresh credit; a new session
+        // is charged up front by modelling it as one more attended session.
+        var details = (await ComputeSubscriptionDetailsAsync(
+            studentId, ct, pendingSessionGroupId: sessionAlreadyAttended ? null : groupId)).Rows;
+        return await EvaluateCurrentAsync(studentId, details, ct);
+    }
+
+    private async Task<bool> EvaluateCurrentAsync(
+        Guid studentId, IReadOnlyList<SubscriptionBalance> details, CancellationToken ct)
+    {
         var activePerSession = details
             .Where(d => d.Subscription.Status == SubscriptionStatus.Active
                         && d.Subscription.Plan!.BillingCycle == BillingCycle.PerSession)
@@ -123,7 +146,7 @@ public sealed class PaymentService(
     /// and floored balance — the single source of truth behind the status screen,
     /// the overdue list, and the QR payment gate, so they can never disagree.
     /// TotalPaid is every transaction on record (including any overpayment).</summary>
-    private async Task<(IReadOnlyList<SubscriptionBalance> Rows, decimal TotalPaid)> ComputeSubscriptionDetailsAsync(Guid studentId, CancellationToken ct)
+    private async Task<(IReadOnlyList<SubscriptionBalance> Rows, decimal TotalPaid)> ComputeSubscriptionDetailsAsync(Guid studentId, CancellationToken ct, Guid? pendingSessionGroupId = null)
     {
         var subs = await subscriptions.Query()
             .Include(s => s.Plan)
@@ -153,6 +176,23 @@ public sealed class PaymentService(
                     sub.Status == SubscriptionStatus.Ended ? sub.EndDateUtc : null, sub.GroupId, ct)
                 : PeriodsElapsed(sub, now);
             rows.Add((sub, periods, periods * sub.Plan.Amount, linkedPaid.GetValueOrDefault(sub.Id)));
+        }
+
+        // Model the session about to be recorded: charge the matching active per-session
+        // sub for one more session (its own group first, then a center-wide per-session
+        // plan) so the scan gate can require the upcoming session be paid before entry.
+        if (pendingSessionGroupId is { } pendingGroup)
+        {
+            var idx = rows.FindIndex(r => r.Sub.Status == SubscriptionStatus.Active
+                && r.Sub.Plan!.BillingCycle == BillingCycle.PerSession && r.Sub.GroupId == pendingGroup);
+            if (idx < 0)
+                idx = rows.FindIndex(r => r.Sub.Status == SubscriptionStatus.Active
+                    && r.Sub.Plan!.BillingCycle == BillingCycle.PerSession && r.Sub.GroupId == null);
+            if (idx >= 0)
+            {
+                var r = rows[idx];
+                rows[idx] = (r.Sub, r.Periods + 1, r.Expected + r.Sub.Plan!.Amount, r.Paid);
+            }
         }
 
         // Unlinked payments — how door/cash payments are recorded — settle outstanding
