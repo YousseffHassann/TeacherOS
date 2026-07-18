@@ -72,6 +72,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
             <select [(ngModel)]="exam.language">
               <option value="en">{{ 'ai.lang.en' | t }}</option>
               <option value="ar">{{ 'ai.lang.ar' | t }}</option>
+              <option value="fr">{{ 'ai.lang.fr' | t }}</option>
             </select>
           </div>
         </div>
@@ -140,6 +141,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
             <select [(ngModel)]="hw.language">
               <option value="en">{{ 'ai.lang.en' | t }}</option>
               <option value="ar">{{ 'ai.lang.ar' | t }}</option>
+              <option value="fr">{{ 'ai.lang.fr' | t }}</option>
             </select>
           </div>
         </div>
@@ -179,6 +181,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
             <select [(ngModel)]="sum.language">
               <option value="en">{{ 'ai.lang.en' | t }}</option>
               <option value="ar">{{ 'ai.lang.ar' | t }}</option>
+              <option value="fr">{{ 'ai.lang.fr' | t }}</option>
             </select>
           </div>
         </div>
@@ -233,6 +236,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
             <select [(ngModel)]="pm.language">
               <option value="en">{{ 'ai.lang.en' | t }}</option>
               <option value="ar">{{ 'ai.lang.ar' | t }}</option>
+              <option value="fr">{{ 'ai.lang.fr' | t }}</option>
             </select>
           </div>
         </div>
