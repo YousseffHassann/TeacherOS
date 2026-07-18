@@ -28,3 +28,13 @@ public interface IAiCompletionProvider
 {
     Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default);
 }
+
+/// <summary>DI keys for provider variants resolved via keyed services.</summary>
+public static class AiProviderKeys
+{
+    /// <summary>Completion provider for question-bank document extraction — a heavy,
+    /// large-output task that can run on a different vendor (e.g. Gemini's bigger free
+    /// limits) than the quick AI tools. Falls back to the shared provider when the
+    /// dedicated QuestionBankAi section is not configured.</summary>
+    public const string QuestionBank = "questionbank";
+}

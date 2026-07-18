@@ -1,4 +1,5 @@
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.QuestionBank;
 
@@ -52,7 +53,20 @@ public sealed class DocumentIngestionService(
                     "اختر المادة للمستند قبل استخراج الأسئلة."));
 
             await SetStatusAsync(document, DocumentProcessingStatus.Embedding, "Generating embeddings…", ct);
-            var embeddings = await semanticService.EmbedQuestionsAsync(questions, ct);
+            IReadOnlyList<EmbeddingResult> embeddings;
+            try
+            {
+                embeddings = await semanticService.EmbedQuestionsAsync(questions, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Embeddings are best-effort: they power duplicate detection and semantic search,
+                // but a provider outage — or a completion-only provider such as Groq that has no
+                // embeddings endpoint — must not throw away a document's extracted questions.
+                // Fall back to empty vectors: every question is saved (dedup simply finds no
+                // matches, since a zero-length vector's cosine is 0 against anything).
+                embeddings = [.. questions.Select(_ => new EmbeddingResult([], "none"))];
+            }
 
             await SetStatusAsync(document, DocumentProcessingStatus.Deduplicating, "Checking for duplicates…", ct);
             var screened = await semanticService.ScreenAsync(questions, embeddings, subjectId, document.Id, ct);

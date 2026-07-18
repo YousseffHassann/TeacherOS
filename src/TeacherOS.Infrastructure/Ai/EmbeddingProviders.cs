@@ -50,6 +50,53 @@ public sealed class OpenAiEmbeddingProvider(IOptions<AiOptions> options) : IEmbe
     }
 }
 
+/// <summary>Gemini embeddings via the Google AI REST API (gemini-embedding-001). Groq has no
+/// embeddings endpoint, so the question bank routes here when configured with a Google key.</summary>
+public sealed class GeminiEmbeddingProvider(IOptions<AiOptions> options) : IEmbeddingProvider
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(2) };
+
+    public async Task<EmbeddingResult> EmbedAsync(string text, CancellationToken ct = default) =>
+        (await EmbedBatchAsync([text], ct))[0];
+
+    public async Task<IReadOnlyList<EmbeddingResult>> EmbedBatchAsync(
+        IReadOnlyList<string> texts, CancellationToken ct = default)
+    {
+        if (texts.Count == 0) return [];
+
+        // The OpenAI default (text-embedding-3-*) is not a Gemini model; fall back to the
+        // Google embedding model rather than 404 on a stale config value.
+        var model = string.IsNullOrWhiteSpace(options.Value.EmbeddingModel)
+            || options.Value.EmbeddingModel.StartsWith("text-embedding-", StringComparison.OrdinalIgnoreCase)
+            ? "gemini-embedding-001"
+            : options.Value.EmbeddingModel;
+
+        var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+                  $"{model}:batchEmbedContents?key={options.Value.ResolveApiKey()}";
+        var payload = new
+        {
+            requests = texts.Select(t => new
+            {
+                model = $"models/{model}",
+                content = new { parts = new[] { new { text = string.IsNullOrWhiteSpace(t) ? " " : t } } }
+            }).ToArray()
+        };
+
+        using var response = await Http.PostAsJsonAsync(url, payload, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Gemini embedding request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
+
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.GetProperty("embeddings").EnumerateArray()
+            .Select(e => new EmbeddingResult(
+                e.GetProperty("values").EnumerateArray().Select(x => (float)x.GetDouble()).ToArray(),
+                model))
+            .ToList();
+    }
+}
+
 /// <summary>
 /// Deterministic offline embeddings for dev/CI/no-key. Feature-hashes the text into a fixed
 /// unit vector: identical text yields an identical vector (cosine 1.0), similar text a high
