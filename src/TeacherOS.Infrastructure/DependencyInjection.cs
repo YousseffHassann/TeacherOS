@@ -85,37 +85,62 @@ public static class DependencyInjection
         // (sk-ant-… → Anthropic, AIza…/AQ.… → Gemini, other keys → OpenAI, none → stub).
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
         services.AddSingleton<IAiCompletionProvider>(sp =>
-        {
-            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            return options.ResolveProvider() switch
-            {
-                "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp),
-                "openai" => ActivatorUtilities.CreateInstance<OpenAiCompletionProvider>(sp),
-                "gemini" => ActivatorUtilities.CreateInstance<GeminiCompletionProvider>(sp),
-                _ => new StubCompletionProvider()
-            };
-        });
+            BuildCompletion(sp, sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
-        // OCR for scanned images/PDFs: the same vision-capable model transcribes them, so no
-        // extra OCR service — falls back to the offline stub when no key is configured.
+        // The question-bank document pipeline (extraction + embeddings + OCR) can run on a
+        // dedicated provider via the QuestionBankAi section — e.g. Gemini, which unlike Groq
+        // offers larger free limits and an embeddings API. Absent that section it reuses the
+        // shared Ai provider / options.
+        var qbOptions = QuestionBankOptions(configuration);
+        services.AddKeyedSingleton<IAiCompletionProvider>(AiProviderKeys.QuestionBank, (sp, _) =>
+            qbOptions is not null && qbOptions.ResolveProvider() != "stub"
+                ? BuildCompletion(sp, qbOptions)
+                : sp.GetRequiredService<IAiCompletionProvider>());
+
+        // OCR for scanned images/PDFs: a vision-capable model transcribes them; runs on the
+        // question-bank provider (Gemini is vision-capable) or the offline stub.
         services.AddSingleton<IOcrProvider>(sp =>
         {
-            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            var options = qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
             return options.ResolveProvider() == "stub"
                 ? new StubOcrProvider()
-                : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp);
+                : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp, Microsoft.Extensions.Options.Options.Create(options));
         });
 
-        // Embeddings (question-bank semantic layer): OpenAI when a key resolves, else the
-        // deterministic offline stub so dedup/search still work without a network.
+        // Embeddings: Groq has NO embeddings API, so route strictly by key shape — Google →
+        // Gemini embeddings, genuine OpenAI key → OpenAI embeddings, everything else (incl.
+        // Groq gsk_) → the deterministic offline stub. Prefers the QuestionBankAi config.
         services.AddSingleton<IEmbeddingProvider>(sp =>
-        {
-            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            return string.IsNullOrWhiteSpace(options.ResolveEmbeddingApiKey())
-                ? new StubEmbeddingProvider()
-                : ActivatorUtilities.CreateInstance<OpenAiEmbeddingProvider>(sp);
-        });
+            BuildEmbedding(qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
         return services;
+    }
+
+    private static AiOptions? QuestionBankOptions(IConfiguration configuration)
+    {
+        var section = configuration.GetSection("QuestionBankAi");
+        return section.Exists() ? section.Get<AiOptions>() : null;
+    }
+
+    private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o) =>
+        o.ResolveProvider() switch
+        {
+            "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp, Microsoft.Extensions.Options.Options.Create(o)),
+            "openai" => new OpenAiCompletionProvider(Microsoft.Extensions.Options.Options.Create(o)),
+            "gemini" => new GeminiCompletionProvider(Microsoft.Extensions.Options.Options.Create(o)),
+            _ => new StubCompletionProvider()
+        };
+
+    private static IEmbeddingProvider BuildEmbedding(AiOptions o)
+    {
+        var opts = Microsoft.Extensions.Options.Options.Create(o);
+        if (o.KeyLooksGoogle()) return new GeminiEmbeddingProvider(opts);
+        // Genuine OpenAI keys ("sk-…" but not Anthropic's "sk-ant-…") or an explicit embedding
+        // key can do OpenAI embeddings; a Groq "gsk_" key cannot, so it falls through to stub.
+        var openAiCapable = !string.IsNullOrWhiteSpace(o.EmbeddingApiKey)
+            || (o.ResolveApiKey() is { } k
+                && k.StartsWith("sk-", StringComparison.Ordinal)
+                && !k.StartsWith("sk-ant-", StringComparison.Ordinal));
+        return openAiCapable ? new OpenAiEmbeddingProvider(opts) : new StubEmbeddingProvider();
     }
 }

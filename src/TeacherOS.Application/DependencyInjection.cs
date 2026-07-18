@@ -51,7 +51,12 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
-        services.AddScoped<IQuestionExtractionService, QuestionExtractionService>();
+        // Extraction uses the keyed question-bank completion provider (e.g. Gemini),
+        // registered in Infrastructure; it falls back to the shared provider when the
+        // dedicated section is absent.
+        services.AddScoped<IQuestionExtractionService>(sp =>
+            new QuestionExtractionService(
+                sp.GetRequiredKeyedService<IAiCompletionProvider>(AiProviderKeys.QuestionBank)));
         services.AddScoped<IQuestionClassificationService, QuestionClassificationService>();
         services.AddScoped<IQuestionValidationService, QuestionValidationService>();
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
