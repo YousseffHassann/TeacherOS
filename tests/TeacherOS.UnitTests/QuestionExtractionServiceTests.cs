@@ -65,4 +65,28 @@ public class QuestionExtractionServiceTests
         var questions = QuestionExtractionService.ParseExtractionJson(json);
         Assert.Equal("Real one", Assert.Single(questions).QuestionText);
     }
+
+    [Fact]
+    public void ChunkText_ShortText_IsOneChunk()
+    {
+        var chunks = QuestionExtractionService.ChunkText("1. Q one?\n2. Q two?", 1200);
+        Assert.Single(chunks);
+    }
+
+    [Fact]
+    public void ChunkText_LargeDocument_SplitsAtLineBoundariesUnderTheBudget()
+    {
+        // 200 numbered lines — far past any single budget — must split into multiple
+        // chunks, each within the limit and each ending on a whole line (no severed line).
+        var text = string.Join("\n", Enumerable.Range(1, 200).Select(i => $"{i}. Question number {i} with four options a b c d?"));
+        var chunks = QuestionExtractionService.ChunkText(text, 1200);
+
+        Assert.True(chunks.Count > 1);
+        Assert.All(chunks, c => Assert.True(c.Length <= 1200));
+        // Every original line survives intact across the chunks (none split mid-line).
+        var linesBack = string.Join("\n", chunks).Replace("\n\n", "\n").Split('\n');
+        Assert.Equal(200, linesBack.Length);
+        Assert.Contains("1. Question number 1 with four options a b c d?", linesBack);
+        Assert.Contains("200. Question number 200 with four options a b c d?", linesBack);
+    }
 }

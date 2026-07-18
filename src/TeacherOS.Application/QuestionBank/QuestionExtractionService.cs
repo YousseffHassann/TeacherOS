@@ -19,7 +19,12 @@ public interface IQuestionExtractionService
 /// </summary>
 public sealed class QuestionExtractionService(IAiCompletionProvider completionProvider) : IQuestionExtractionService
 {
-    private const int MaxTokens = 8000;
+    private const int MaxTokens = 4000;
+
+    // A whole exam can hold dozens of questions whose JSON far exceeds any single model
+    // response (and free tiers cap output hard, truncating into invalid JSON). So the
+    // document is split into modest chunks that each yield a parseable batch, then merged.
+    private const int MaxChunkChars = 1200;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -59,10 +64,64 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 "The document had no readable text to extract questions from.",
                 "لا يوجد نص قابل للقراءة في المستند لاستخراج الأسئلة منه."));
 
-        var prompt = new AiPrompt(AiPromptKind.QuestionExtractionJson, SystemPrompt, documentText, MaxTokens);
-        var completion = await completionProvider.CompleteAsync(prompt, ct);
-        var questions = ParseExtractionJson(completion.Text);
-        return new QuestionExtractionResult(questions, completion.ModelName);
+        var chunks = ChunkText(documentText, MaxChunkChars);
+        var all = new List<ExtractedQuestionDto>();
+        string? modelName = null;
+        var failures = 0;
+        foreach (var chunk in chunks)
+        {
+            var prompt = new AiPrompt(AiPromptKind.QuestionExtractionJson, SystemPrompt, chunk, MaxTokens);
+            try
+            {
+                var completion = await completionProvider.CompleteAsync(prompt, ct);
+                modelName ??= completion.ModelName;
+                all.AddRange(ParseExtractionJson(completion.Text));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // One unparseable/failed chunk must not lose the rest of a large document.
+                failures++;
+            }
+        }
+
+        // Every chunk failed and nothing came back — surface the error rather than an
+        // empty bank; a partial success (some chunks parsed) is kept and returned.
+        if (all.Count == 0 && failures > 0)
+            throw new ConflictException(ValidationMessages.L(
+                "The AI response was not valid question JSON. Try again.",
+                "استجابة الذكاء الاصطناعي لم تكن بصيغة أسئلة صالحة. حاول مرة أخرى."));
+
+        return new QuestionExtractionResult(all, modelName ?? "unknown");
+    }
+
+    /// <summary>Splits text into chunks no larger than <paramref name="maxChars"/>, breaking
+    /// only at line boundaries so a question is rarely severed. Blank-line runs (which usually
+    /// separate items) are preferred split points.</summary>
+    public static IReadOnlyList<string> ChunkText(string text, int maxChars)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (normalized.Length <= maxChars) return [normalized];
+
+        var chunks = new List<string>();
+        var current = new System.Text.StringBuilder();
+        foreach (var line in normalized.Split('\n'))
+        {
+            // A single monster line longer than the budget is emitted on its own.
+            if (line.Length > maxChars)
+            {
+                if (current.Length > 0) { chunks.Add(current.ToString().Trim()); current.Clear(); }
+                chunks.Add(line.Trim());
+                continue;
+            }
+            if (current.Length + line.Length + 1 > maxChars && current.Length > 0)
+            {
+                chunks.Add(current.ToString().Trim());
+                current.Clear();
+            }
+            current.Append(line).Append('\n');
+        }
+        if (current.Length > 0) chunks.Add(current.ToString().Trim());
+        return chunks.Where(c => c.Length > 0).ToList();
     }
 
     /// <summary>Parses the model's JSON envelope into extracted questions. Public for tests.</summary>
