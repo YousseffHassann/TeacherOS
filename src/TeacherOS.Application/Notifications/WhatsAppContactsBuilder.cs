@@ -33,7 +33,8 @@ public sealed class WhatsAppContactsBuilder(
         var contacts = await studentParents.Query()
             .Where(l => studentIds.Contains(l.StudentId))
             .Join(parents.Query(), l => l.ParentId, p => p.Id,
-                (l, p) => new { p.FirstName, p.LastName, p.PhoneNumber })
+                // Parents have no Arabic name — the Ar parts stay null and the UI falls back to English.
+                (l, p) => new { p.FirstName, p.LastName, FirstNameAr = (string?)null, LastNameAr = (string?)null, p.PhoneNumber })
             .Where(p => p.PhoneNumber != null && p.PhoneNumber != "")
             .Distinct()
             .ToListAsync(ct);
@@ -42,7 +43,7 @@ public sealed class WhatsAppContactsBuilder(
         {
             contacts.AddRange(await students.Query()
                 .Where(s => studentIds.Contains(s.Id) && s.PhoneNumber != null && s.PhoneNumber != "")
-                .Select(s => new { s.FirstName, s.LastName, s.PhoneNumber })
+                .Select(s => new { s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.PhoneNumber })
                 .ToListAsync(ct));
         }
 
@@ -52,11 +53,12 @@ public sealed class WhatsAppContactsBuilder(
             .Select(c => new
             {
                 Name = $"{c.FirstName} {c.LastName}",
+                NameAr = string.IsNullOrWhiteSpace(c.FirstNameAr) ? null : $"{c.FirstNameAr} {c.LastNameAr}",
                 c.PhoneNumber,
                 Link = WhatsAppLink.TryBuild(c.PhoneNumber, countryCode, message)
             })
             .Where(c => c.Link is not null)
-            .Select(c => new WhatsAppContactDto(c.Name, c.PhoneNumber!, c.Link!))
+            .Select(c => new WhatsAppContactDto(c.Name, c.NameAr, c.PhoneNumber!, c.Link!))
             .ToList();
     }
 }

@@ -74,7 +74,7 @@ interface BarcodeDetectorLike {
       @if (result(); as r) {
         @if (r.isValid) {
           <div class="alert alert-ok result">
-            ✓ <strong>{{ r.studentName }}</strong>
+            ✓ <strong>{{ i18n.name(r.studentName, r.studentNameAr) }}</strong>
             @if (r.gradeLevel) { <span> — {{ r.gradeLevel }}</span> }
             <div class="muted">{{ (r.marked ? 'checkin.markedInSession' : 'checkin.success') | t }}</div>
           </div>
@@ -105,7 +105,7 @@ interface BarcodeDetectorLike {
 })
 export class QrCheckinPage implements OnDestroy {
   private readonly api = inject(AttendanceApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   private readonly videoEl = viewChild<ElementRef<HTMLVideoElement>>('cam');
 

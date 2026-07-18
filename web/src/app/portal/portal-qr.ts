@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { StudentPortalApi } from '../core/api.services';
-import { TPipe } from '../core/i18n';
+import { I18n, TPipe } from '../core/i18n';
 import { StudentQrCode } from '../core/models';
 
 /** The student's own monthly entry pass — shown at the door for camera check-in. */
@@ -16,9 +16,9 @@ import { StudentQrCode } from '../core/models';
         @if (!pass.paymentCurrent) {
           <div class="alert alert-warn">{{ 'sportal.passSuspended' | t }}</div>
         }
-        <img [src]="'data:image/png;base64,' + pass.pngBase64" [alt]="pass.studentName"
+        <img [src]="'data:image/png;base64,' + pass.pngBase64" [alt]="i18n.name(pass.studentName, pass.studentNameAr)"
              [class.suspended]="!pass.paymentCurrent" />
-        <div class="pass-name">{{ pass.studentName }}</div>
+        <div class="pass-name">{{ i18n.name(pass.studentName, pass.studentNameAr) }}</div>
         <div class="muted">
           {{ 'sportal.passValidUntil' | t }} {{ pass.validToUtc | date: 'mediumDate' }}
         </div>
@@ -44,6 +44,7 @@ import { StudentQrCode } from '../core/models';
 })
 export class PortalQrPage {
   private readonly api = inject(StudentPortalApi);
+  protected readonly i18n = inject(I18n);
   protected readonly qr = signal<StudentQrCode | null>(null);
 
   constructor() {

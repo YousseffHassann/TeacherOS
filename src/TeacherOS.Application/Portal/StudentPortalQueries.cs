@@ -16,6 +16,7 @@ namespace TeacherOS.Application.Portal;
 
 public sealed record StudentDashboardDto(
     string StudentName,
+    string? StudentNameAr,
     int PendingAssignments,
     int UpcomingExams,
     int PublishedLessons,
@@ -79,6 +80,7 @@ public sealed class StudentPortalQueries(
 
         return new StudentDashboardDto(
             student.FullName,
+            student.FullNameAr,
             myAssignments.Count(a => a.MyStatus == "Missing"),
             myExams.Count(e => e.MyStatus == "NotStarted" && (e.AvailableToUtc is null || e.AvailableToUtc > now)),
             lessonsCount,

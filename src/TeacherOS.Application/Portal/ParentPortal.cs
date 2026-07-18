@@ -83,6 +83,7 @@ public sealed class ParentPortalService(
 public sealed record ChildOverviewDto(
     Guid StudentId,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     StudentAttendanceSummaryDto Attendance,
     int MissingAssignments,
@@ -136,7 +137,7 @@ public sealed class ParentPortalQueries(
             var payments = await paymentService.GetStudentStatusAsync(studentId, ct);
 
             children.Add(new ChildOverviewDto(
-                student.Id, student.FullName, student.GradeLevel,
+                student.Id, student.FullName, student.FullNameAr, student.GradeLevel,
                 attendance, missing, grades.AveragePercent,
                 grades.Entries.Take(5).ToList(),
                 OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0)));

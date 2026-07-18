@@ -39,6 +39,7 @@ export interface TelegramLinkCode {
 /** Tap-to-send WhatsApp contact returned by announcement/reminder endpoints. */
 export interface WhatsAppContact {
   name: string;
+  nameAr: string | null;
   phone: string;
   link: string;
 }
@@ -59,6 +60,7 @@ export interface PagedResult<T> {
 export interface StudentListItem {
   id: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
   isActive: boolean;
@@ -71,6 +73,7 @@ export interface Student {
   firstNameAr: string | null;
   lastNameAr: string | null;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
   dateOfBirth: string | null;
@@ -84,6 +87,7 @@ export interface Student {
 export interface StudentQrCode {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   token: string;
   periodYear: number;
   periodMonth: number;
@@ -98,6 +102,7 @@ export interface QrCheckinResult {
   reason: string | null;
   studentId: string | null;
   studentName: string | null;
+  studentNameAr: string | null;
   gradeLevel: string | null;
 }
 
@@ -144,6 +149,7 @@ export type RelationshipType = 'Father' | 'Mother' | 'Guardian' | 'Other';
 export interface Child {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   relationshipType: RelationshipType;
   isPrimaryContact: boolean;
@@ -182,6 +188,7 @@ export type GroupStudentStatus = 'Active' | 'Dropped' | 'Completed';
 export interface GroupStudent {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: GroupStudentStatus;
   enrolledAtUtc: string;
@@ -249,6 +256,7 @@ export interface AttendanceSession {
 export interface SessionRosterEntry {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: AttendanceStatus | null;
   note: string | null;
@@ -266,6 +274,7 @@ export interface QrSessionCheckinResult {
   reason: string | null;
   studentId: string | null;
   studentName: string | null;
+  studentNameAr: string | null;
   marked: boolean;
 }
 
@@ -313,6 +322,7 @@ export interface Assignment {
 export interface SubmissionRosterEntry {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   submissionId: string | null;
   submittedAtUtc: string | null;
   status: SubmissionStatus | null;
@@ -372,6 +382,7 @@ export interface AttemptSummary {
   attemptId: string;
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   startedAtUtc: string;
   submittedAtUtc: string | null;
   status: AttemptStatus;
@@ -427,6 +438,7 @@ export interface PortalAccount {
 
 export interface StudentDashboard {
   studentName: string;
+  studentNameAr: string | null;
   pendingAssignments: number;
   upcomingExams: number;
   publishedLessons: number;
@@ -517,6 +529,7 @@ export interface StudentGradeSummary {
 export interface ChildOverview {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   attendance: StudentAttendanceSummary;
   missingAssignments: number;
@@ -557,6 +570,7 @@ export interface SubscriptionStatusInfo {
 export interface StudentPaymentStatus {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   expectedTotal: number;
   paidTotal: number;
   balance: number;
@@ -568,6 +582,7 @@ export interface PaymentTransactionInfo {
   id: string;
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   amount: number;
   currencyCode: string;
   paymentDateUtc: string;

@@ -27,13 +27,14 @@ public sealed record RecordPaymentRequest(
     string? PaymentMethod, string? ReferenceNumber, string? Notes);
 
 public sealed record PaymentTransactionDto(
-    Guid Id, Guid StudentId, string StudentName, decimal Amount, string CurrencyCode,
+    Guid Id, Guid StudentId, string StudentName, string? StudentNameAr, decimal Amount, string CurrencyCode,
     DateTime PaymentDateUtc, string? PaymentMethod, string? ReferenceNumber);
 
 /// <summary>Computed live from subscriptions and transactions — never a stale flag.</summary>
 public sealed record StudentPaymentStatusDto(
     Guid StudentId,
     string StudentName,
+    string? StudentNameAr,
     decimal ExpectedTotal,
     decimal PaidTotal,
     decimal Balance,
@@ -425,7 +426,7 @@ public sealed class PaymentService(
         await transactions.AddAsync(transaction, ct);
         await unitOfWork.SaveChangesAsync(ct);
         return new PaymentTransactionDto(
-            transaction.Id, student.Id, student.FullName, transaction.Amount,
+            transaction.Id, student.Id, student.FullName, student.FullNameAr, transaction.Amount,
             transaction.CurrencyCode, transaction.PaymentDateUtc,
             transaction.PaymentMethod, transaction.ReferenceNumber);
     }
@@ -440,6 +441,7 @@ public sealed class PaymentService(
             .OrderByDescending(t => t.PaymentDateUtc)
             .Select(t => new PaymentTransactionDto(
                 t.Id, t.StudentId, t.Student!.FirstName + " " + t.Student.LastName,
+                t.Student.FirstNameAr + " " + t.Student.LastNameAr,
                 t.Amount, t.CurrencyCode, t.PaymentDateUtc, t.PaymentMethod, t.ReferenceNumber))
             .ToPagedResultAsync(page, pageSize, ct);
     }
@@ -448,28 +450,28 @@ public sealed class PaymentService(
     {
         var student = await students.GetByIdAsync(studentId, ct)
             ?? throw new NotFoundException(nameof(Student), studentId);
-        return await ComputeStatusAsync(student.Id, student.FullName, ct);
+        return await ComputeStatusAsync(student.Id, student.FullName, student.FullNameAr, ct);
     }
 
     public async Task<IReadOnlyList<StudentPaymentStatusDto>> GetOverdueAsync(CancellationToken ct = default)
     {
         var subscribed = await subscriptions.Query()
             .Where(s => s.Status == SubscriptionStatus.Active)
-            .Select(s => new { s.StudentId, Name = s.Student!.FirstName + " " + s.Student.LastName })
+            .Select(s => new { s.StudentId, Name = s.Student!.FirstName + " " + s.Student.LastName, NameAr = s.Student.FirstNameAr + " " + s.Student.LastNameAr })
             .Distinct()
             .ToListAsync(ct);
 
         var result = new List<StudentPaymentStatusDto>();
         foreach (var entry in subscribed)
         {
-            var status = await ComputeStatusAsync(entry.StudentId, entry.Name, ct);
+            var status = await ComputeStatusAsync(entry.StudentId, entry.Name, entry.NameAr, ct);
             if (status.Balance > 0)
                 result.Add(status);
         }
         return result.OrderByDescending(s => s.Balance).ToList();
     }
 
-    private async Task<StudentPaymentStatusDto> ComputeStatusAsync(Guid studentId, string studentName, CancellationToken ct)
+    private async Task<StudentPaymentStatusDto> ComputeStatusAsync(Guid studentId, string studentName, string? studentNameAr, CancellationToken ct)
     {
         var (rows, paidTotal) = await ComputeSubscriptionDetailsAsync(studentId, ct);
 
@@ -490,7 +492,7 @@ public sealed class PaymentService(
             : "Unpaid";
 
         return new StudentPaymentStatusDto(
-            studentId, studentName, expectedTotal, paidTotal, balance, status, details);
+            studentId, studentName, studentNameAr, expectedTotal, paidTotal, balance, status, details);
     }
 
     /// <summary>Billing periods from the subscription start through "now" (inclusive).

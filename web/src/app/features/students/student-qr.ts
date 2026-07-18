@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { StudentsApi } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
+import { I18n, TPipe } from '../../core/i18n';
 import { StudentQrCode } from '../../core/models';
 
 @Component({
@@ -16,7 +16,7 @@ import { StudentQrCode } from '../../core/models';
 
     @if (qr(); as code) {
       <div class="card qr-card">
-        <h2>{{ code.studentName }}</h2>
+        <h2>{{ i18n.name(code.studentName, code.studentNameAr) }}</h2>
         @if (!code.paymentCurrent) {
           <div class="alert alert-warn">{{ 'qr.paymentSuspended' | t }}</div>
         }
@@ -51,6 +51,7 @@ export class StudentQrPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(StudentsApi);
+  protected readonly i18n = inject(I18n);
 
   protected readonly qr = signal<StudentQrCode | null>(null);
   protected readonly busy = signal(false);

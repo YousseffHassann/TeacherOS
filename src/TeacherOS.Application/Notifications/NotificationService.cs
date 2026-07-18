@@ -19,7 +19,7 @@ public sealed record MyNotificationDto(
 public sealed record AnnouncementRequest(Guid? GroupId, string Title, string Body);
 
 /// <summary>One tap-to-send WhatsApp contact (wa.me link with the message prefilled).</summary>
-public sealed record WhatsAppContactDto(string Name, string Phone, string Link);
+public sealed record WhatsAppContactDto(string Name, string? NameAr, string Phone, string Link);
 
 public sealed record ReminderResultDto(
     int NotifiedUsers,

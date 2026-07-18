@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
-import { TPipe } from '../core/i18n';
+import { I18n, TPipe } from '../core/i18n';
 import { StudentDashboard } from '../core/models';
 
 @Component({
@@ -9,7 +9,7 @@ import { StudentDashboard } from '../core/models';
   imports: [RouterLink, TPipe],
   template: `
     @if (data(); as d) {
-      <h1>{{ 'sportal.welcome' | t }}, {{ d.studentName }} 👋</h1>
+      <h1>{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} 👋</h1>
       <div class="stats">
         <a class="card stat" routerLink="/portal/assignments">
           <div class="stat-value" [class.warn]="d.pendingAssignments > 0">{{ d.pendingAssignments }}</div>
@@ -46,6 +46,7 @@ import { StudentDashboard } from '../core/models';
 })
 export class PortalHomePage {
   private readonly api = inject(StudentPortalApi);
+  protected readonly i18n = inject(I18n);
   protected readonly data = signal<StudentDashboard | null>(null);
 
   constructor() {

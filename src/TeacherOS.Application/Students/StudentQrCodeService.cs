@@ -78,7 +78,7 @@ public sealed class StudentQrCodeService(
     {
         if (string.IsNullOrWhiteSpace(token))
             return new QrCheckinResult(false, ValidationMessages.L(
-                "Empty QR payload.", "كود QR فارغ."), null, null, null);
+                "Empty QR payload.", "كود QR فارغ."), null, null, null, null);
 
         // Accept both the raw token and the full scanned payload with prefix.
         if (token.StartsWith(PayloadPrefix, StringComparison.Ordinal))
@@ -90,17 +90,17 @@ public sealed class StudentQrCodeService(
 
         if (code?.Student is null)
             return new QrCheckinResult(false, ValidationMessages.L(
-                "Unknown QR code.", "كود QR غير معروف."), null, null, null);
+                "Unknown QR code.", "كود QR غير معروف."), null, null, null, null);
         if (code.IsRevoked)
             return new QrCheckinResult(false, ValidationMessages.L(
-                "QR code has been revoked.", "تم إلغاء هذا الكود."), null, null, null);
+                "QR code has been revoked.", "تم إلغاء هذا الكود."), null, null, null, null);
         if (!code.IsValidAt(clock.UtcNow))
             return new QrCheckinResult(false, ValidationMessages.L(
                 "QR code has expired. Ask for the renewed monthly code.",
-                "انتهت صلاحية الكود. اطلب الكود الشهري الجديد."), null, null, null);
+                "انتهت صلاحية الكود. اطلب الكود الشهري الجديد."), null, null, null, null);
         if (!code.Student.IsActive)
             return new QrCheckinResult(false, ValidationMessages.L(
-                "Student is inactive.", "الطالب غير نشط."), null, null, null);
+                "Student is inactive.", "الطالب غير نشط."), null, null, null, null);
 
         // Payment gate: the token stays as-is, but scanning is refused while fees
         // are more than a month behind — and works again the moment a payment lands.
@@ -108,9 +108,9 @@ public sealed class StudentQrCodeService(
             return new QrCheckinResult(false, ValidationMessages.L(
                 "Payment overdue — the pass is suspended until the fees are settled.",
                 "المصاريف متأخرة — البطاقة موقوفة حتى السداد."),
-                code.StudentId, code.Student.FullName, code.Student.GradeLevel);
+                code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
 
-        return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.GradeLevel);
+        return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
     }
 
     private async Task<StudentQrCode> IssueAsync(Student student, DateTime utcNow, CancellationToken ct)
@@ -135,7 +135,7 @@ public sealed class StudentQrCodeService(
     {
         var png = qrImageGenerator.GeneratePng(PayloadPrefix + code.Token);
         return new StudentQrCodeDto(
-            student.Id, student.FullName, code.Token,
+            student.Id, student.FullName, student.FullNameAr, code.Token,
             code.PeriodYear, code.PeriodMonth, code.ValidFromUtc, code.ValidToUtc,
             Convert.ToBase64String(png),
             await payments.IsPaymentCurrentAsync(student.Id, ct));

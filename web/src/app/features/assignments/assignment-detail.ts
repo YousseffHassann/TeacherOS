@@ -59,7 +59,7 @@ interface GradingRow extends SubmissionRosterEntry {
           <tbody>
             @for (row of rows(); track row.studentId) {
               <tr>
-                <td>{{ row.studentName }}</td>
+                <td>{{ i18n.name(row.studentName, row.studentNameAr) }}</td>
                 <td>
                   @if (row.submissionId === null) {
                     <span class="badge badge-danger">{{ 'assign.missing' | t }}</span>
@@ -128,7 +128,7 @@ export class AssignmentDetailPage {
 
   private readonly api = inject(AssignmentsApi);
   private readonly notificationsApi = inject(NotificationsApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly assignment = signal<Assignment | null>(null);
   protected readonly rows = signal<GradingRow[]>([]);

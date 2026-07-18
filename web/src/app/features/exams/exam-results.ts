@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ExamsApi } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
+import { I18n, TPipe } from '../../core/i18n';
 import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
 
 /** Results analytics + manual grading of subjective answers. */
@@ -45,7 +45,7 @@ import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
           <tbody>
             @for (attempt of r.attempts; track attempt.attemptId) {
               <tr>
-                <td>{{ attempt.studentName }}</td>
+                <td>{{ i18n.name(attempt.studentName, attempt.studentNameAr) }}</td>
                 <td>{{ attempt.submittedAtUtc ? (attempt.submittedAtUtc | date: 'medium') : '—' }}</td>
                 <td>
                   <span class="badge"
@@ -73,7 +73,7 @@ import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
 
       @if (attempt(); as a) {
         <div class="card section">
-          <h3>{{ 'exams.reviewTitle' | t }} — {{ a.summary.studentName }}
+          <h3>{{ 'exams.reviewTitle' | t }} — {{ i18n.name(a.summary.studentName, a.summary.studentNameAr) }}
             <span class="muted">({{ a.summary.totalScore ?? 0 }} / {{ r.maxScore }})</span>
           </h3>
           @for (answer of a.answers; track answer.questionId) {
@@ -135,6 +135,7 @@ export class ExamResultsPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(ExamsApi);
+  protected readonly i18n = inject(I18n);
 
   protected readonly results = signal<ExamResults | null>(null);
   protected readonly attempt = signal<AttemptReview | null>(null);

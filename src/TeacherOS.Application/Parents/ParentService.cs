@@ -15,7 +15,7 @@ public sealed record UpdateParentRequest(
 
 /// <summary>A student linked to a parent, with the relationship metadata.</summary>
 public sealed record ChildDto(
-    Guid StudentId, string FullName, string? GradeLevel, RelationshipType RelationshipType, bool IsPrimaryContact);
+    Guid StudentId, string FullName, string? FullNameAr, string? GradeLevel, RelationshipType RelationshipType, bool IsPrimaryContact);
 
 public sealed record ParentDto(
     Guid Id, string FullName, string FirstName, string LastName,
@@ -146,7 +146,7 @@ public sealed class ParentService(
         return await links.Query()
             .Where(l => l.ParentId == parentId)
             .Join(students.Query(), l => l.StudentId, s => s.Id, (l, s) => new ChildDto(
-                s.Id, s.FirstName + " " + s.LastName, s.GradeLevel, l.RelationshipType, l.IsPrimaryContact))
+                s.Id, s.FirstName + " " + s.LastName, s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel, l.RelationshipType, l.IsPrimaryContact))
             .ToListAsync(ct);
     }
 

@@ -51,7 +51,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
                 @for (entry of list; track entry.studentId) {
                   <tr>
                     <td>
-                      <a [routerLink]="['/students', entry.studentId, 'edit']">{{ entry.studentName }}</a>
+                      <a [routerLink]="['/students', entry.studentId, 'edit']">{{ i18n.name(entry.studentName, entry.studentNameAr) }}</a>
                       @if (perSessionDue(entry); as due) {
                         <span class="badge badge-warn perses">{{ 'pay.perSessionDue' | t }} · {{ due }}</span>
                       }
@@ -81,7 +81,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             @for (student of students(); track student.id) {
               <label class="pick-row">
                 <input type="checkbox" [checked]="selected().has(student.id)" (change)="toggle(student.id)" />
-                {{ student.fullName }}
+                {{ i18n.name(student.fullName, student.fullNameAr) }}
               </label>
             }
           </div>
@@ -141,7 +141,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
           <tbody>
             @for (tx of r.items; track tx.id) {
               <tr>
-                <td>{{ tx.studentName }}</td>
+                <td>{{ i18n.name(tx.studentName, tx.studentNameAr) }}</td>
                 <td>{{ tx.amount }} {{ tx.currencyCode }}</td>
                 <td>{{ tx.paymentDateUtc | date: 'medium' }}</td>
                 <td>{{ tx.paymentMethod ?? '—' }}</td>
@@ -177,7 +177,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
 export class PaymentsPage {
   private readonly api = inject(PaymentsApi);
   private readonly studentsApi = inject(StudentsApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly overdue = signal<StudentPaymentStatus[] | null>(null);
   protected readonly plans = signal<PaymentPlan[]>([]);
