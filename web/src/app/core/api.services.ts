@@ -61,9 +61,21 @@ import {
   GenerateExamRequest,
 } from './models';
 
+export interface StudentParentLinkPayload {
+  parentId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phoneNumber: string | null;
+  email: string | null;
+  relationshipType: RelationshipType;
+  isPrimaryContact: boolean;
+}
+
 export interface StudentPayload {
   firstName: string;
   lastName: string;
+  firstNameAr: string;
+  lastNameAr: string;
   gradeLevel: string | null;
   phoneNumber: string | null;
   dateOfBirth: string | null;
@@ -71,6 +83,16 @@ export interface StudentPayload {
   notes: string | null;
   externalCode: string | null;
   isActive?: boolean;
+  parents?: StudentParentLinkPayload[];
+}
+
+/** Response from creating a student: the profile plus the auto-provisioned login. The
+ *  temporary password is returned only here so the operator can copy it. */
+export interface StudentCreated {
+  student: Student;
+  loginEmail: string | null;
+  temporaryPassword: string | null;
+  credentialsSentWhatsApp: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -88,8 +110,8 @@ export class StudentsApi {
     return this.http.get<Student>(`${this.base}/${id}`);
   }
 
-  create(payload: StudentPayload): Observable<Student> {
-    return this.http.post<Student>(this.base, payload);
+  create(payload: StudentPayload): Observable<StudentCreated> {
+    return this.http.post<StudentCreated>(this.base, payload);
   }
 
   update(id: string, payload: StudentPayload): Observable<Student> {

@@ -114,7 +114,10 @@ export class LoginPage {
     const { email, password } = this.form.getRawValue();
     this.auth.login(email, password).subscribe({
       next: () => {
-        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl') ?? this.auth.homeUrl();
+        // A temporary-password account is sent straight to the change-password screen.
+        const returnUrl = this.auth.mustChangePassword()
+          ? this.auth.settingsUrl()
+          : (this.route.snapshot.queryParamMap.get('returnUrl') ?? this.auth.homeUrl());
         void this.router.navigateByUrl(returnUrl);
       },
       error: (response: HttpErrorResponse) => {

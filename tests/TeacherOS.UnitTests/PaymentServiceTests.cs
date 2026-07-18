@@ -109,6 +109,33 @@ public class PaymentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EndSubscription_Blocked_WhenBalanceOutstanding()
+    {
+        await Subscribe(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)); // Jun, Jul = 2400 due, unpaid
+        var subscriptionId = _db.Context.StudentSubscriptions.Single().Id;
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(
+            () => _service.EndSubscriptionAsync(subscriptionId));
+
+        // Still active — the block did not partially apply.
+        Assert.Equal(SubscriptionStatus.Active, _db.Context.StudentSubscriptions.Single().Status);
+    }
+
+    [Fact]
+    public async Task EndSubscription_Allowed_WhenSettled()
+    {
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)); // Jul = 1200 due
+        await Pay(1200);
+        var subscriptionId = _db.Context.StudentSubscriptions.Single().Id;
+
+        await _service.EndSubscriptionAsync(subscriptionId);
+
+        var ended = _db.Context.StudentSubscriptions.Single();
+        Assert.Equal(SubscriptionStatus.Ended, ended.Status);
+        Assert.NotNull(ended.EndDateUtc);
+    }
+
+    [Fact]
     public async Task QuarterlyPlan_AccruesPerQuarter()
     {
         var quarterly = new PaymentPlan { TenantId = _tenantId, Name = "Quarterly", Amount = 3000, BillingCycle = BillingCycle.Quarterly };

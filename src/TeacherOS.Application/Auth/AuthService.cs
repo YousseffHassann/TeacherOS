@@ -133,6 +133,17 @@ public sealed class AuthService(
                 : ValidationMessages.L("Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
         }
 
+        // A platform admin can suspend a whole center; its users keep User.IsActive=true but
+        // must not be able to sign in while the tenant is deactivated.
+        if (user.TenantId is { } activeTenantId
+            && await tenants.Query().AnyAsync(t => t.Id == activeTenantId && !t.IsActive, ct))
+        {
+            logger.LogWarning("Login blocked for user {UserId}: tenant {TenantId} is deactivated", user.Id, activeTenantId);
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "Your center has been deactivated. Please contact the administrator.",
+                "تم إيقاف تنشيط سنترك. يرجى التواصل مع مسؤول النظام."));
+        }
+
         logger.LogInformation("Login succeeded for user {UserId}", user.Id);
         user.LastLoginAtUtc = clock.UtcNow;
         var roleNames = await GetRoleNamesAsync(user.Id, ct);
@@ -158,6 +169,12 @@ public sealed class AuthService(
         var user = await users.Query().FirstOrDefaultAsync(u => u.Id == stored.UserId, ct);
         if (user is null || !user.IsActive)
             throw new AuthenticationFailedException(ValidationMessages.L("Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
+
+        if (user.TenantId is { } activeTenantId
+            && await tenants.Query().AnyAsync(t => t.Id == activeTenantId && !t.IsActive, ct))
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "Your center has been deactivated. Please contact the administrator.",
+                "تم إيقاف تنشيط سنترك. يرجى التواصل مع مسؤول النظام."));
 
         // Rotation: the presented token is revoked and a fresh one is issued.
         stored.RevokedAtUtc = clock.UtcNow;
@@ -306,6 +323,7 @@ public sealed class AuthService(
                 "Account is no longer active.", "لم يعد هذا الحساب نشطًا."));
 
         user.PasswordHash = passwordHasher.Hash(request.NewPassword);
+        user.MustChangePassword = false;
         stored.UsedAtUtc = clock.UtcNow;
         await RevokeActiveRefreshTokensAsync(user.Id, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -323,6 +341,7 @@ public sealed class AuthService(
                 "Current password is incorrect.", "كلمة المرور الحالية غير صحيحة."));
 
         user.PasswordHash = passwordHasher.Hash(request.NewPassword);
+        user.MustChangePassword = false;
 
         // Every other device is signed out; this session continues on fresh tokens.
         await RevokeActiveRefreshTokensAsync(userId, ct);
@@ -390,7 +409,7 @@ public sealed class AuthService(
             ExpiresAtUtc = clock.UtcNow.AddDays(RefreshTokenDays)
         }, ct);
 
-        var summary = new UserSummaryDto(user.Id, user.FullName, user.Email, roleNames, user.TenantId);
+        var summary = new UserSummaryDto(user.Id, user.FullName, user.Email, roleNames, user.TenantId, user.MustChangePassword);
         return new AuthResponse(access.Token, rawRefreshToken, access.ExpiresInSeconds, summary);
     }
 

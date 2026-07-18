@@ -62,6 +62,28 @@ public sealed class FakeTelegramSender : ITelegramSender
     }
 }
 
+public sealed class FakeWhatsAppSender : IWhatsAppSender
+{
+    public bool IsConfigured { get; set; } = true;
+    public List<(string Digits, string Text)> Sent { get; } = [];
+
+    public Task<bool> SendAsync(string phoneDigits, string text, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return Task.FromResult(false);
+        Sent.Add((phoneDigits, text));
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> SendAsync(string idInstance, string apiToken, string phoneDigits, string text, CancellationToken ct = default)
+    {
+        Sent.Add((phoneDigits, text));
+        return Task.FromResult(true);
+    }
+
+    public Task<WhatsAppInstanceState> GetInstanceStateAsync(string idInstance, string apiToken, CancellationToken ct = default) =>
+        Task.FromResult(new WhatsAppInstanceState("authorized", null, null));
+}
+
 public sealed class FakeNotificationService : TeacherOS.Application.Notifications.INotificationService
 {
     public List<(Guid StudentId, DateTime Date)> AbsenceAlerts { get; } = [];

@@ -5,9 +5,13 @@ import { AuthService } from './auth.service';
 export const authGuard: CanActivateFn = (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  return auth.isAuthenticated()
-    ? true
-    : router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  if (!auth.isAuthenticated())
+    return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  // An account provisioned with a temporary password must set a new one before doing
+  // anything else — keep it pinned to the settings page until the flag clears.
+  if (auth.mustChangePassword() && !state.url.includes('/settings'))
+    return router.createUrlTree([auth.settingsUrl()]);
+  return true;
 };
 
 export const guestGuard: CanActivateFn = () => {

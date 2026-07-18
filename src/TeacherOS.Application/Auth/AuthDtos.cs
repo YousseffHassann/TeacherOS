@@ -16,7 +16,8 @@ public sealed record UserSummaryDto(
     string FullName,
     string Email,
     IReadOnlyCollection<string> Roles,
-    Guid? TenantId);
+    Guid? TenantId,
+    bool MustChangePassword = false);
 
 public sealed record AuthResponse(
     string AccessToken,

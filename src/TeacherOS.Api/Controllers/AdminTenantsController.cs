@@ -29,4 +29,18 @@ public sealed class AdminTenantsController(ITenantAdminService service) : Contro
         await service.RejectAsync(id, ct);
         return NoContent();
     }
+
+    [HttpPost("{id:guid}/deactivate")]
+    public async Task<IActionResult> Deactivate(Guid id, CancellationToken ct)
+    {
+        await service.DeactivateAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/reactivate")]
+    public async Task<IActionResult> Reactivate(Guid id, CancellationToken ct)
+    {
+        await service.ReactivateAsync(id, ct);
+        return NoContent();
+    }
 }

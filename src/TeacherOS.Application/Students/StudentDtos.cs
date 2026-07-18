@@ -1,18 +1,36 @@
+using TeacherOS.Domain.Parents;
+
 namespace TeacherOS.Application.Students;
+
+/// <summary>One parent to attach while creating a student: either an existing parent
+/// (<see cref="ParentId"/>) or a brand-new one described inline (FirstName/LastName + contact).</summary>
+public sealed record CreateStudentParentLink(
+    Guid? ParentId,
+    string? FirstName,
+    string? LastName,
+    string? PhoneNumber,
+    string? Email,
+    RelationshipType RelationshipType,
+    bool IsPrimaryContact);
 
 public sealed record CreateStudentRequest(
     string FirstName,
     string LastName,
+    string FirstNameAr,
+    string LastNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     DateOnly? DateOfBirth,
     string? Gender,
     string? Notes,
-    string? ExternalCode);
+    string? ExternalCode,
+    IReadOnlyList<CreateStudentParentLink>? Parents = null);
 
 public sealed record UpdateStudentRequest(
     string FirstName,
     string LastName,
+    string FirstNameAr,
+    string LastNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     DateOnly? DateOfBirth,
@@ -25,6 +43,8 @@ public sealed record StudentDto(
     Guid Id,
     string FirstName,
     string LastName,
+    string? FirstNameAr,
+    string? LastNameAr,
     string FullName,
     string? GradeLevel,
     string? PhoneNumber,
@@ -34,6 +54,15 @@ public sealed record StudentDto(
     string? ExternalCode,
     bool IsActive,
     DateTime EnrollmentDateUtc);
+
+/// <summary>Returned once when a student is created: the student plus the login that was
+/// auto-provisioned. The temporary password is present only in this create response (it is
+/// never stored in the clear), so the operator can copy it if the WhatsApp send did not land.</summary>
+public sealed record StudentCreatedDto(
+    StudentDto Student,
+    string? LoginEmail,
+    string? TemporaryPassword,
+    bool CredentialsSentWhatsApp);
 
 public sealed record StudentListItemDto(
     Guid Id,

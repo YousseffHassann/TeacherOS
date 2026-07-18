@@ -1,8 +1,14 @@
+using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Students;
 
@@ -10,16 +16,26 @@ public interface IStudentService
 {
     Task<PagedResult<StudentListItemDto>> GetPagedAsync(int page, int pageSize, string? search, bool? isActive, CancellationToken ct = default);
     Task<StudentDto> GetByIdAsync(Guid id, CancellationToken ct = default);
-    Task<StudentDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default);
+    Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default);
     Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default);
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
 public sealed class StudentService(
     IRepository<Student> students,
+    IRepository<User> users,
+    IRepository<Role> roles,
+    IRepository<UserRole> userRoles,
+    IRepository<Parent> parents,
+    IRepository<StudentParent> parentLinks,
+    IRepository<Tenant> tenants,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
+    IPasswordHasherService passwordHasher,
+    IWhatsAppSender whatsApp,
+    IOptions<AppOptions> appOptions,
+    ILogger<StudentService> logger,
     IValidator<CreateStudentRequest> createValidator,
     IValidator<UpdateStudentRequest> updateValidator) : IStudentService
 {
@@ -34,6 +50,8 @@ public sealed class StudentService(
             query = query.Where(s =>
                 s.FirstName.Contains(term) ||
                 s.LastName.Contains(term) ||
+                (s.FirstNameAr != null && s.FirstNameAr.Contains(term)) ||
+                (s.LastNameAr != null && s.LastNameAr.Contains(term)) ||
                 (s.PhoneNumber != null && s.PhoneNumber.Contains(term)) ||
                 (s.ExternalCode != null && s.ExternalCode.Contains(term)));
         }
@@ -54,15 +72,22 @@ public sealed class StudentService(
         return ToDto(student);
     }
 
-    public async Task<StudentDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default)
+    public async Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default)
     {
         await createValidator.ValidateAndThrowAsync(request, ct);
 
+        var tenantId = RequireTenant();
+        var tenant = await tenants.GetByIdAsync(tenantId, ct)
+            ?? throw new ForbiddenAccessException(ValidationMessages.L(
+                "A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+
         var student = new Student
         {
-            TenantId = RequireTenant(),
+            TenantId = tenantId,
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
+            FirstNameAr = request.FirstNameAr.Trim(),
+            LastNameAr = request.LastNameAr.Trim(),
             GradeLevel = request.GradeLevel,
             PhoneNumber = request.PhoneNumber,
             DateOfBirth = request.DateOfBirth,
@@ -71,10 +96,56 @@ public sealed class StudentService(
             ExternalCode = request.ExternalCode,
             EnrollmentDateUtc = clock.UtcNow
         };
-
         await students.AddAsync(student, ct);
-        await unitOfWork.SaveChangesAsync(ct);
-        return ToDto(student);
+
+        // Auto-provision a portal login: an email derived from the English name + a running
+        // number under the center's own subdomain, and a random one-time password the student
+        // must change on first login. The plaintext password lives only in this local until it
+        // is hashed and (best-effort) messaged.
+        var localBase = BuildEmailLocalPart(request.FirstName, request.LastName);
+        var domain = $"{tenant.Slug}.teacheros.app";
+        var email = await GenerateUniqueEmailAsync(localBase, domain, ct);
+        var tempPassword = GenerateTempPassword();
+
+        var user = new User
+        {
+            TenantId = tenantId,
+            FirstName = student.FirstName,
+            LastName = student.LastName,
+            Email = email,
+            PhoneNumber = student.PhoneNumber,
+            PasswordHash = passwordHasher.Hash(tempPassword),
+            MustChangePassword = true
+        };
+        await users.AddAsync(user, ct);
+        var studentRole = await roles.Query().FirstAsync(r => r.Name == RoleNames.Student, ct);
+        await userRoles.AddAsync(new UserRole { UserId = user.Id, RoleId = studentRole.Id }, ct);
+        student.UserId = user.Id;
+
+        await AttachParentsAsync(student, tenantId, request.Parents, ct);
+
+        // The email pre-check is check-then-act against a GLOBAL unique index, so two
+        // concurrent creations that normalise to the same local-part can both pick the same
+        // running number and race the insert. On a duplicate-key failure, regenerate the
+        // number (the winner is now committed and visible) and retry, so a collision yields
+        // "name2@…" instead of a 500 that discards the whole enrolment.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateException) when (attempt < 5)
+            {
+                email = user.Email = await GenerateUniqueEmailAsync(localBase, domain, ct);
+            }
+        }
+
+        // After the row is committed, deliver the credentials. Best-effort: a messaging outage
+        // never rolls back the enrolment — the operator still sees the credentials in the response.
+        var sentWhatsApp = await SendCredentialsWhatsAppAsync(tenant, student, email, tempPassword, ct);
+        return new StudentCreatedDto(ToDto(student), email, tempPassword, sentWhatsApp);
     }
 
     public async Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default)
@@ -86,6 +157,8 @@ public sealed class StudentService(
 
         student.FirstName = request.FirstName.Trim();
         student.LastName = request.LastName.Trim();
+        student.FirstNameAr = request.FirstNameAr.Trim();
+        student.LastNameAr = request.LastNameAr.Trim();
         student.GradeLevel = request.GradeLevel;
         student.PhoneNumber = request.PhoneNumber;
         student.DateOfBirth = request.DateOfBirth;
@@ -107,10 +180,126 @@ public sealed class StudentService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
+    private async Task AttachParentsAsync(
+        Student student, Guid tenantId, IReadOnlyList<CreateStudentParentLink>? links, CancellationToken ct)
+    {
+        if (links is not { Count: > 0 }) return;
+
+        var linked = new HashSet<Guid>();
+        foreach (var link in links)
+        {
+            Guid parentId;
+            if (link.ParentId is { } existingId)
+            {
+                var parent = await parents.GetByIdAsync(existingId, ct)
+                    ?? throw new NotFoundException(nameof(Parent), existingId);
+                parentId = parent.Id;
+            }
+            else
+            {
+                var parent = new Parent
+                {
+                    TenantId = tenantId,
+                    FirstName = link.FirstName!.Trim(),
+                    LastName = link.LastName!.Trim(),
+                    PhoneNumber = link.PhoneNumber,
+                    Email = link.Email?.Trim().ToLowerInvariant()
+                };
+                await parents.AddAsync(parent, ct);
+                parentId = parent.Id;
+            }
+
+            // Ignore a parent listed twice in the same request (the unique {StudentId,ParentId}
+            // index would otherwise reject the save).
+            if (!linked.Add(parentId)) continue;
+            await parentLinks.AddAsync(new StudentParent
+            {
+                StudentId = student.Id,
+                ParentId = parentId,
+                RelationshipType = link.RelationshipType,
+                IsPrimaryContact = link.IsPrimaryContact
+            }, ct);
+        }
+    }
+
+    private async Task<bool> SendCredentialsWhatsAppAsync(
+        Tenant tenant, Student student, string email, string password, CancellationToken ct)
+    {
+        var digits = WhatsAppLink.TryNormalize(student.PhoneNumber, appOptions.Value.DefaultPhoneCountryCode);
+        if (digits is null) return false;
+
+        var url = appOptions.Value.PublicWebUrl.TrimEnd('/');
+        var text =
+            $"TeacherOS — {student.FullName}\n\n" +
+            "Your student account is ready / تم إنشاء حساب الطالب\n\n" +
+            $"Login / تسجيل الدخول: {url}/login\n" +
+            $"Email / البريد الإلكتروني: {email}\n" +
+            $"Password / كلمة المرور: {password}\n\n" +
+            "Please change your password after your first login.\n" +
+            "يرجى تغيير كلمة المرور بعد أول تسجيل دخول.";
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(tenant.WhatsAppIdInstance) && !string.IsNullOrWhiteSpace(tenant.WhatsAppApiToken))
+                return await whatsApp.SendAsync(tenant.WhatsAppIdInstance, tenant.WhatsAppApiToken, digits, text, ct);
+            return whatsApp.IsConfigured && await whatsApp.SendAsync(digits, text, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not send student credentials over WhatsApp for {StudentId}", student.Id);
+            return false;
+        }
+    }
+
+    /// <summary>ASCII local-part from the English names (letters/digits only, lowercased);
+    /// falls back to "student" if the names carry no Latin characters.</summary>
+    private static string BuildEmailLocalPart(string first, string last)
+    {
+        var local = new string((first + last).ToLowerInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
+        return string.IsNullOrEmpty(local) ? "student" : local;
+    }
+
+    private async Task<string> GenerateUniqueEmailAsync(string localBase, string domain, CancellationToken ct)
+    {
+        for (var n = 1; ; n++)
+        {
+            var candidate = $"{localBase}{n}@{domain}";
+            if (!await users.Query().AnyAsync(u => u.Email == candidate, ct))
+                return candidate;
+        }
+    }
+
+    private static string GenerateTempPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I/O
+        const string lower = "abcdefghijkmnpqrstuvwxyz"; // no l
+        const string digits = "23456789";                // no 0/1
+        const string symbols = "!@#$%*";
+        var all = upper + lower + digits + symbols;
+
+        // Guarantee one of each class, then fill to length 12 from the full set, then shuffle —
+        // so the result always satisfies letter+digit password policies.
+        var chars = new List<char>
+        {
+            upper[RandomNumberGenerator.GetInt32(upper.Length)],
+            lower[RandomNumberGenerator.GetInt32(lower.Length)],
+            digits[RandomNumberGenerator.GetInt32(digits.Length)],
+            symbols[RandomNumberGenerator.GetInt32(symbols.Length)],
+        };
+        while (chars.Count < 12)
+            chars.Add(all[RandomNumberGenerator.GetInt32(all.Length)]);
+
+        for (var i = chars.Count - 1; i > 0; i--)
+        {
+            var j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+        return new string(chars.ToArray());
+    }
+
     private Guid RequireTenant() =>
         currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
 
     private static StudentDto ToDto(Student s) => new(
-        s.Id, s.FirstName, s.LastName, s.FullName, s.GradeLevel, s.PhoneNumber,
+        s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.FullName, s.GradeLevel, s.PhoneNumber,
         s.DateOfBirth, s.Gender, s.Notes, s.ExternalCode, s.IsActive, s.EnrollmentDateUtc);
 }

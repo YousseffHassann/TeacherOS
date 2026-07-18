@@ -50,7 +50,12 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
               <tbody>
                 @for (entry of list; track entry.studentId) {
                   <tr>
-                    <td><a [routerLink]="['/students', entry.studentId, 'edit']">{{ entry.studentName }}</a></td>
+                    <td>
+                      <a [routerLink]="['/students', entry.studentId, 'edit']">{{ entry.studentName }}</a>
+                      @if (perSessionDue(entry); as due) {
+                        <span class="badge badge-warn perses">{{ 'pay.perSessionDue' | t }} · {{ due }}</span>
+                      }
+                    </td>
                     <td>{{ entry.expectedTotal }}</td>
                     <td>{{ entry.paidTotal }}</td>
                     <td class="balance">{{ entry.balance }}</td>
@@ -190,6 +195,14 @@ export class PaymentsPage {
   protected planName = '';
   protected planAmount: number | null = null;
   protected planCycle = 'Monthly';
+
+  /** Unpaid attended sessions across this student's per-session plans (0 when none),
+   *  so the overdue list distinguishes per-session dues from time-based overdue. */
+  protected perSessionDue(entry: StudentPaymentStatus): number {
+    return entry.subscriptions
+      .filter((s) => s.billingCycle === 'PerSession' && s.balance > 0)
+      .reduce((sum, s) => sum + (s.planAmount > 0 ? Math.round(s.balance / s.planAmount) : 0), 0);
+  }
 
   constructor() {
     this.studentsApi.list(1, 100).subscribe((r) => this.students.set(r.items));
