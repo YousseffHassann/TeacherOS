@@ -178,20 +178,21 @@ public sealed class PaymentService(
             rows.Add((sub, periods, periods * sub.Plan.Amount, linkedPaid.GetValueOrDefault(sub.Id)));
         }
 
-        // Model the session about to be recorded: charge the matching active per-session
-        // sub for one more session (its own group first, then a center-wide per-session
-        // plan) so the scan gate can require the upcoming session be paid before entry.
+        // Model the session about to be recorded: a session in this group will accrue on
+        // EVERY active per-session sub whose scope counts it — its own group AND any
+        // center-wide (null-group) per-session plan — exactly mirroring
+        // AttendedSessionCountAsync's filter. Bump all of them so the gate's modelled dues
+        // equal the post-record accrual; bumping only one would admit a student who owns
+        // overlapping per-session subs while they had prepaid just one of the charges.
         if (pendingSessionGroupId is { } pendingGroup)
         {
-            var idx = rows.FindIndex(r => r.Sub.Status == SubscriptionStatus.Active
-                && r.Sub.Plan!.BillingCycle == BillingCycle.PerSession && r.Sub.GroupId == pendingGroup);
-            if (idx < 0)
-                idx = rows.FindIndex(r => r.Sub.Status == SubscriptionStatus.Active
-                    && r.Sub.Plan!.BillingCycle == BillingCycle.PerSession && r.Sub.GroupId == null);
-            if (idx >= 0)
+            for (var i = 0; i < rows.Count; i++)
             {
-                var r = rows[idx];
-                rows[idx] = (r.Sub, r.Periods + 1, r.Expected + r.Sub.Plan!.Amount, r.Paid);
+                var r = rows[i];
+                if (r.Sub.Status == SubscriptionStatus.Active
+                    && r.Sub.Plan!.BillingCycle == BillingCycle.PerSession
+                    && (r.Sub.GroupId == pendingGroup || r.Sub.GroupId == null))
+                    rows[i] = (r.Sub, r.Periods + 1, r.Expected + r.Sub.Plan.Amount, r.Paid);
             }
         }
 
