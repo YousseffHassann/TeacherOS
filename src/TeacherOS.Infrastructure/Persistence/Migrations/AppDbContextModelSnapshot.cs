@@ -956,6 +956,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("LessonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("PdfStoredPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("ResourceType")
                         .IsRequired()
                         .HasMaxLength(20)

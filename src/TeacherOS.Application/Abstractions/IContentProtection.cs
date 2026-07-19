@@ -10,6 +10,8 @@ public interface IFileStorage
     Task<string> SaveAsync(string category, string extension, Stream content, CancellationToken ct = default);
     /// <summary>Absolute path for range-enabled streaming responses.</summary>
     string GetPhysicalPath(string storedPath);
+    /// <summary>Opens a stored file for reading (e.g. to feed a document converter).</summary>
+    Stream OpenRead(string storedPath);
     bool Exists(string storedPath);
     void Delete(string storedPath);
 }

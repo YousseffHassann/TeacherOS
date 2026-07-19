@@ -91,6 +91,7 @@ import { ProtectedPlayer } from './protected-player';
             <app-protected-player
               [resourceId]="active.id"
               [resourceType]="active.resourceType"
+              [pdfPreview]="active.pdfPreview"
               [fileName]="active.fileName"
             />
           </div>

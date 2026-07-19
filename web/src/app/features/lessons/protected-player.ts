@@ -48,8 +48,9 @@ import { PdfViewer } from './pdf-viewer';
           <div class="watermark" [style.top.%]="markY()" [style.inset-inline-start.%]="markX()">
             {{ watermark() }}
           </div>
-        } @else if (resourceType() === 'Pdf') {
-          <!-- pdf.js instead of the browser viewer: no download/print toolbar. -->
+        } @else if (resourceType() === 'Pdf' || pdfPreview()) {
+          <!-- Native PDFs and Office documents rendered to PDF server-side. pdf.js instead
+               of the browser viewer: no download/print toolbar. -->
           <app-pdf-viewer [src]="url" />
           <div class="watermark dark" [style.top.%]="markY()" [style.inset-inline-start.%]="markX()">
             {{ watermark() }}
@@ -85,6 +86,8 @@ import { PdfViewer } from './pdf-viewer';
 export class ProtectedPlayer implements OnDestroy {
   readonly resourceId = input.required<string>();
   readonly resourceType = input.required<LessonResourceType>();
+  /** Office document served as a server-rendered PDF — show it in the pdf.js viewer. */
+  readonly pdfPreview = input(false);
   readonly fileName = input<string>('');
 
   private readonly api = inject(LessonsApi);

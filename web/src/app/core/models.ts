@@ -211,6 +211,8 @@ export interface LessonResource {
   fileSizeBytes: number | null;
   externalUrl: string | null;
   sortOrder: number;
+  /** Office document that was rendered to PDF server-side; view it in the pdf.js viewer. */
+  pdfPreview: boolean;
 }
 
 export interface LessonListItem {

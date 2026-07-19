@@ -54,7 +54,10 @@ public sealed record LessonResourceDto(
     string? ContentType,
     long? FileSizeBytes,
     string? ExternalUrl,
-    int SortOrder);
+    int SortOrder,
+    // True when an Office document has a rendered PDF, so the client shows it in the
+    // pdf.js viewer instead of the download-only iframe fallback.
+    bool PdfPreview);
 
 /// <summary>An incoming upload, decoupled from ASP.NET's IFormFile (clean architecture).</summary>
 public sealed record FileUpload(Stream Content, string FileName, string? ContentType, long Length);
