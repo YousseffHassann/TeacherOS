@@ -9,7 +9,8 @@ public enum NotificationType
     HomeworkReminder = 3,
     AbsenceAlert = 4,
     GradePosted = 5,
-    System = 6
+    System = 6,
+    PaymentReceipt = 7
 }
 
 public class Notification : BaseEntity, ITenantOwned

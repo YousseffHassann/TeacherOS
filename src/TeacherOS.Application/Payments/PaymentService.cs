@@ -226,21 +226,31 @@ public sealed class PaymentService(
 
     public async Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default)
     {
-        var lastPayment = await transactions.Query()
-            .Where(t => t.StudentId == studentId)
+        // Anchor the paid-through window on the last POSITIVE payment — a refund/void reversal is a
+        // negative transaction and must never push coverage forward — and treat coverage as void
+        // when payments net to non-positive, so a refund/chargeback re-locks time-based gating.
+        var studentTx = transactions.Query().Where(t => t.StudentId == studentId);
+        var lastPayment = await studentTx
+            .Where(t => t.Amount > 0)
             .MaxAsync(t => (DateTime?)t.PaymentDateUtc, ct);
+        var netPaid = await studentTx.SumAsync(t => (decimal?)t.Amount, ct) ?? 0m;
 
         var cycles = await subscriptions.Query()
             .Where(s => s.StudentId == studentId)
             .Select(s => s.Plan!.BillingCycle)
             .ToListAsync(ct);
 
+        // A positive payment that has since been fully reversed (net ≤ 0) revokes coverage now —
+        // regardless of plan — instead of the negative row extending the window.
+        if (lastPayment is not null && netPaid <= 0)
+            return clock.UtcNow.AddSeconds(-1);
+
         // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned are unrestricted.
         if (cycles.Count == 0)
             return lastPayment is { } paid ? paid.AddMonths(1) : null;
 
-        // One-time plans: a single recorded payment settles everything permanently.
-        if (cycles.Contains(BillingCycle.OneTime) && lastPayment is not null)
+        // One-time plans: a single net-positive payment settles everything permanently.
+        if (cycles.Contains(BillingCycle.OneTime) && netPaid > 0)
             return null;
 
         // Window follows the most lenient recurring cycle; for PerSession the real

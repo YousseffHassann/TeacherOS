@@ -8,6 +8,7 @@ public static class ProductionGuards
 {
     public const string DevSigningKeyMarker = "CHANGE-ME-IN-PRODUCTION";
     public const string DevSqlPassword = "TeacherOS!Passw0rd";
+    public const string DevMasterKeyId = "dev";
 
     public static void Enforce(IConfiguration configuration, IHostEnvironment environment)
     {
@@ -29,6 +30,15 @@ public static class ProductionGuards
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");
+
+        // Online payments encrypt each center's Paymob secret + HMAC keys with an AES-256-GCM master
+        // key from Payments:KeyProtection. In Production that must be a real key supplied by the
+        // environment — not the dev key shipped in appsettings — or a DB/backup leak exposes
+        // charge-creating secrets.
+        if (configuration.GetValue<bool>("Payments:Paymob:Enabled")
+            && (string.IsNullOrWhiteSpace(configuration["Payments:KeyProtection:ActiveKeyId"])
+                || configuration["Payments:KeyProtection:ActiveKeyId"] == DevMasterKeyId))
+            problems.Add("Payments:Paymob:Enabled is true but Payments:KeyProtection:ActiveKeyId is unset or still 'dev'. Provision a production master key (Payments__KeyProtection__Keys__<id>=<base64 32 bytes>) and point Payments__KeyProtection__ActiveKeyId at it, or tenant payment secrets are recoverable from a database backup.");
 
         if (problems.Count > 0)
             throw new InvalidOperationException(

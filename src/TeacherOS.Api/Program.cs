@@ -27,7 +27,9 @@ try
 
     builder.Host.UseSerilog((context, config) => config
         .ReadFrom.Configuration(context.Configuration)
-        .Enrich.FromLogContext());
+        .Enrich.FromLogContext()
+        // Defense-in-depth: mask secret-named properties if one of our objects is ever logged.
+        .Destructure.With(new SecretMaskingPolicy()));
 
     // Behind a reverse proxy (nginx/traefik), honor the original scheme/IP.
     builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
@@ -73,6 +75,7 @@ try
         }));
     builder.Services.AddHangfireServer();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -274,6 +277,11 @@ try
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
         app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
 
+    // Online-payment reconciliation: only scheduled when the feature is enabled.
+    if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled"))
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.PaymobReconciliationJob>(
+            "paymob-reconciliation", j => j.RunAsync(CancellationToken.None), "*/10 * * * *");
+
     // Migrate + seed (demo data only outside Production)
     try
     {
@@ -282,6 +290,22 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
+    }
+
+    // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant
+    // secrets. Runs after migration so the key table exists; fail fast only when payments are on.
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var protector = scope.ServiceProvider.GetRequiredService<ISecretProtector>();
+        const string probe = "teacheros-secret-protector-selftest";
+        if (protector.Unprotect(protector.Protect(probe)) != probe)
+            throw new InvalidOperationException("Secret protector round-trip returned a different value.");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Payment secret-protector self-test failed; encrypted tenant secrets may be unreadable.");
+        if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")) throw;
     }
 
     var license = app.Services.GetRequiredService<ILicenseService>().GetStatus();

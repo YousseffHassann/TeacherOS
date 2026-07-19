@@ -417,5 +417,29 @@ public class PaymentServiceTests : IDisposable
         Assert.True(await _service.CanAttendSessionAsync(_student.Id, groupA, sessionAlreadyAttended: false));
     }
 
+    [Fact]
+    public async Task Monthly_PaidThenFullyReversed_IsNoLongerCurrent()
+    {
+        // §9.1: a refund/void reversal (a negative transaction) must re-lock time-based gating,
+        // not push the paid-through window forward by being the latest-dated row.
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)); // 1 period elapsed
+        await Pay(1200);
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        _db.Context.Add(new PaymentTransaction
+        {
+            TenantId = _tenantId,
+            StudentId = _student.Id,
+            Amount = -1200,
+            PaymentDateUtc = _clock.UtcNow,
+            PaymentMethod = "Paymob:refund",
+            ReferenceNumber = "rf-1",
+            GatewayTransactionId = "rf-1"
+        });
+        _db.Context.SaveChanges();
+
+        Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
     public void Dispose() => _db.Dispose();
 }

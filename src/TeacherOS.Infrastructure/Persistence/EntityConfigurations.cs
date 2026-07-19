@@ -140,6 +140,7 @@ public class StudentParentConfiguration : IEntityTypeConfiguration<StudentParent
     public void Configure(EntityTypeBuilder<StudentParent> b)
     {
         b.HasIndex(x => new { x.StudentId, x.ParentId }).IsUnique();
+        b.HasIndex(x => x.TenantId);
         b.HasOne(x => x.Student).WithMany(s => s.Parents).HasForeignKey(x => x.StudentId);
         b.HasOne(x => x.Parent).WithMany(p => p.Children).HasForeignKey(x => x.ParentId)
             .OnDelete(DeleteBehavior.Restrict);
@@ -380,9 +381,80 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         b.Property(x => x.PaymentMethod).HasMaxLength(50);
         b.Property(x => x.ReferenceNumber).HasMaxLength(100);
         b.Property(x => x.Notes).HasMaxLength(1000);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
         b.HasIndex(x => x.StudentId);
         b.HasIndex(x => x.TenantId);
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        // At most one credit per gateway transaction / per intent (offline rows keep both NULL and
+        // are excluded by the filter). The per-intent guard is scoped to credit rows so a later
+        // negative refund row against the same intent is still allowed.
+        b.HasIndex(x => x.GatewayTransactionId).IsUnique()
+            .HasFilter("[GatewayTransactionId] IS NOT NULL");
+        b.HasIndex(x => x.PaymentIntentId).IsUnique()
+            .HasFilter("[PaymentIntentId] IS NOT NULL AND [Amount] > 0");
+        b.HasOne<PaymentIntent>().WithMany().HasForeignKey(x => x.PaymentIntentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class PaymobAccountConfiguration : IEntityTypeConfiguration<PaymobAccount>
+{
+    public void Configure(EntityTypeBuilder<PaymobAccount> b)
+    {
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Environment).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.PublicKey).HasMaxLength(200);
+        // Ciphertext columns are sized generously (Data Protection payloads expand well beyond the
+        // plaintext) and are never indexed/searched — always fetched by TenantId.
+        b.Property(x => x.SecretKeyEncrypted).HasMaxLength(1024);
+        b.Property(x => x.HmacSecretEncrypted).HasMaxLength(1024);
+        b.Property(x => x.PreviousHmacSecretEncrypted).HasMaxLength(1024);
+        b.Property(x => x.SecretKeyLast4).HasMaxLength(4);
+        b.Property(x => x.HmacSecretLast4).HasMaxLength(4);
+        b.Property(x => x.LastValidationResult).HasMaxLength(200);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.Provider, x.Environment }).IsUnique();
+        b.HasIndex(x => x.WebhookRouteToken).IsUnique();
+    }
+}
+
+public class PaymentIntentConfiguration : IEntityTypeConfiguration<PaymentIntent>
+{
+    public void Configure(EntityTypeBuilder<PaymentIntent> b)
+    {
+        b.Property(x => x.SpecialReference).HasMaxLength(64);
+        b.Property(x => x.GatewayIntentionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Environment).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.FailureReason).HasMaxLength(300);
+        b.HasIndex(x => x.SpecialReference).IsUnique();
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.StudentId);
+        b.HasIndex(x => x.Status);
+        b.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<StudentSubscription>().WithMany().HasForeignKey(x => x.StudentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class PaymentGatewayEventConfiguration : IEntityTypeConfiguration<PaymentGatewayEvent>
+{
+    public void Configure(EntityTypeBuilder<PaymentGatewayEvent> b)
+    {
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.RawType).HasMaxLength(30);
+        b.Property(x => x.PayloadHash).HasMaxLength(128);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => new { x.Provider, x.GatewayTransactionId }).IsUnique();
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.PaymentIntentId);
+        b.HasOne<PaymentIntent>().WithMany().HasForeignKey(x => x.PaymentIntentId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

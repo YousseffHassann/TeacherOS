@@ -104,6 +104,13 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         AbsenceAlerts.Add((studentId, sessionDateUtc));
         return Task.CompletedTask;
     }
+
+    public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
+    public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
+    {
+        Receipts.Add((studentId, amount, referenceNumber));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>

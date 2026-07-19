@@ -37,6 +37,7 @@ export const routes: Routes = [
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+      { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
@@ -48,8 +49,15 @@ export const routes: Routes = [
     loadComponent: () => import('./portal/family-home').then((m) => m.FamilyShell),
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
+      { path: 'pay/:studentId', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
+  },
+  {
+    // Single redirection_url target for Paymob — any authenticated payer (student or parent).
+    path: 'pay/return',
+    canActivate: [authGuard],
+    loadComponent: () => import('./portal/pay-return').then((m) => m.PayReturnPage),
   },
   {
     path: '',
