@@ -139,6 +139,75 @@ only what changed.
   succeed and the viewer falls back to the download/iframe behaviour. Set
   `DocumentConversion__Enabled=false` (App Settings / `APPSETTINGS_PRODUCTION`)
   to skip the doomed conversion attempt and its log noise. To actually enable it,
-  host on a VPS/container where LibreOffice can be installed **and** run with no
-  network egress / least privilege (it parses untrusted documents — SSRF risk).
-  PDFs uploaded directly are unaffected and view normally everywhere.
+  deploy the Docker image instead (see §5) — a host where LibreOffice + Arabic
+  fonts are installed, run with no network egress / least privilege (it parses
+  untrusted documents — SSRF risk). PDFs uploaded directly are unaffected and view
+  normally everywhere.
+
+## 5. Deploying with Docker (Word/PowerPoint viewing supported)
+
+Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —
+viewing uploaded Word/PowerPoint in-app needs headless LibreOffice, which needs a
+host you control. The repo's `Dockerfile` builds one self-contained image that
+bundles the API, the Angular SPA, **and** LibreOffice with Arabic fonts, so
+`.docx/.pptx` render to PDF with correctly shaped, right-to-left Arabic. (Missing
+Arabic fonts on the conversion host are exactly what produce the "disconnected /
+reversed letters" symptom; `fonts-noto-core` in the image fixes it.)
+
+Any Docker-capable host works: a small VPS (Hetzner/DigitalOcean), or a container
+platform (Render, Railway, Fly.io, Azure Container Apps). You still need a reachable
+SQL Server — your MonsterASP MSSQL database works, or a managed one.
+
+### Build & run
+
+```bash
+docker build -t teacheros .
+
+docker run -d --name teacheros -p 8080:8080 \
+  -e ConnectionStrings__Default="Server=SQL_HOST,1433;Database=DB;User Id=U;Password=P;TrustServerCertificate=True;Encrypt=True" \
+  -e Jwt__SigningKey="GENERATE-A-RANDOM-64-CHAR-SECRET" \
+  -e Seed__AdminEmail="you@yourdomain.com" \
+  -e Seed__AdminPassword="A-STRONG-UNIQUE-PASSWORD" \
+  -e App__PublicWebUrl="https://yoursite.example.com" \
+  -e Cors__AllowedOrigins__0="https://yoursite.example.com" \
+  -v teacheros-storage:/app/storage \
+  teacheros
+```
+
+- Config is supplied as environment variables (ASP.NET Core maps `Section__Key`);
+  no `appsettings.Production.json` needed. The same production guards apply — the
+  app refuses to boot with the development JWT key / SQL / seed password.
+- **Mount a volume at `/app/storage`** (as above). Uploaded lesson files — and the
+  rendered PDFs — live there; without a volume they vanish on every redeploy.
+- The app applies EF migrations on startup, so the first request migrates the DB.
+- `https://yourhost:8080/health` should report `Healthy`. Put TLS (the platform's
+  edge, or a reverse proxy) in front of port 8080.
+
+### Office→PDF conversion knobs (optional)
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `DocumentConversion__Enabled` | `true` | Master switch for Office→PDF. |
+| `DocumentConversion__MaxConcurrentConversions` | `2` | Simultaneous LibreOffice processes. Raise only with spare RAM. |
+| `DocumentConversion__QueueTimeoutSeconds` | `30` | How long an upload waits for a slot before falling back to storing the original. |
+| `DocumentConversion__MaxSourceBytes` | `41943040` | Documents above this (40 MB) skip conversion. |
+| `DocumentConversion__TimeoutSeconds` | `120` | Kill a single conversion after this long. |
+
+### Security note
+
+LibreOffice parses untrusted uploaded documents and resolves external references,
+so the conversion is an SSRF / untrusted-parser surface. Run the container with **no
+outbound network egress** where possible (or an egress allowlist), and behind least
+privilege. Uploads are staff-only, but the host is multi-tenant, so this matters.
+
+### Verifying Arabic conversion
+
+The image is built to shape Arabic correctly; to confirm on your host:
+
+```bash
+docker run --rm teacheros sh -c 'fc-list :lang=ar family | sort -u'   # lists Noto Arabic faces
+```
+
+Then upload an Arabic `.docx`/`.pptx` to a lesson and open it — the pages should
+render in-app with joined, right-to-left Arabic. A PDF exported from Word also
+works everywhere and needs none of this.
