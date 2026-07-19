@@ -15,6 +15,10 @@
     <!-- Persists the Data Protection key ring in the app DB so encrypted per-tenant payment
          secrets stay decryptable across container redeploys. Pulls in DataProtection + Abstractions. -->
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.*" />
+    <!-- Protects the DB-persisted key ring at rest with an Azure Key Vault key (envelope
+         encryption), so a database/backup leak cannot decrypt tenant payment secrets. -->
+    <PackageReference Include="Azure.Extensions.AspNetCore.DataProtection.Keys" Version="1.*" />
+    <PackageReference Include="Azure.Identity" Version="1.*" />
     <!-- Typed HttpClient (IHttpClientFactory) for the Paymob gateway adapter. -->
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.*" />

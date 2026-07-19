@@ -31,12 +31,12 @@ public static class ProductionGuards
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");
 
         // Online payments store each center's Paymob secret + HMAC keys encrypted under the Data
-        // Protection key ring. In Production that ring MUST be protected at rest (a KMS/cert), or a
-        // DB/backup leak exposes charge-creating secrets. Refuse to enable payments without it.
+        // Protection key ring. In Production that ring MUST be protected at rest by an Azure Key
+        // Vault key, or a DB/backup leak exposes charge-creating secrets. Refuse to enable payments
+        // without it.
         if (configuration.GetValue<bool>("Payments:Paymob:Enabled")
-            && string.IsNullOrWhiteSpace(configuration["Payments:KeyProtection:CertPath"])
-            && string.IsNullOrWhiteSpace(configuration["Payments:KeyProtection:CertThumbprint"]))
-            problems.Add("Payments:Paymob:Enabled is true but no Data Protection key-ring protection is configured (Payments:KeyProtection:CertPath or CertThumbprint). Encrypted tenant payment secrets would be recoverable from a database backup.");
+            && string.IsNullOrWhiteSpace(configuration["Payments:KeyProtection:KeyVaultKeyId"]))
+            problems.Add("Payments:Paymob:Enabled is true but Payments:KeyProtection:KeyVaultKeyId is not set. The Data Protection key ring that encrypts tenant payment secrets must be protected by an Azure Key Vault key, or those secrets are recoverable from a database backup.");
 
         if (problems.Count > 0)
             throw new InvalidOperationException(

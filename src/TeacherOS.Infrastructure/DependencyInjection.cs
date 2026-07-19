@@ -1,3 +1,4 @@
+using Azure.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -41,12 +42,17 @@ public static class DependencyInjection
 
         // Online payments (Paymob) — encryption at rest for each center's own merchant secrets.
         // The Data Protection key ring is PERSISTED TO THE DATABASE so it survives container
-        // redeploys; an ephemeral ring would orphan every encrypted tenant secret. Protecting the
-        // ring itself at rest (ProtectKeysWith* / KMS) is the deploy-time master-key decision —
-        // enforced for Production by ProductionGuards when payments are enabled.
-        services.AddDataProtection()
+        // redeploys; an ephemeral ring would orphan every encrypted tenant secret. The ring itself
+        // is PROTECTED AT REST by an Azure Key Vault key (envelope encryption) whenever a key id is
+        // configured, so a DB/backup leak cannot decrypt tenant secrets. In local dev the key id is
+        // absent and the ring is unprotected; Production with payments enabled requires it
+        // (enforced by ProductionGuards).
+        var dataProtection = services.AddDataProtection()
             .SetApplicationName("TeacherOS")
             .PersistKeysToDbContext<AppDbContext>();
+        var keyVaultKeyId = configuration["Payments:KeyProtection:KeyVaultKeyId"];
+        if (!string.IsNullOrWhiteSpace(keyVaultKeyId))
+            dataProtection.ProtectKeysWithAzureKeyVault(new Uri(keyVaultKeyId), new DefaultAzureCredential());
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
 
