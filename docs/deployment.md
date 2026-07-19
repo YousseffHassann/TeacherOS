@@ -132,3 +132,13 @@ only what changed.
   they are **not** in your backups unless the host backs up the site folder.
 - FTP on port 21 is plaintext; if the host offers FTPS, change `protocol: ftp`
   to `protocol: ftps` in both deploy steps.
+- **Office → PDF viewing is not available on shared hosting.** Rendering uploaded
+  Word/PowerPoint into a viewable PDF needs LibreOffice installed on the host and
+  the ability to spawn processes — neither is possible on MonsterASP/SmartASP
+  shared plans. The feature is best-effort and fails safe: those uploads still
+  succeed and the viewer falls back to the download/iframe behaviour. Set
+  `DocumentConversion__Enabled=false` (App Settings / `APPSETTINGS_PRODUCTION`)
+  to skip the doomed conversion attempt and its log noise. To actually enable it,
+  host on a VPS/container where LibreOffice can be installed **and** run with no
+  network egress / least privilege (it parses untrusted documents — SSRF risk).
+  PDFs uploaded directly are unaffected and view normally everywhere.

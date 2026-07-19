@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Hangfire;
 using Hangfire.SqlServer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using TeacherOS.Api.Hubs;
@@ -217,8 +218,16 @@ try
     // The explicit UseRouting below is load-bearing: without it, WebApplication
     // inserts routing at the top of the pipeline, the SPA fallback endpoint matches
     // asset URLs first, and StaticFiles skips any request that already has an endpoint.
+    // pdf.js ships cmap tables (.bcmap) and standard font programs (.pfb) as binary assets
+    // with no default MIME mapping. Without these registrations the static-file middleware
+    // skips them and the SPA fallback returns index.html, so pdf.js gets HTML instead of the
+    // asset and Arabic PDFs fail to render — even though the client is configured correctly.
+    var staticContentTypes = new FileExtensionContentTypeProvider();
+    staticContentTypes.Mappings[".bcmap"] = "application/octet-stream";
+    staticContentTypes.Mappings[".pfb"] = "application/octet-stream";
+
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypes });
     app.UseRouting();
 
     // Request-completion logs carry who did it — audit-ready structured logs.
