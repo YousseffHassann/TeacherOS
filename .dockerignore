@@ -1,0 +1,18 @@
+# Build outputs and deps — rebuilt inside the image
+**/bin
+**/obj
+**/node_modules
+web/dist
+web/.angular
+publish
+# VCS / local
+.git
+.github
+.vs
+.vscode
+**/*.user
+# Docs / compose not needed in the image
+docs
+docker-compose.yml
+# Local storage must never be baked into the image (mount a volume instead)
+storage
