@@ -23,7 +23,10 @@ import {
   MyExam,
   MyNotification,
   ParentDashboard,
+  PayableContext,
+  PaymentInitiation,
   PaymentPlan,
+  PaymentStatusInfo,
   PaymentTransactionInfo,
   PortalAccount,
   QuestionType,
@@ -571,6 +574,27 @@ export class ParentPortalApi {
 
   dashboard(): Observable<ParentDashboard> {
     return this.http.get<ParentDashboard>(`${environment.apiUrl}/parent-portal/dashboard`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PortalPaymentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/portal/payments`;
+
+  /** Student passes no id (resolves self); parent/teacher pass the target student. */
+  context(studentId?: string | null): Observable<PayableContext> {
+    let params = new HttpParams();
+    if (studentId) params = params.set('studentId', studentId);
+    return this.http.get<PayableContext>(`${this.base}/context`, { params });
+  }
+
+  createIntent(studentId: string | null, consentAcknowledged: boolean): Observable<PaymentInitiation> {
+    return this.http.post<PaymentInitiation>(`${this.base}/create-intent`, { studentId, consentAcknowledged });
+  }
+
+  status(reference: string): Observable<PaymentStatusInfo> {
+    return this.http.get<PaymentStatusInfo>(`${this.base}/${reference}/status`);
   }
 }
 

@@ -444,6 +444,9 @@ export interface StudentDashboard {
   publishedLessons: number;
   averageGradePercent: number | null;
   attendance: StudentAttendanceSummary;
+  outstandingBalance: number;
+  currencyCode: string;
+  canPayOnline: boolean;
 }
 
 export type MyAssignmentStatus = 'Missing' | 'Submitted' | 'Late' | 'Graded';
@@ -536,6 +539,36 @@ export interface ChildOverview {
   averageGradePercent: number | null;
   latestGrades: GradeEntry[];
   overduePayments: number;
+  outstandingBalance: number;
+  canPayOnline: boolean;
+}
+
+// --- Online payments (payer-facing) ---
+
+export interface PayableContext {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  outstandingBalance: number;
+  currencyCode: string;
+  canPayOnline: boolean;
+}
+
+export interface PaymentInitiation {
+  reference: string;
+  checkoutUrl: string;
+  amount: number;
+  currencyCode: string;
+  status: string;
+  expiresAtUtc: string;
+}
+
+export interface PaymentStatusInfo {
+  reference: string;
+  status: string;
+  amount: number;
+  currencyCode: string;
+  paidAtUtc: string | null;
 }
 
 export interface ParentDashboard {

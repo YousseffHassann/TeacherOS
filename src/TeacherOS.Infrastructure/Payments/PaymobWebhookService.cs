@@ -18,6 +18,7 @@ public sealed class PaymobWebhookService(
     IPaymentGateway gateway,
     IPaymentGatewayCredentialProvider credentials,
     IExecutionContextOverride executionContext,
+    Application.Notifications.INotificationService notifications,
     IClock clock,
     ILogger<PaymobWebhookService> logger) : IPaymobWebhookService
 {
@@ -142,7 +143,6 @@ public sealed class PaymobWebhookService(
         try
         {
             await db.SaveChangesAsync(ct);
-            return WebhookProcessResult.Credited;
         }
         catch (DbUpdateException)
         {
@@ -151,6 +151,18 @@ public sealed class PaymobWebhookService(
             db.ChangeTracker.Clear();
             return WebhookProcessResult.Duplicate;
         }
+
+        // Receipt is best-effort: a messaging hiccup must never undo a committed payment.
+        try
+        {
+            await notifications.SendPaymentReceiptAsync(
+                intent.StudentId, transaction.Amount, intent.CurrencyCode, result.GatewayTransactionId, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Payment receipt notification failed for intent {IntentId}", intent.Id);
+        }
+        return WebhookProcessResult.Credited;
     }
 
     private async Task<WebhookProcessResult> RecordReversalAsync(

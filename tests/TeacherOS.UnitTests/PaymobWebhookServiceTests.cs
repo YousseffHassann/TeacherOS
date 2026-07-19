@@ -17,6 +17,7 @@ public class PaymobWebhookServiceTests : IDisposable
     private readonly FakeClock _clock = new();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly PaymentIntent _intent;
+    private readonly FakeNotificationService _notifications = new();
     private readonly PaymobWebhookService _service;
 
     private sealed class FakeCredentialProvider(PaymentGatewayCredentials creds) : IPaymentGatewayCredentialProvider
@@ -56,7 +57,7 @@ public class PaymobWebhookServiceTests : IDisposable
         var gateway = new PaymobPaymentGateway(new HttpClient(), Options.Create(new PaymobOptions()));
         _service = new PaymobWebhookService(
             _db.Context, gateway, new FakeCredentialProvider(creds),
-            new ExecutionContextOverride(), _clock, NullLogger<PaymobWebhookService>.Instance);
+            new ExecutionContextOverride(), _notifications, _clock, NullLogger<PaymobWebhookService>.Instance);
     }
 
     private PaymobTestData.Fields Success(long id = 123456789) =>
@@ -78,6 +79,8 @@ public class PaymobWebhookServiceTests : IDisposable
         Assert.Equal("123456789", tx.GatewayTransactionId);
         Assert.Equal(_intent.Id, tx.PaymentIntentId);
         Assert.Equal(PaymentIntentStatus.Paid, _intent.Status);
+        // A receipt is sent to the family on a cleared payment.
+        Assert.Contains(_notifications.Receipts, r => r.StudentId == _intent.StudentId && r.Amount == 50m);
     }
 
     [Fact]

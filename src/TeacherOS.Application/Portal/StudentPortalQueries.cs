@@ -21,7 +21,10 @@ public sealed record StudentDashboardDto(
     int UpcomingExams,
     int PublishedLessons,
     decimal? AverageGradePercent,
-    StudentAttendanceSummaryDto Attendance);
+    StudentAttendanceSummaryDto Attendance,
+    decimal OutstandingBalance,
+    string CurrencyCode,
+    bool CanPayOnline);
 
 public sealed record MyAssignmentDto(
     Guid Id, string Title, string CourseTitle, string? Instructions,
@@ -66,6 +69,7 @@ public sealed class StudentPortalQueries(
     ICurrentUser currentUser,
     IStudentQrCodeService qrCodes,
     IPaymentService payments,
+    IPaymobConfigService paymobConfig,
     IClock clock) : IStudentPortalQueries
 {
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
@@ -76,6 +80,8 @@ public sealed class StudentPortalQueries(
         var lessonsCount = (await GetMyLessonsAsync(ct)).Count;
         var grades = await gradeService.GetStudentSummaryAsync(student.Id, ct);
         var attendance = await attendanceService.GetStudentSummaryAsync(student.Id, ct);
+        var status = await payments.GetStudentStatusAsync(student.Id, ct);
+        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
         var now = clock.UtcNow;
 
         return new StudentDashboardDto(
@@ -85,7 +91,10 @@ public sealed class StudentPortalQueries(
             myExams.Count(e => e.MyStatus == "NotStarted" && (e.AvailableToUtc is null || e.AvailableToUtc > now)),
             lessonsCount,
             grades.AveragePercent,
-            attendance);
+            attendance,
+            status.Balance,
+            "EGP",
+            canPayOnline);
     }
 
     public async Task<IReadOnlyList<LessonListItemDto>> GetMyLessonsAsync(CancellationToken ct = default)
