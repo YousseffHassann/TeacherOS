@@ -89,7 +89,9 @@ public sealed record ChildOverviewDto(
     int MissingAssignments,
     decimal? AverageGradePercent,
     IReadOnlyList<GradeEntryDto> LatestGrades,
-    int OverduePayments); // payments land in Phase 6; shape is stable already
+    int OverduePayments,
+    decimal OutstandingBalance,
+    bool CanPayOnline);
 
 public sealed record ParentDashboardDto(string ParentName, IReadOnlyList<ChildOverviewDto> Children);
 
@@ -112,10 +114,12 @@ public sealed class ParentPortalQueries(
     IAttendanceService attendanceService,
     IGradeService gradeService,
     IPaymentService paymentService,
+    IPaymobConfigService paymobConfig,
     ICurrentUser currentUser) : IParentPortalQueries
 {
     public async Task<ParentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
     {
+        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
         var parent = await parents.Query()
             .FirstOrDefaultAsync(p => p.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No parent profile is linked to this account.", "لا يوجد ملف ولي أمر مرتبط بهذا الحساب."));
@@ -140,7 +144,9 @@ public sealed class ParentPortalQueries(
                 student.Id, student.FullName, student.FullNameAr, student.GradeLevel,
                 attendance, missing, grades.AveragePercent,
                 grades.Entries.Take(5).ToList(),
-                OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0)));
+                OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0),
+                OutstandingBalance: payments.Balance,
+                CanPayOnline: canPayOnline));
         }
 
         return new ParentDashboardDto(parent.FullName, children);

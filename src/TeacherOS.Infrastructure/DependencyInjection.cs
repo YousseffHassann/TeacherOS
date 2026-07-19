@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Infrastructure.Payments;
+using TeacherOS.Infrastructure.Security;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
@@ -35,6 +37,20 @@ public static class DependencyInjection
         });
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+        // Online payments (Paymob) — each center's own merchant secrets are encrypted at rest with
+        // AES-256-GCM under a master key taken from configuration/environment
+        // (Payments:KeyProtection). The keyed envelope survives redeploys and supports master-key
+        // rotation; Production requires a non-dev key (enforced by ProductionGuards).
+        services.Configure<SecretProtectionOptions>(configuration.GetSection(SecretProtectionOptions.SectionName));
+        services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+        services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
+
+        // Gateway adapter (typed HttpClient) + per-tenant credential resolution + webhook trust
+        // boundary. Each call uses the tenant's OWN decrypted creds — never global config.
+        services.AddHttpClient<IPaymentGateway, PaymobPaymentGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddScoped<IPaymentGatewayCredentialProvider, TenantPaymobCredentialProvider>();
+        services.AddScoped<Application.Payments.IPaymobWebhookService, PaymobWebhookService>();
 
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();
