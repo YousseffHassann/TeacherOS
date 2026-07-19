@@ -74,6 +74,7 @@ try
         }));
     builder.Services.AddHangfireServer();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -266,6 +267,11 @@ try
     // frontend is present; API, docs and health paths keep their real status codes.
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
         app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
+
+    // Online-payment reconciliation: only scheduled when the feature is enabled.
+    if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled"))
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.PaymobReconciliationJob>(
+            "paymob-reconciliation", j => j.RunAsync(CancellationToken.None), "*/10 * * * *");
 
     // Migrate + seed (demo data only outside Production)
     try

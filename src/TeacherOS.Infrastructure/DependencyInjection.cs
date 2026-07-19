@@ -50,6 +50,12 @@ public static class DependencyInjection
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
 
+        // Gateway adapter (typed HttpClient) + per-tenant credential resolution + webhook trust
+        // boundary. Each call uses the tenant's OWN decrypted creds — never global config.
+        services.AddHttpClient<IPaymentGateway, PaymobPaymentGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddScoped<IPaymentGatewayCredentialProvider, TenantPaymobCredentialProvider>();
+        services.AddScoped<Application.Payments.IPaymobWebhookService, PaymobWebhookService>();
+
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();
         services.AddSingleton<IClock, SystemClock>();
