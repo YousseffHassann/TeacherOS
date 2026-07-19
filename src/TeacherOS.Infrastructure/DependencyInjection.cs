@@ -1,7 +1,10 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Infrastructure.Payments;
+using TeacherOS.Infrastructure.Security;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
@@ -35,6 +38,17 @@ public static class DependencyInjection
         });
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+        // Online payments (Paymob) — encryption at rest for each center's own merchant secrets.
+        // The Data Protection key ring is PERSISTED TO THE DATABASE so it survives container
+        // redeploys; an ephemeral ring would orphan every encrypted tenant secret. Protecting the
+        // ring itself at rest (ProtectKeysWith* / KMS) is the deploy-time master-key decision —
+        // enforced for Production by ProductionGuards when payments are enabled.
+        services.AddDataProtection()
+            .SetApplicationName("TeacherOS")
+            .PersistKeysToDbContext<AppDbContext>();
+        services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+        services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
 
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();

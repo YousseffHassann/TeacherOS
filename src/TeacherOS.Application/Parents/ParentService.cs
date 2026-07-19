@@ -153,7 +153,7 @@ public sealed class ParentService(
     public async Task LinkToStudentAsync(Guid studentId, Guid parentId, LinkParentRequest request, CancellationToken ct = default)
     {
         // Both lookups run through tenant-scoped filters, so cross-tenant ids surface as 404.
-        _ = await students.GetByIdAsync(studentId, ct) ?? throw new NotFoundException(nameof(Student), studentId);
+        var student = await students.GetByIdAsync(studentId, ct) ?? throw new NotFoundException(nameof(Student), studentId);
         _ = await parents.GetByIdAsync(parentId, ct) ?? throw new NotFoundException(nameof(Parent), parentId);
 
         var exists = await links.Query().AnyAsync(l => l.StudentId == studentId && l.ParentId == parentId, ct);
@@ -162,6 +162,7 @@ public sealed class ParentService(
 
         await links.AddAsync(new StudentParent
         {
+            TenantId = student.TenantId,
             StudentId = studentId,
             ParentId = parentId,
             RelationshipType = request.RelationshipType,

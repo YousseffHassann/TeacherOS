@@ -216,6 +216,7 @@ public sealed class StudentService(
             if (!linked.Add(parentId)) continue;
             await parentLinks.AddAsync(new StudentParent
             {
+                TenantId = tenantId,
                 StudentId = student.Id,
                 ParentId = parentId,
                 RelationshipType = link.RelationshipType,

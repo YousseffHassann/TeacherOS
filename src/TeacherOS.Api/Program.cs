@@ -26,7 +26,9 @@ try
 
     builder.Host.UseSerilog((context, config) => config
         .ReadFrom.Configuration(context.Configuration)
-        .Enrich.FromLogContext());
+        .Enrich.FromLogContext()
+        // Defense-in-depth: mask secret-named properties if one of our objects is ever logged.
+        .Destructure.With(new SecretMaskingPolicy()));
 
     // Behind a reverse proxy (nginx/traefik), honor the original scheme/IP.
     builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
@@ -273,6 +275,22 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
+    }
+
+    // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant
+    // secrets. Runs after migration so the key table exists; fail fast only when payments are on.
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var protector = scope.ServiceProvider.GetRequiredService<ISecretProtector>();
+        const string probe = "teacheros-secret-protector-selftest";
+        if (protector.Unprotect(protector.Protect(probe)) != probe)
+            throw new InvalidOperationException("Secret protector round-trip returned a different value.");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Payment secret-protector self-test failed; encrypted tenant secrets may be unreadable.");
+        if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")) throw;
     }
 
     var license = app.Services.GetRequiredService<ILicenseService>().GetStatus();

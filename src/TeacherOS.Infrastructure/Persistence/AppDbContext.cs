@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Domain.Academics;
@@ -19,7 +20,7 @@ using TeacherOS.Domain.Tenancy;
 namespace TeacherOS.Infrastructure.Persistence;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvider tenantProvider)
-    : DbContext(options)
+    : DbContext(options), IDataProtectionKeyContext
 {
     private readonly ITenantProvider _tenantProvider = tenantProvider;
 
@@ -57,6 +58,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();
     public DbSet<StudentSubscription> StudentSubscriptions => Set<StudentSubscription>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<PaymobAccount> PaymobAccounts => Set<PaymobAccount>();
+    public DbSet<PaymentIntent> PaymentIntents => Set<PaymentIntent>();
+    public DbSet<PaymentGatewayEvent> PaymentGatewayEvents => Set<PaymentGatewayEvent>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
@@ -67,6 +71,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<QuestionTag> QuestionTags => Set<QuestionTag>();
+
+    /// <summary>Data Protection key ring, persisted here so encrypted tenant payment secrets stay
+    /// decryptable across container redeploys (<see cref="IDataProtectionKeyContext"/>).</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

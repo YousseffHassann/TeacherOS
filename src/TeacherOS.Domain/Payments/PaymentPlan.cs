@@ -65,5 +65,13 @@ public class PaymentTransaction : AuditableEntity, ITenantOwned
     public string? ReferenceNumber { get; set; }
     public string? Notes { get; set; }
 
+    // --- Online (gateway) payments. Null for offline/cash rows, which keep all current semantics. ---
+    /// <summary>The intent that produced this row (Phase B). A filtered-unique index over
+    /// credit rows (Amount &gt; 0) enforces at-most-one credit per intent.</summary>
+    public Guid? PaymentIntentId { get; set; }
+    /// <summary>Paymob obj.id — the hard idempotency key; filtered-unique so a duplicate webhook
+    /// collides on the constraint instead of double-crediting.</summary>
+    public string? GatewayTransactionId { get; set; }
+
     public Student? Student { get; set; }
 }
