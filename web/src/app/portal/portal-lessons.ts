@@ -97,6 +97,7 @@ export class PortalLessonsPage {
             <app-protected-player
               [resourceId]="resource.id"
               [resourceType]="resource.resourceType"
+              [pdfPreview]="resource.pdfPreview"
               [fileName]="resource.fileName"
             />
           </div>

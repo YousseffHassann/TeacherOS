@@ -42,6 +42,7 @@ public sealed class LessonResourceService(
     IRepository<Student> students,
     IUnitOfWork unitOfWork,
     IFileStorage fileStorage,
+    IDocumentPdfConverter pdfConverter,
     IStreamTokenService streamTokens,
     ICurrentUser currentUser,
     IPaymentService payments,
@@ -83,6 +84,11 @@ public sealed class LessonResourceService(
 
         var storedPath = await fileStorage.SaveAsync("lessons", extension, upload.Content, ct);
 
+        // Office documents can't be shown inline by a browser, so render a PDF alongside the
+        // original and serve that in the pdf.js viewer. Conversion is best-effort: if it is
+        // unavailable or fails, the upload still succeeds with only the original stored.
+        var pdfStoredPath = await TryRenderPdfAsync(known.Type, extension, storedPath, ct);
+
         var resource = new LessonResource
         {
             TenantId = lesson.TenantId,
@@ -90,12 +96,24 @@ public sealed class LessonResourceService(
             ResourceType = known.Type,
             FileName = Path.GetFileName(upload.FileName),
             StoredPath = storedPath,
+            PdfStoredPath = pdfStoredPath,
             ContentType = known.ContentType, // trusted mapping, not the client's header
             FileSizeBytes = upload.Length,
             SortOrder = await NextSortOrderAsync(lesson.Id, ct)
         };
-        await resources.AddAsync(resource, ct);
-        await unitOfWork.SaveChangesAsync(ct);
+        try
+        {
+            await resources.AddAsync(resource, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // Files are already on disk but no row will reference them; delete both so a failed
+            // or cancelled save never leaks storage (closes the original-file case too).
+            if (pdfStoredPath is not null) fileStorage.Delete(pdfStoredPath);
+            fileStorage.Delete(storedPath);
+            throw;
+        }
         return ToDto(resource);
     }
 
@@ -129,8 +147,21 @@ public sealed class LessonResourceService(
 
         if (resource.StoredPath is not null)
             fileStorage.Delete(resource.StoredPath);
+        if (resource.PdfStoredPath is not null)
+            fileStorage.Delete(resource.PdfStoredPath);
         resources.Remove(resource);
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Renders an Office document to PDF for viewing; returns null when not applicable or on failure.</summary>
+    private async Task<string?> TryRenderPdfAsync(LessonResourceType type, string extension, string storedPath, CancellationToken ct)
+    {
+        if (type != LessonResourceType.Document || !pdfConverter.CanConvert(extension))
+            return null;
+
+        await using var source = fileStorage.OpenRead(storedPath);
+        await using var pdf = await pdfConverter.ConvertToPdfAsync(source, extension, ct);
+        return pdf is null ? null : await fileStorage.SaveAsync("lessons", ".pdf", pdf, ct);
     }
 
     public async Task<ResourceAccessDto> GrantAccessAsync(Guid resourceId, CancellationToken ct = default)
@@ -163,12 +194,18 @@ public sealed class LessonResourceService(
             .FirstOrDefaultAsync(r => r.Id == resourceId, ct)
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
 
-        if (resource.StoredPath is null || !fileStorage.Exists(resource.StoredPath))
+        // Office documents are streamed as their rendered PDF so the pdf.js viewer can show
+        // them; everything else streams the original bytes.
+        var servePdf = resource.ResourceType == LessonResourceType.Document && resource.PdfStoredPath is not null;
+        var streamPath = servePdf ? resource.PdfStoredPath : resource.StoredPath;
+        var contentType = servePdf ? "application/pdf" : resource.ContentType ?? "application/octet-stream";
+
+        if (streamPath is null || !fileStorage.Exists(streamPath))
             throw new NotFoundException(nameof(LessonResource), resourceId);
 
         return new ResourceStream(
-            fileStorage.GetPhysicalPath(resource.StoredPath),
-            resource.ContentType ?? "application/octet-stream",
+            fileStorage.GetPhysicalPath(streamPath),
+            contentType,
             resource.FileName);
     }
 
@@ -223,5 +260,6 @@ public sealed class LessonResourceService(
     }
 
     private static LessonResourceDto ToDto(LessonResource r) => new(
-        r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes, r.ExternalUrl, r.SortOrder);
+        r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes, r.ExternalUrl, r.SortOrder,
+        PdfPreview: r.PdfStoredPath is not null);
 }

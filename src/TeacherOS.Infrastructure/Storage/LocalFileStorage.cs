@@ -40,6 +40,9 @@ public sealed class LocalFileStorage(IOptions<StorageOptions> options) : IFileSt
         return fullPath;
     }
 
+    public Stream OpenRead(string storedPath) =>
+        File.OpenRead(GetPhysicalPath(storedPath));
+
     public bool Exists(string storedPath) => File.Exists(GetPhysicalPath(storedPath));
 
     public void Delete(string storedPath)

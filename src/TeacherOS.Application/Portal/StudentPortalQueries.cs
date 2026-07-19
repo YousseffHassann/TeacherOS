@@ -130,7 +130,7 @@ public sealed class StudentPortalQueries(
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder)).ToList()))
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList()))
             .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException(nameof(Lesson), lessonId);
     }

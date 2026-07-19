@@ -64,6 +64,8 @@ public static class DependencyInjection
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
+        services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
+        services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
 
         // Outbound channels (each off unless configured) — replace the in-app-only
         // dispatcher; in-app rows are persisted by the notification service regardless.

@@ -12,6 +12,14 @@ import { TPipe } from '../../core/i18n';
 
 GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs';
 
+// Arabic (and other non-Latin) PDFs use CID-keyed fonts with predefined CMaps and
+// often rely on the 14 standard fonts. Without these asset URLs pdf.js can't map the
+// character codes to glyphs, so Arabic text renders as boxes/garbage while embedded
+// Latin subsets still work — the "English is fine, Arabic is corrupted" symptom.
+// Both directories are copied into the build by angular.json (relative, like the worker).
+const CMAP_URL = 'cmaps/';
+const STANDARD_FONT_DATA_URL = 'standard_fonts/';
+
 /**
  * Canvas-based PDF rendering (pdf.js) for protected lesson files. Unlike the
  * browser's built-in <iframe> viewer, there is no download/print toolbar and
@@ -65,7 +73,12 @@ export class PdfViewer implements OnDestroy {
     const run = ++this.renderRun;
     this.error.set(null);
     try {
-      const task = getDocument({ url });
+      const task = getDocument({
+        url,
+        cMapUrl: CMAP_URL,
+        cMapPacked: true,
+        standardFontDataUrl: STANDARD_FONT_DATA_URL,
+      });
       const doc = await task.promise;
       if (run !== this.renderRun) {
         void task.destroy();
