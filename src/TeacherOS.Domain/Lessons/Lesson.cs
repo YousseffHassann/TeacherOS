@@ -46,6 +46,12 @@ public class LessonResource : AuditableEntity, ITenantOwned
     public required string FileName { get; set; }
     /// <summary>Random storage-relative path; never derived from user input.</summary>
     public string? StoredPath { get; set; }
+    /// <summary>
+    /// For Office documents: storage-relative path of the PDF rendered from the original
+    /// (via LibreOffice) so it can be shown in the protected pdf.js viewer. Null when the
+    /// resource is not an Office document or conversion was unavailable/failed.
+    /// </summary>
+    public string? PdfStoredPath { get; set; }
     public string? ContentType { get; set; }
     public long? FileSizeBytes { get; set; }
     /// <summary>For <see cref="LessonResourceType.Link"/> resources (e.g. YouTube).</summary>

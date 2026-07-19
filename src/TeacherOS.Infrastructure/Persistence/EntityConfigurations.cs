@@ -220,6 +220,7 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.ResourceType).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.FileName).HasMaxLength(300);
         b.Property(x => x.StoredPath).HasMaxLength(500);
+        b.Property(x => x.PdfStoredPath).HasMaxLength(500);
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
         b.HasIndex(x => x.LessonId);
