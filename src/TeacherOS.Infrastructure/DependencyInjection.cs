@@ -1,5 +1,3 @@
-using Azure.Identity;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,20 +38,12 @@ public static class DependencyInjection
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
-        // Online payments (Paymob) — encryption at rest for each center's own merchant secrets.
-        // The Data Protection key ring is PERSISTED TO THE DATABASE so it survives container
-        // redeploys; an ephemeral ring would orphan every encrypted tenant secret. The ring itself
-        // is PROTECTED AT REST by an Azure Key Vault key (envelope encryption) whenever a key id is
-        // configured, so a DB/backup leak cannot decrypt tenant secrets. In local dev the key id is
-        // absent and the ring is unprotected; Production with payments enabled requires it
-        // (enforced by ProductionGuards).
-        var dataProtection = services.AddDataProtection()
-            .SetApplicationName("TeacherOS")
-            .PersistKeysToDbContext<AppDbContext>();
-        var keyVaultKeyId = configuration["Payments:KeyProtection:KeyVaultKeyId"];
-        if (!string.IsNullOrWhiteSpace(keyVaultKeyId))
-            dataProtection.ProtectKeysWithAzureKeyVault(new Uri(keyVaultKeyId), new DefaultAzureCredential());
-        services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+        // Online payments (Paymob) — each center's own merchant secrets are encrypted at rest with
+        // AES-256-GCM under a master key taken from configuration/environment
+        // (Payments:KeyProtection). The keyed envelope survives redeploys and supports master-key
+        // rotation; Production requires a non-dev key (enforced by ProductionGuards).
+        services.Configure<SecretProtectionOptions>(configuration.GetSection(SecretProtectionOptions.SectionName));
+        services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
         services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
 
         // Gateway adapter (typed HttpClient) + per-tenant credential resolution + webhook trust

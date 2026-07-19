@@ -41,20 +41,6 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.CreateTable(
-                name: "DataProtectionKeys",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    FriendlyName = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Xml = table.Column<string>(type: "nvarchar(max)", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_DataProtectionKeys", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "PaymentIntents",
                 columns: table => new
                 {
@@ -263,9 +249,6 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
             migrationBuilder.DropForeignKey(
                 name: "FK_PaymentTransactions_PaymentIntents_PaymentIntentId",
                 table: "PaymentTransactions");
-
-            migrationBuilder.DropTable(
-                name: "DataProtectionKeys");
 
             migrationBuilder.DropTable(
                 name: "PaymentGatewayEvents");
