@@ -56,6 +56,7 @@ import {
   StudentQrCode,
   Subject,
   TeacherDashboard,
+  TeacherStatistics,
   WhatsAppSettings,
   DocumentUpload,
   QuestionSummary,
@@ -758,6 +759,10 @@ export class DashboardApi {
 
   teacher(): Observable<TeacherDashboard> {
     return this.http.get<TeacherDashboard>(`${environment.apiUrl}/dashboard/teacher`);
+  }
+
+  teacherStatistics(): Observable<TeacherStatistics> {
+    return this.http.get<TeacherStatistics>(`${environment.apiUrl}/dashboard/teacher/statistics`);
   }
 }
 

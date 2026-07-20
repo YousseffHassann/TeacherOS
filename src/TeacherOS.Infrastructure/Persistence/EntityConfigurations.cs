@@ -384,6 +384,10 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
         b.HasIndex(x => x.StudentId);
         b.HasIndex(x => x.TenantId);
+        // Dashboard revenue aggregates range-scan on (TenantId, PaymentDateUtc); covering
+        // Amount + PaymentIntentId lets them run without per-row key lookups.
+        b.HasIndex(x => new { x.TenantId, x.PaymentDateUtc })
+            .IncludeProperties(x => new { x.Amount, x.PaymentIntentId });
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         // At most one credit per gateway transaction / per intent (offline rows keep both NULL and
         // are excluded by the filter). The per-intent guard is scoped to credit rows so a later

@@ -33,6 +33,13 @@
   --ok: #2e8b57;      --ok-bg: #e9f6ee;
   --warn: #9a6800;    --warn-bg: #fcedbf;
 
+  /* charts (validated: CVD-safe pair, >=3:1 on --card in both themes) */
+  --chart-1: #e2662e;             /* series 1 - brand orange (cash) */
+  --chart-2: #2e6da4;             /* series 2 - dusk blue (online) */
+  --chart-1-soft: rgba(226, 102, 46, 0.10);
+  --chart-2-soft: rgba(46, 109, 164, 0.10);
+  --chart-grid: #f0e6d2;          /* hairline gridline on the white card */
+
   /* sidebar (dusk blue - the palette's sky, deepened; gold + coral pop on it) */
   --side-bg: #1b3a5c;
   --side-bg-2: #122841;
@@ -75,6 +82,12 @@
   --danger: #f1848d;  --danger-bg: rgba(212, 73, 76, 0.18);
   --ok: #6fcf97;      --ok-bg: rgba(46, 139, 87, 0.18);
   --warn: #fecc64;    --warn-bg: rgba(254, 204, 100, 0.16);
+
+  --chart-1: #e2662e;
+  --chart-2: #4a90d9;
+  --chart-1-soft: rgba(226, 102, 46, 0.14);
+  --chart-2-soft: rgba(74, 144, 217, 0.14);
+  --chart-grid: #1e3550;
 
   --side-bg: #0e2138;
   --side-bg-2: #081627;
@@ -391,6 +404,10 @@ tr:hover .badge { transform: scale(1.06); }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* Staggered fill-mode animations hold their invisible "from" state for the
+       whole delay - zero the delays too or content pops in one card at a time. */
+    transition-delay: 0s !important;
+    animation-delay: 0s !important;
   }
 }
 

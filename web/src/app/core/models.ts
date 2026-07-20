@@ -123,6 +123,38 @@ export interface TeacherDashboard {
   license: LicenseStatus;
 }
 
+export interface RevenuePoint {
+  date: string; // yyyy-MM-dd (UTC day)
+  cash: number;
+  online: number;
+}
+
+export interface MonthlyRevenuePoint {
+  year: number;
+  month: number; // 1-12
+  cash: number;
+  online: number;
+}
+
+export interface CourseEnrollment {
+  courseId: string;
+  courseTitle: string;
+  activeStudents: number;
+}
+
+export interface TeacherStatistics {
+  revenueToday: number;
+  revenueYesterday: number;
+  revenueThisMonth: number;
+  revenueLastMonth: number;
+  attendanceRate30d: number;
+  activeGroups: number;
+  newStudents30d: number;
+  dailyRevenue: RevenuePoint[];
+  monthlyRevenue: MonthlyRevenuePoint[];
+  studentsPerCourse: CourseEnrollment[];
+}
+
 /** RFC 9457 ProblemDetails as returned by the API's global exception handler. */
 export interface ApiProblem {
   title?: string;
