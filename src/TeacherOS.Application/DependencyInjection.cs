@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IStudentQrCodeService, StudentQrCodeService>();
         services.AddScoped<IParentService, ParentService>();
         services.AddScoped<ITeacherDashboardService, TeacherDashboardService>();
+        services.AddScoped<ITeacherStatisticsService, TeacherStatisticsService>();
         services.AddScoped<ISubjectService, SubjectService>();
         services.AddScoped<ICourseService, CourseService>();
         services.AddScoped<IGroupService, GroupService>();

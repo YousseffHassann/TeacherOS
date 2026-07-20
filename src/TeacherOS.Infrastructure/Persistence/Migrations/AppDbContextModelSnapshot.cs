@@ -1467,6 +1467,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("TenantId", "PaymentDateUtc");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "PaymentDateUtc"), new[] { "Amount", "PaymentIntentId" });
+
                     b.ToTable("PaymentTransactions");
                 });
 
