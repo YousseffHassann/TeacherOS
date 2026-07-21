@@ -518,6 +518,12 @@ const EN: Record<string, string> = {
   'assistant.suggestOverdue': 'Who has overdue payments?',
   'assistant.suggestExam': 'Generate a 10-question algebra exam draft',
   'assistant.suggestStats': 'How is revenue this month?',
+  'assistant.micStart': 'Dictate with your voice',
+  'assistant.micStop': 'Stop listening',
+  'assistant.micListening': 'Listening… speak now',
+  'assistant.micDenied': 'Microphone access was blocked — allow it in your browser settings to dictate.',
+  'assistant.micNoSpeech': 'No speech detected — try again closer to the microphone.',
+  'assistant.micError': 'Voice input failed — check your microphone and try again.',
   'nav.questionBank': 'Question Bank',
 
   // Question bank & document extraction
@@ -1233,6 +1239,12 @@ const AR: Record<string, string> = {
   'assistant.suggestOverdue': 'من لديه مدفوعات متأخرة؟',
   'assistant.suggestExam': 'ولّد مسودة امتحان جبر من ١٠ أسئلة',
   'assistant.suggestStats': 'كيف الإيراد هذا الشهر؟',
+  'assistant.micStart': 'الإملاء بالصوت',
+  'assistant.micStop': 'إيقاف الاستماع',
+  'assistant.micListening': 'أستمع إليك… تحدث الآن',
+  'assistant.micDenied': 'تم حظر الوصول إلى الميكروفون — اسمح به من إعدادات المتصفح للإملاء.',
+  'assistant.micNoSpeech': 'لم يتم رصد أي كلام — حاول مرة أخرى بالقرب من الميكروفون.',
+  'assistant.micError': 'فشل الإدخال الصوتي — تحقق من الميكروفون وحاول مجددًا.',
   'nav.questionBank': 'بنك الأسئلة',
 
   // Question bank & document extraction
