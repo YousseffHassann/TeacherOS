@@ -105,6 +105,22 @@ public static class DependencyInjection
         services.AddSingleton<IAiCompletionProvider>(sp =>
             BuildCompletion(sp, sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
+        // Assistant chat (multi-turn + tool calling). Anthropic and OpenAI-compatible hosts
+        // speak their native tools format; Gemini keys ride Google's OpenAI-compatible
+        // endpoint; no key → offline stub.
+        services.AddSingleton<IAiChatProvider>(sp =>
+        {
+            var aiOptions = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>();
+            return aiOptions.Value.ResolveProvider() switch
+            {
+                "anthropic" => new AnthropicChatProvider(aiOptions),
+                "gemini" => new OpenAiChatProvider(aiOptions,
+                    "https://generativelanguage.googleapis.com/v1beta/openai"),
+                "openai" => new OpenAiChatProvider(aiOptions),
+                _ => new StubChatProvider(),
+            };
+        });
+
         // The question-bank document pipeline (extraction + embeddings + OCR) can run on a
         // dedicated provider via the QuestionBankAi section — e.g. Gemini, which unlike Groq
         // offers larger free limits and an embeddings API. Absent that section it reuses the

@@ -235,6 +235,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/ai/ai-tools-page').then((m) => m.AiToolsPage),
       },
       {
+        path: 'assistant',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assistant/assistant-page').then((m) => m.AssistantPage),
+      },
+      {
         path: 'question-bank',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },

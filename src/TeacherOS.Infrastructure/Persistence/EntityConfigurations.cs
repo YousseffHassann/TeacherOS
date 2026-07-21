@@ -496,6 +496,43 @@ public class AiGenerationConfiguration : IEntityTypeConfiguration<AiGeneration>
     }
 }
 
+public class AiConversationConfiguration : IEntityTypeConfiguration<AiConversation>
+{
+    public void Configure(EntityTypeBuilder<AiConversation> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.HasIndex(x => new { x.TenantId, x.UserId, x.LastMessageAtUtc });
+        b.HasMany(x => x.Messages).WithOne(m => m.Conversation!)
+            .HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class AiMessageConfiguration : IEntityTypeConfiguration<AiMessage>
+{
+    public void Configure(EntityTypeBuilder<AiMessage> b)
+    {
+        b.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.ModelName).HasMaxLength(100);
+        // Unique: concurrent writers to one conversation must fail loudly rather than
+        // interleave turns into a provider-invalid history.
+        b.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
+    }
+}
+
+public class AiToolExecutionConfiguration : IEntityTypeConfiguration<AiToolExecution>
+{
+    public void Configure(EntityTypeBuilder<AiToolExecution> b)
+    {
+        b.Property(x => x.ToolCallId).HasMaxLength(100);
+        b.Property(x => x.ToolName).HasMaxLength(100);
+        // Concurrency token: two concurrent approvals of the same pending action race on
+        // the Pending -> Executing transition; the loser gets a concurrency conflict.
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsConcurrencyToken();
+        b.Property(x => x.ErrorMessage).HasMaxLength(2000);
+        b.HasIndex(x => new { x.TenantId, x.ConversationId });
+    }
+}
+
 public class StudentQrCodeConfiguration : IEntityTypeConfiguration<StudentQrCode>
 {
     public void Configure(EntityTypeBuilder<StudentQrCode> b)

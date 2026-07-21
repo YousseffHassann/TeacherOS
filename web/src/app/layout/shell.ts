@@ -44,7 +44,8 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
-          <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }} ✨</a>
+          <a routerLink="/assistant" routerLinkActive="active">{{ 'nav.assistant' | t }} ✨</a>
+          <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }}</a>
           <a routerLink="/question-bank" routerLinkActive="active">{{ 'nav.questionBank' | t }}</a>
           <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
           @if (auth.hasRole('PlatformAdmin')) {

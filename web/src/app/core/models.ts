@@ -123,6 +123,38 @@ export interface TeacherDashboard {
   license: LicenseStatus;
 }
 
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  lastMessageAtUtc: string;
+}
+
+export interface AssistantAction {
+  toolName: string;
+  summary: string;
+  entityRoute: string | null;
+  status: 'PendingConfirmation' | 'Succeeded' | 'Failed' | 'Rejected';
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'User' | 'Assistant';
+  text: string;
+  actions: AssistantAction[];
+  createdAtUtc: string;
+}
+
+export interface PendingAction {
+  executionIds: string[];
+  description: string;
+}
+
+export interface AssistantThread {
+  conversationId: string;
+  messages: AssistantMessage[];
+  pending: PendingAction | null;
+}
+
 export interface RevenuePoint {
   date: string; // yyyy-MM-dd (UTC day)
   cash: number;
