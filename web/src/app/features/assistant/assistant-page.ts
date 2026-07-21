@@ -1,9 +1,10 @@
-import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AssistantApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
+import { SpeechService } from '../../core/speech';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, PendingAction } from '../../core/models';
 
@@ -40,7 +41,7 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
               <p class="muted">{{ 'assistant.emptyHint' | t }}</p>
               <div class="suggestions">
                 @for (s of suggestionKeys; track s) {
-                  <button type="button" class="suggestion" (click)="draft.set(i18n.t(s))">{{ s | t }}</button>
+                  <button type="button" class="suggestion" (click)="setDraft(i18n.t(s))">{{ s | t }}</button>
                 }
               </div>
             </div>
@@ -93,9 +94,22 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
           }
         </div>
 
+        @if (speech.error(); as se) {
+          <div class="mic-error muted" role="status" aria-live="polite">
+            {{ (se === 'denied' ? 'assistant.micDenied' : se === 'no-speech' ? 'assistant.micNoSpeech' : 'assistant.micError') | t }}
+          </div>
+        }
         <div class="composer">
+          @if (speech.supported()) {
+            <button type="button" class="icon-btn mic" [class.listening]="speech.listening()"
+                    (click)="toggleMic()" [disabled]="busy()"
+                    [attr.aria-label]="'assistant.micStart' | t"
+                    [title]="(speech.listening() ? 'assistant.micStop' : 'assistant.micStart') | t"
+                    [attr.aria-pressed]="speech.listening()">🎤</button>
+          }
           <textarea rows="2" [(ngModel)]="draftValue" (keydown)="onKeydown($event)"
-                    [placeholder]="'assistant.placeholder' | t" [disabled]="busy()"></textarea>
+                    [placeholder]="(speech.listening() ? 'assistant.micListening' : 'assistant.placeholder') | t"
+                    [disabled]="busy()"></textarea>
           <button class="btn send" (click)="send()" [disabled]="busy() || !draft().trim()">
             {{ 'assistant.send' | t }}
           </button>
@@ -178,7 +192,17 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
     .typing i:nth-child(3) { animation-delay: 0.3s; }
     @keyframes typing-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-5px); opacity: 1; } }
 
-    .composer { display: flex; gap: 0.6rem; padding: 0.9rem; border-top: 1px solid var(--line); }
+    .composer { display: flex; gap: 0.6rem; padding: 0.9rem; border-top: 1px solid var(--line); align-items: flex-end; }
+    .mic { flex: none; font-size: 1.05rem; }
+    .mic.listening {
+      border-color: var(--danger); background: var(--danger-bg);
+      animation: mic-pulse 1.4s ease-in-out infinite;
+    }
+    @keyframes mic-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 var(--danger-bg); }
+      50% { box-shadow: 0 0 0 6px transparent; }
+    }
+    .mic-error { padding: 0 1rem 0.4rem; font-size: 0.82rem; }
     .composer textarea {
       flex: 1; resize: none; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
       padding: 0.6rem 0.8rem; font-family: inherit; font-size: 0.95rem; background: var(--card); color: var(--ink);
@@ -199,6 +223,7 @@ export class AssistantPage {
   private readonly api = inject(AssistantApi);
   private readonly dialog = inject(DialogService);
   protected readonly i18n = inject(I18n);
+  protected readonly speech = inject(SpeechService);
 
   protected readonly conversations = signal<ConversationSummary[]>([]);
   protected readonly conversationId = signal<string | null>(null);
@@ -222,9 +247,23 @@ export class AssistantPage {
 
   // ngModel needs a settable property; keep the signal as the source of truth.
   protected get draftValue(): string { return this.draft(); }
-  protected set draftValue(value: string) { this.draft.set(value); }
+  protected set draftValue(value: string) {
+    this.draft.set(value);
+    // A manual edit while dictating becomes the new base so interim results
+    // append to it instead of overwriting what was typed.
+    if (this.speech.listening()) this.dictationBase = value;
+  }
+
+  /** Draft content at dictation start; interim results render appended to it. */
+  private dictationBase = '';
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.speech.abort());
+    // Stream interim recognition into the composer, appended to what was typed.
+    effect(() => {
+      const interim = this.speech.interim();
+      if (this.speech.listening() && interim) this.draft.set(this.joinDictation(this.dictationBase, interim));
+    });
     this.reloadConversations();
     // Keep the newest message in view whenever the thread grows.
     effect(() => {
@@ -276,6 +315,27 @@ export class AssistantPage {
     });
   }
 
+  protected setDraft(value: string): void {
+    this.draftValue = value;
+  }
+
+  protected toggleMic(): void {
+    if (this.speech.listening()) {
+      this.speech.stop();
+      return;
+    }
+    this.dictationBase = this.draft();
+    const lang = this.i18n.lang() === 'ar' ? 'ar-EG' : 'en-US';
+    this.speech.start(lang, (final) => {
+      this.dictationBase = this.joinDictation(this.dictationBase, final);
+      this.draft.set(this.dictationBase);
+    });
+  }
+
+  private joinDictation(base: string, text: string): string {
+    return base.length === 0 || base.endsWith(' ') ? base + text : `${base} ${text}`;
+  }
+
   protected onKeydown(event: KeyboardEvent): void {
     if (event.isComposing) return; // IME commit must not send
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -287,6 +347,8 @@ export class AssistantPage {
   protected send(): void {
     const text = this.draft().trim();
     if (!text || this.busy()) return;
+    if (this.speech.listening()) this.speech.abort();
+    this.dictationBase = '';
     const epoch = this.epoch;
     const optimisticId = `local-${Date.now()}`;
     this.draft.set('');
