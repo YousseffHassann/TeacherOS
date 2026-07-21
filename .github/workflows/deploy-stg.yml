@@ -10,6 +10,9 @@ jobs:
   build_and_deploy:
     runs-on: windows-latest
     environment: staging
+    # A hung build step should fail in minutes, not burn the 6-hour default
+    # (ng build once completed but never exited and sat for 5 hours).
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
