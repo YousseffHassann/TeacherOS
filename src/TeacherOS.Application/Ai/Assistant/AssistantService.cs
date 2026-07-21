@@ -45,6 +45,7 @@ public sealed class AssistantService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
+    IAssistantProgressNotifier progress,
     IValidator<SendAssistantMessageRequest> sendValidator) : IAssistantService
 {
     /// <summary>Provider round-trips per teacher message — a runaway-loop backstop.</summary>
@@ -200,6 +201,8 @@ public sealed class AssistantService(
         for (var iteration = 0; iteration < MaxIterations; iteration++)
         {
             var turns = await BuildTurnsAsync(conversation.Id, ct);
+            await progress.NotifyAsync(conversation.UserId,
+                new AssistantProgressUpdate(conversation.Id, "thinking", null, null), ct);
             var response = await chat.ChatAsync(
                 new AiChatRequest(BuildSystemPrompt(), turns, definitions), ct);
 
@@ -258,6 +261,31 @@ public sealed class AssistantService(
 
     private async Task<AiToolResult> ExecuteCallAsync(AiToolExecution execution, CancellationToken ct)
     {
+        var result = await ExecuteCallCoreAsync(execution, ct);
+        await progress.NotifyAsync(execution.RequestedByUserId, new AssistantProgressUpdate(
+            execution.ConversationId,
+            execution.Status == AiToolExecutionStatus.Succeeded ? "tool_done" : "tool_failed",
+            execution.ToolName,
+            SummaryOf(new AiToolCall(execution.ToolCallId, execution.ToolName, execution.ArgumentsJson), execution)), ct);
+        return result;
+    }
+
+    private async Task<AiToolResult> ExecuteCallCoreAsync(AiToolExecution execution, CancellationToken ct)
+    {
+        if (Tools.TryGetValue(execution.ToolName, out var runningTool))
+        {
+            string runningSummary;
+            try
+            {
+                using var runningArgs = JsonDocument.Parse(
+                    string.IsNullOrWhiteSpace(execution.ArgumentsJson) ? "{}" : execution.ArgumentsJson);
+                runningSummary = runningTool.Summarize(runningArgs.RootElement);
+            }
+            catch (JsonException) { runningSummary = execution.ToolName; }
+            await progress.NotifyAsync(execution.RequestedByUserId, new AssistantProgressUpdate(
+                execution.ConversationId, "tool_running", execution.ToolName, runningSummary), ct);
+        }
+
         if (!Tools.TryGetValue(execution.ToolName, out var tool))
         {
             execution.Status = AiToolExecutionStatus.Failed;

@@ -3,6 +3,8 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { AssistantHub } from './assistant-hub';
+import { DocumentProcessingHub } from './document-processing-hub';
 import { AuthResponse, TelegramLinkCode, TelegramStatus, UserSummary } from './models';
 import { TokenStore } from './token-store';
 import { I18n } from './i18n';
@@ -13,6 +15,8 @@ export class AuthService {
   private readonly store = inject(TokenStore);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
+  private readonly assistantHub = inject(AssistantHub);
+  private readonly documentHub = inject(DocumentProcessingHub);
 
   private readonly userSignal = signal<UserSummary | null>(this.store.user);
 
@@ -63,6 +67,10 @@ export class AuthService {
     }
     this.store.clear();
     this.userSignal.set(null);
+    // SignalR sockets authenticated as this user must not survive into the next
+    // session — a stale connection would keep receiving the OLD user's pushes.
+    void this.assistantHub.stop();
+    void this.documentHub.stop();
     void this.router.navigateByUrl('/login');
   }
 
