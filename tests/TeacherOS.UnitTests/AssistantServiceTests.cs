@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Academics;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Ai.Assistant;
@@ -20,6 +21,18 @@ internal sealed class FakeChatProvider : IAiChatProvider
         if (Script.Count == 0)
             return Task.FromResult(new AiChatResponse("Done.", [], "fake-model"));
         return Task.FromResult(Script.Dequeue());
+    }
+}
+
+/// <summary>Records every progress push for assertions.</summary>
+internal sealed class FakeProgressNotifier : IAssistantProgressNotifier
+{
+    public List<AssistantProgressUpdate> Updates { get; } = [];
+
+    public Task NotifyAsync(Guid userId, AssistantProgressUpdate update, CancellationToken ct = default)
+    {
+        Updates.Add(update);
+        return Task.CompletedTask;
     }
 }
 
@@ -65,6 +78,7 @@ public class AssistantServiceTests : IDisposable
     private readonly FakeWriteTool _writeTool = new();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly FakeCurrentUser _user;
+    private readonly FakeProgressNotifier _progress = new();
     private readonly AssistantService _service;
 
     public AssistantServiceTests()
@@ -76,7 +90,7 @@ public class AssistantServiceTests : IDisposable
         _service = new AssistantService(
             _db.Repo<AiConversation>(), _db.Repo<AiMessage>(), _db.Repo<AiToolExecution>(),
             [_readTool, _writeTool, new ListSubjectsTool(subjectService), new CreateSubjectTool(subjectService)],
-            _chat, _db.UnitOfWork, _user, _clock,
+            _chat, _db.UnitOfWork, _user, _clock, _progress,
             new SendAssistantMessageRequestValidator());
     }
 
@@ -112,6 +126,9 @@ public class AssistantServiceTests : IDisposable
         Assert.Equal("Succeeded", action.Status);
         // The tool result went back to the model on the second call.
         Assert.Contains(_chat.Requests[^1].Turns, t => t.Role == AiChatRole.Tool);
+        // Live progress: thinking -> tool_running -> tool_done -> thinking (final round-trip).
+        Assert.Equal(["thinking", "tool_running", "tool_done", "thinking"],
+            _progress.Updates.Select(u => u.Kind).ToArray());
     }
 
     [Fact]

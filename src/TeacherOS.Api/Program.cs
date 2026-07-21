@@ -85,6 +85,7 @@ try
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
     builder.Services.AddScoped<IDocumentProcessingNotifier, SignalRDocumentProcessingNotifier>();
+    builder.Services.AddScoped<IAssistantProgressNotifier, SignalRAssistantProgressNotifier>();
 
     // MVC + JSON
     builder.Services.AddControllers().AddJsonOptions(options =>
@@ -267,6 +268,7 @@ try
     app.MapControllers();
     app.MapHealthChecks("/health");
     app.MapHub<DocumentProcessingHub>("/hubs/document-processing");
+    app.MapHub<AssistantHub>("/hubs/assistant");
 
     // Job monitoring UI — development only (the dashboard has no auth wired here).
     if (app.Environment.IsDevelopment())

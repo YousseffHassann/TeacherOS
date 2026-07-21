@@ -2,11 +2,13 @@ import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, vi
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AssistantApi } from '../../core/api.services';
+import { AssistantHub } from '../../core/assistant-hub';
 import { DialogService } from '../../core/dialog';
 import { SpeechService } from '../../core/speech';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, PendingAction } from '../../core/models';
+import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread, ConversationSummary, PendingAction } from '../../core/models';
 
 @Component({
   selector: 'app-assistant-page',
@@ -85,7 +87,15 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
 
           @if (busy()) {
             <div class="bubble-row">
-              <div class="bubble typing" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="bubble live-steps" role="status" aria-live="polite">
+                @for (step of liveSteps(); track $index) {
+                  <div class="live-step" [class.done]="step.kind === 'tool_done'" [class.fail]="step.kind === 'tool_failed'">
+                    <span aria-hidden="true">{{ step.kind === 'tool_done' ? '✓' : step.kind === 'tool_failed' ? '✕' : '⏳' }}</span>
+                    <span>{{ step.summary }}</span>
+                  </div>
+                }
+                <div class="typing" aria-hidden="true"><i></i><i></i><i></i></div>
+              </div>
             </div>
           }
 
@@ -183,7 +193,14 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
     .confirm-desc { margin: 0 0 0.7rem; white-space: pre-wrap; }
     .confirm-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
 
-    .typing { display: inline-flex; gap: 0.3rem; padding: 0.9rem 1rem; }
+    .live-steps { display: flex; flex-direction: column; gap: 0.3rem; }
+    .live-step {
+      display: flex; align-items: baseline; gap: 0.45rem; font-size: 0.85rem;
+      color: var(--ink-soft); animation: rise-in 0.2s ease both;
+    }
+    .live-step.done { color: var(--ok); }
+    .live-step.fail { color: var(--danger); }
+    .typing { display: inline-flex; gap: 0.3rem; padding: 0.4rem 0 0; }
     .typing i {
       width: 7px; height: 7px; border-radius: 50%; background: var(--ink-faint);
       animation: typing-bounce 1.2s ease-in-out infinite;
@@ -221,6 +238,7 @@ import { ApiProblem, AssistantMessage, AssistantThread, ConversationSummary, Pen
 })
 export class AssistantPage {
   private readonly api = inject(AssistantApi);
+  private readonly hub = inject(AssistantHub);
   private readonly dialog = inject(DialogService);
   protected readonly i18n = inject(I18n);
   protected readonly speech = inject(SpeechService);
@@ -230,6 +248,10 @@ export class AssistantPage {
   protected readonly messages = signal<AssistantMessage[]>([]);
   protected readonly pending = signal<PendingAction | null>(null);
   protected readonly busy = signal(false);
+  /** Steps pushed over SignalR while a send/approval is in flight. */
+  protected readonly liveSteps = signal<AssistantProgressUpdate[]>([]);
+  /** Conversation the current live feed belongs to (adopted for new conversations). */
+  private liveConversationId: string | null = null;
   protected readonly error = signal<string | null>(null);
   protected readonly draft = signal('');
   protected readonly listOpen = signal(false);
@@ -259,6 +281,31 @@ export class AssistantPage {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.speech.abort());
+    // Live progress is an enhancement: without a hub connection the feed stays
+    // quiet and only the typing dots show.
+    void this.hub.start();
+    this.hub.updates.pipe(takeUntilDestroyed()).subscribe((update) => {
+      if (!this.busy()) return;
+      // Only this thread's steps: all the user's tabs share one per-user group.
+      // A brand-new conversation has no id until the POST returns — adopt the
+      // first accepted update's id and filter the rest against it.
+      const current = this.conversationId() ?? this.liveConversationId;
+      if (current !== null && update.conversationId !== current) return;
+      this.liveConversationId = update.conversationId;
+      this.liveSteps.update((steps) => {
+        // A tool_done/tool_failed replaces its tool_running row; thinking dedupes.
+        if (update.kind === 'tool_done' || update.kind === 'tool_failed') {
+          for (let i = steps.length - 1; i >= 0; i--) {
+            if (steps[i].kind === 'tool_running' && steps[i].toolName === update.toolName) {
+              return [...steps.slice(0, i), update, ...steps.slice(i + 1)];
+            }
+          }
+        }
+        if (update.kind === 'thinking' && steps[steps.length - 1]?.kind === 'thinking') return steps;
+        if (update.kind === 'thinking') return steps; // dots already say "thinking"
+        return [...steps, update];
+      });
+    });
     // Stream interim recognition into the composer, appended to what was typed.
     effect(() => {
       const interim = this.speech.interim();
@@ -270,8 +317,15 @@ export class AssistantPage {
       this.messages();
       this.pending();
       this.busy();
+      this.liveSteps();
       const el = this.scroller()?.nativeElement;
       if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight }));
+    });
+    effect(() => {
+      if (!this.busy()) {
+        this.liveSteps.set([]);
+        this.liveConversationId = null;
+      }
     });
   }
 
