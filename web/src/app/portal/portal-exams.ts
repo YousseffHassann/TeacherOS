@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ExamsApi, StudentPortalApi } from '../core/api.services';
+import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
 import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
 
@@ -162,6 +163,7 @@ export class PortalExamTakePage implements OnDestroy {
   private readonly api = inject(ExamsApi);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
+  private readonly dialog = inject(DialogService);
 
   protected readonly attempt = signal<Attempt | null>(null);
   protected readonly result = signal<AttemptResult | null>(null);
@@ -182,8 +184,9 @@ export class PortalExamTakePage implements OnDestroy {
         },
         error: (response: HttpErrorResponse) => {
           const problem = response.error as ApiProblem | null;
-          alert(problem?.detail ?? 'Cannot start this exam.');
-          void this.router.navigateByUrl('/portal/exams');
+          void this.dialog
+            .alert({ message: problem?.detail ?? this.i18n.t('common.error') })
+            .then(() => this.router.navigateByUrl('/portal/exams'));
         },
       });
     });
@@ -196,8 +199,11 @@ export class PortalExamTakePage implements OnDestroy {
     return `${minutes}:${seconds}`;
   }
 
-  submit(confirmFirst = true): void {
-    if (confirmFirst && !confirm(this.i18n.t('sportal.confirmSubmit'))) return;
+  async submit(confirmFirst = true): Promise<void> {
+    if (confirmFirst && !(await this.dialog.confirm({ message: this.i18n.t('sportal.confirmSubmit') }))) return;
+    // The countdown keeps ticking while the confirm dialog is open — if it hit
+    // zero and auto-submitted meanwhile, don't submit a second time.
+    if (this.busy() || this.result()) return;
     this.busy.set(true);
 
     const payload = Object.entries(this.answers).map(([questionId, answer]) => ({
