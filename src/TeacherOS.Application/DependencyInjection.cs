@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using TeacherOS.Application.Academics;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Ai.Assistant;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
@@ -54,6 +55,25 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IAssistantService, AssistantService>();
+        // Assistant tool catalog — every IAssistantTool here becomes callable from the chat.
+        services.AddScoped<IAssistantTool, ListSubjectsTool>();
+        services.AddScoped<IAssistantTool, CreateSubjectTool>();
+        services.AddScoped<IAssistantTool, ListCoursesTool>();
+        services.AddScoped<IAssistantTool, CreateCourseTool>();
+        services.AddScoped<IAssistantTool, ListGroupsTool>();
+        services.AddScoped<IAssistantTool, CreateGroupTool>();
+        services.AddScoped<IAssistantTool, CreateLessonTool>();
+        services.AddScoped<IAssistantTool, SearchStudentsTool>();
+        services.AddScoped<IAssistantTool, CreateStudentTool>();
+        services.AddScoped<IAssistantTool, EnrollStudentsTool>();
+        services.AddScoped<IAssistantTool, GenerateExamDraftTool>();
+        services.AddScoped<IAssistantTool, CreateAssignmentDraftTool>();
+        services.AddScoped<IAssistantTool, SendAnnouncementTool>();
+        services.AddScoped<IAssistantTool, RecordPaymentTool>();
+        services.AddScoped<IAssistantTool, GetStudentPaymentStatusTool>();
+        services.AddScoped<IAssistantTool, ListOverduePaymentsTool>();
+        services.AddScoped<IAssistantTool, GetDashboardStatisticsTool>();
         // Extraction uses the keyed question-bank completion provider (e.g. Gemini),
         // registered in Infrastructure; it falls back to the shared provider when the
         // dedicated section is absent.

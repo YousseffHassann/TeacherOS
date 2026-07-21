@@ -55,6 +55,8 @@ import {
   StudentListItem,
   StudentQrCode,
   Subject,
+  AssistantThread,
+  ConversationSummary,
   TeacherDashboard,
   TeacherStatistics,
   WhatsAppSettings,
@@ -763,6 +765,33 @@ export class DashboardApi {
 
   teacherStatistics(): Observable<TeacherStatistics> {
     return this.http.get<TeacherStatistics>(`${environment.apiUrl}/dashboard/teacher/statistics`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class AssistantApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/assistant`;
+
+  conversations(page = 1, pageSize = 30): Observable<PagedResult<ConversationSummary>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<ConversationSummary>>(`${this.base}/conversations`, { params });
+  }
+
+  thread(conversationId: string): Observable<AssistantThread> {
+    return this.http.get<AssistantThread>(`${this.base}/conversations/${conversationId}`);
+  }
+
+  send(conversationId: string | null, text: string): Observable<AssistantThread> {
+    return this.http.post<AssistantThread>(`${this.base}/messages`, { conversationId, text });
+  }
+
+  resolvePending(executionIds: string[], approve: boolean): Observable<AssistantThread> {
+    return this.http.post<AssistantThread>(`${this.base}/pending`, { executionIds, approve });
+  }
+
+  deleteConversation(conversationId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/conversations/${conversationId}`);
   }
 }
 

@@ -63,6 +63,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
+    public DbSet<AiConversation> AiConversations => Set<AiConversation>();
+    public DbSet<AiMessage> AiMessages => Set<AiMessage>();
+    public DbSet<AiToolExecution> AiToolExecutions => Set<AiToolExecution>();
     public DbSet<DocumentUpload> DocumentUploads => Set<DocumentUpload>();
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<QuestionChoice> QuestionChoices => Set<QuestionChoice>();

@@ -498,6 +498,26 @@ const EN: Record<string, string> = {
   'reports.empty': 'No active groups yet.',
   // AI tools
   'nav.ai': 'AI Tools',
+  'nav.assistant': 'Assistant',
+  // assistant
+  'assistant.title': 'AI Assistant',
+  'assistant.newChat': '+ New chat',
+  'assistant.history': 'Chat history',
+  'assistant.noChats': 'No conversations yet',
+  'assistant.emptyTitle': 'What can I do for you?',
+  'assistant.emptyHint': 'I can create courses and lessons, add and enroll students, generate exams, send announcements, and answer questions about your center.',
+  'assistant.placeholder': 'Ask me anything, or tell me what to do…',
+  'assistant.send': 'Send',
+  'assistant.view': 'View',
+  'assistant.confirmTitle': 'The assistant wants to:',
+  'assistant.approve': 'Approve',
+  'assistant.decline': 'Decline',
+  'assistant.deleteChat': 'Delete this conversation?',
+  'assistant.rateLimited': 'Rate limit reached — try again in a minute.',
+  'assistant.suggestCourse': 'Create a Physics course for grade 12 with two groups',
+  'assistant.suggestOverdue': 'Who has overdue payments?',
+  'assistant.suggestExam': 'Generate a 10-question algebra exam draft',
+  'assistant.suggestStats': 'How is revenue this month?',
   'nav.questionBank': 'Question Bank',
 
   // Question bank & document extraction
@@ -1193,6 +1213,26 @@ const AR: Record<string, string> = {
   'reports.empty': 'لا توجد مجموعات نشطة بعد.',
   // AI tools
   'nav.ai': 'أدوات الذكاء الاصطناعي',
+  'nav.assistant': 'المساعد',
+  // assistant
+  'assistant.title': 'المساعد الذكي',
+  'assistant.newChat': '+ محادثة جديدة',
+  'assistant.history': 'سجل المحادثات',
+  'assistant.noChats': 'لا توجد محادثات بعد',
+  'assistant.emptyTitle': 'كيف أقدر أساعدك؟',
+  'assistant.emptyHint': 'أستطيع إنشاء كورسات ودروس، إضافة وتسجيل طلاب، توليد امتحانات، إرسال إعلانات، والإجابة عن أسئلة عن السنتر.',
+  'assistant.placeholder': 'اسألني أي شيء، أو اطلب مني تنفيذ مهمة…',
+  'assistant.send': 'إرسال',
+  'assistant.view': 'عرض',
+  'assistant.confirmTitle': 'يريد المساعد أن:',
+  'assistant.approve': 'موافقة',
+  'assistant.decline': 'رفض',
+  'assistant.deleteChat': 'حذف هذه المحادثة؟',
+  'assistant.rateLimited': 'تم بلوغ الحد الأقصى — حاول مرة أخرى بعد دقيقة.',
+  'assistant.suggestCourse': 'أنشئ كورس فيزياء للصف الثالث الثانوي بمجموعتين',
+  'assistant.suggestOverdue': 'من لديه مدفوعات متأخرة؟',
+  'assistant.suggestExam': 'ولّد مسودة امتحان جبر من ١٠ أسئلة',
+  'assistant.suggestStats': 'كيف الإيراد هذا الشهر؟',
   'nav.questionBank': 'بنك الأسئلة',
 
   // Question bank & document extraction
