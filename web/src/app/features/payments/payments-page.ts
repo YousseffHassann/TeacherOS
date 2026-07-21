@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PaymentsApi, StudentsApi } from '../../core/api.services';
+import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -176,6 +177,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
 })
 export class PaymentsPage {
   private readonly api = inject(PaymentsApi);
+  private readonly dialog = inject(DialogService);
   private readonly studentsApi = inject(StudentsApi);
   protected readonly i18n = inject(I18n);
 
@@ -254,8 +256,13 @@ export class PaymentsPage {
     });
   }
 
-  assignAll(plan: PaymentPlan): void {
-    if (!confirm(this.i18n.t('pay.assignAllConfirm').replace('{plan}', plan.name))) return;
+  async assignAll(plan: PaymentPlan): Promise<void> {
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('pay.assignAll'),
+      message: this.i18n.t('pay.assignAllConfirm').replace('{plan}', plan.name),
+      confirmText: this.i18n.t('pay.assignAll'),
+    });
+    if (!confirmed) return;
     this.busy.set(true);
     this.api.subscribeAll(plan.id).subscribe({
       next: (result) => {
