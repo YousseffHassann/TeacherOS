@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Academics;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Ai.Assistant;
@@ -56,6 +57,8 @@ public static class DependencyInjection
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
         services.AddScoped<IAssistantService, AssistantService>();
+        // Replaced by the SignalR implementation in the API host; no-op elsewhere.
+        services.AddScoped<IAssistantProgressNotifier, NullAssistantProgressNotifier>();
         // Assistant tool catalog — every IAssistantTool here becomes callable from the chat.
         services.AddScoped<IAssistantTool, ListSubjectsTool>();
         services.AddScoped<IAssistantTool, CreateSubjectTool>();

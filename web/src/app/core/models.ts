@@ -149,6 +149,13 @@ export interface PendingAction {
   description: string;
 }
 
+export interface AssistantProgressUpdate {
+  conversationId: string;
+  kind: 'thinking' | 'tool_running' | 'tool_done' | 'tool_failed';
+  toolName: string | null;
+  summary: string | null;
+}
+
 export interface AssistantThread {
   conversationId: string;
   messages: AssistantMessage[];
