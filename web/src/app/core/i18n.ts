@@ -44,6 +44,7 @@ const EN: Record<string, string> = {
   'common.remove': 'Remove',
   'common.done': 'Done',
   'common.cancel': 'Cancel',
+  'common.ok': 'OK',
   'common.error': 'Something went wrong.',
   // auth
   'auth.signin': 'Sign in',
@@ -738,6 +739,7 @@ const AR: Record<string, string> = {
   'common.remove': 'إزالة',
   'common.done': 'تم',
   'common.cancel': 'إلغاء',
+  'common.ok': 'حسنًا',
   'common.error': 'حدث خطأ ما.',
   // auth
   'auth.signin': 'تسجيل الدخول',
