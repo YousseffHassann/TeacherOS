@@ -193,7 +193,17 @@ export class StatTile {
  * Shared SVG chart styles (bar + line cards).                               *
  * ------------------------------------------------------------------------- */
 
-const SVG_CHART_STYLES = `
+/*
+ * Shared base + per-chart styles. Each component concatenates its OWN section
+ * onto the base so no two components in this file carry byte-identical
+ * `styles` strings. Two same-file components sharing one styles const was our
+ * reliable reproducer of angular-cli#33497 (esbuild-context teardown race in
+ * @angular/build 21.2.14-21.2.18: the build completes but the process never
+ * exits — it hung the stg deploy for 5 hours). The toolchain is pinned to
+ * 21.2.13 (last clean patch) until the upstream fix ships in a 21.x/22.1
+ * stable; keeping these strings distinct also sidesteps the race outright.
+ */
+const CHART_BASE_STYLES = `
     :host { display: block; }
     .chart-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
     .chart-head h3 { margin: 0; font-size: 1.02rem; flex: 1; }
@@ -212,28 +222,8 @@ const SVG_CHART_STYLES = `
     .axis { stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
     .tick { fill: var(--ink-faint); font-size: 11px; }
 
-    .bar { transform-box: fill-box; transform-origin: bottom; animation: bar-grow 0.5s ease both; animation-delay: calc(var(--i) * 14ms); }
-    @keyframes bar-grow { from { transform: scaleY(0); } }
-    .bar .cash { fill: var(--chart-1); }
-    .bar .online { fill: var(--chart-2); }
-
     .hit { fill: transparent; outline: none; }
     .hit.hovered, .hit:focus-visible { fill: var(--brand-soft); }
-
-    .crosshair { stroke: var(--ink-faint); stroke-width: 1; vector-effect: non-scaling-stroke; }
-    .band { animation: fade-in 0.6s ease 0.45s both; }
-    .band.cash { fill: var(--chart-1-soft); }
-    .band.online { fill: var(--chart-2-soft); }
-    .line {
-      fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
-      vector-effect: non-scaling-stroke;
-      stroke-dasharray: 1000; stroke-dashoffset: 1000; animation: line-draw 0.9s ease-out forwards;
-    }
-    .line.cash-edge { stroke: var(--chart-1); }
-    .line.total-edge { stroke: var(--chart-2); }
-    @keyframes line-draw { to { stroke-dashoffset: 0; } }
-    .dot { fill: var(--chart-2); stroke: var(--card); stroke-width: 2; }
-    .end-label { fill: var(--ink); font-size: 12px; font-weight: 650; }
 
     .chart-tip {
       position: absolute; top: 0.4rem; transform: translateX(12px);
@@ -254,6 +244,30 @@ const SVG_CHART_STYLES = `
     }
 
     .chart-table { max-height: 15rem; overflow-y: auto; }
+  `;
+
+const DAILY_CHART_STYLES = `
+    .bar { transform-box: fill-box; transform-origin: bottom; animation: bar-grow 0.5s ease both; animation-delay: calc(var(--i) * 14ms); }
+    @keyframes bar-grow { from { transform: scaleY(0); } }
+    .bar .cash { fill: var(--chart-1); }
+    .bar .online { fill: var(--chart-2); }
+  `;
+
+const MONTHLY_CHART_STYLES = `
+    .crosshair { stroke: var(--ink-faint); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .band { animation: fade-in 0.6s ease 0.45s both; }
+    .band.cash { fill: var(--chart-1-soft); }
+    .band.online { fill: var(--chart-2-soft); }
+    .line {
+      fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+      stroke-dasharray: 1000; stroke-dashoffset: 1000; animation: line-draw 0.9s ease-out forwards;
+    }
+    .line.cash-edge { stroke: var(--chart-1); }
+    .line.total-edge { stroke: var(--chart-2); }
+    @keyframes line-draw { to { stroke-dashoffset: 0; } }
+    .dot { fill: var(--chart-2); stroke: var(--card); stroke-width: 2; }
+    .end-label { fill: var(--ink); font-size: 12px; font-weight: 650; }
   `;
 
 /* ------------------------------------------------------------------------- *
@@ -353,7 +367,7 @@ interface DayColumn {
       </div>
     }
   `,
-  styles: SVG_CHART_STYLES,
+  styles: CHART_BASE_STYLES + DAILY_CHART_STYLES,
 })
 export class DailyRevenueChart {
   private readonly i18n = inject(I18n);
@@ -537,7 +551,7 @@ export class DailyRevenueChart {
       </div>
     }
   `,
-  styles: SVG_CHART_STYLES,
+  styles: CHART_BASE_STYLES + MONTHLY_CHART_STYLES,
 })
 export class MonthlyRevenueChart {
   private readonly i18n = inject(I18n);
