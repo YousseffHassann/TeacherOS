@@ -884,3 +884,64 @@ export interface GenerateExamRequest {
   mediumCount: number | null;
   hardCount: number | null;
 }
+
+// --- Chat (teacher ↔ student/parent messaging) ---
+
+export type ConversationParticipantType = 'Student' | 'Parent';
+
+export interface ConversationListItem {
+  id: string;
+  participantType: ConversationParticipantType;
+  participantUserId: string;
+  studentId: string | null;
+  parentId: string | null;
+  participantName: string;
+  participantNameAr: string | null;
+  lastMessageAtUtc: string;
+  lastMessagePreview: string | null;
+  unreadCount: number;
+}
+
+export interface Conversation {
+  id: string;
+  participantType: ConversationParticipantType;
+  participantUserId: string;
+  studentId: string | null;
+  parentId: string | null;
+  participantName: string;
+  participantNameAr: string | null;
+  unreadCount: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  sentByStaff: boolean;
+  senderName: string;
+  senderNameAr: string | null;
+  body: string;
+  sentAtUtc: string;
+}
+
+// --- Lesson comments ---
+
+export interface LessonCommentReactionSummary {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export interface LessonComment {
+  id: string;
+  lessonId: string;
+  parentCommentId: string | null;
+  authorUserId: string;
+  authorName: string;
+  authorNameAr: string | null;
+  authorIsStaff: boolean;
+  body: string;
+  createdAtUtc: string;
+  reactions: LessonCommentReactionSummary[];
+  canDelete: boolean;
+}

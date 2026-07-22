@@ -38,6 +38,7 @@ export const routes: Routes = [
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
       { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
+      { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
       { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
@@ -50,6 +51,7 @@ export const routes: Routes = [
     loadComponent: () => import('./portal/family-home').then((m) => m.FamilyShell),
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
+      { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
       { path: 'pay/:studentId', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
@@ -218,6 +220,12 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/notifications/announce-page').then((m) => m.AnnouncePage),
+      },
+      {
+        path: 'messages',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/messages/messages-page').then((m) => m.MessagesPage),
       },
       {
         path: 'settings',

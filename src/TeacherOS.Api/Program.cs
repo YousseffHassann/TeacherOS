@@ -83,9 +83,11 @@ try
         options.PayloadSerializerOptions.PropertyNamingPolicy =
             System.Text.Json.JsonNamingPolicy.CamelCase;
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeConverter());
     });
     builder.Services.AddScoped<IDocumentProcessingNotifier, SignalRDocumentProcessingNotifier>();
     builder.Services.AddScoped<IAssistantProgressNotifier, SignalRAssistantProgressNotifier>();
+    builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 
     // MVC + JSON
     builder.Services.AddControllers().AddJsonOptions(options =>
@@ -269,6 +271,7 @@ try
     app.MapHealthChecks("/health");
     app.MapHub<DocumentProcessingHub>("/hubs/document-processing");
     app.MapHub<AssistantHub>("/hubs/assistant");
+    app.MapHub<ChatHub>("/hubs/chat");
 
     // Job monitoring UI — development only (the dashboard has no auth wired here).
     if (app.Environment.IsDevelopment())

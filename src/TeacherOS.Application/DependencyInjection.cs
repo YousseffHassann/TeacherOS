@@ -10,6 +10,7 @@ using TeacherOS.Application.Auth;
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Messaging;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Parents;
 using TeacherOS.Application.Payments;
@@ -38,6 +39,10 @@ public static class DependencyInjection
         services.AddScoped<IGroupService, GroupService>();
         services.AddScoped<ILessonService, LessonService>();
         services.AddScoped<ILessonResourceService, LessonResourceService>();
+        services.AddScoped<ILessonCommentService, LessonCommentService>();
+        services.AddScoped<IChatService, ChatService>();
+        // Replaced by the SignalR implementation in the API host; no-op elsewhere.
+        services.AddScoped<IChatRealtimeNotifier, NullChatRealtimeNotifier>();
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IAssignmentService, AssignmentService>();
         services.AddScoped<IExamService, ExamService>();

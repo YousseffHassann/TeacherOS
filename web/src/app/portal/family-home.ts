@@ -3,6 +3,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
@@ -24,6 +25,12 @@ import { ThemeService } from '../core/theme';
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
           <span class="user-name">{{ auth.displayName() }}</span>
+          <a class="lang" routerLink="/family/messages">
+            {{ 'nav.messages' | t }}
+            @if (chatUnread.count() > 0) {
+              <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
           <a class="lang" routerLink="/family/settings">{{ 'nav.account' | t }}</a>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>
@@ -44,6 +51,11 @@ import { ThemeService } from '../core/theme';
     .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }
     .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
     .lang:hover { background: var(--side-line); }
+    .nav-dot {
+      background: var(--danger); color: #fff; border-radius: 999px;
+      font-size: 0.66rem; font-weight: 700; padding: 0.05rem 0.38rem;
+      margin-inline-start: 0.25rem; vertical-align: middle;
+    }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
     @media (max-width: 900px) {
@@ -57,6 +69,11 @@ export class FamilyShell {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
+  protected readonly chatUnread = inject(ChatUnread);
+
+  constructor() {
+    this.chatUnread.init();
+  }
 }
 
 @Component({

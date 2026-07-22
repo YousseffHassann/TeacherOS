@@ -9,6 +9,7 @@ using TeacherOS.Domain.Common;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Knowledge;
 using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Messaging;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
@@ -46,6 +47,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<GroupStudent> GroupStudents => Set<GroupStudent>();
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<LessonResource> LessonResources => Set<LessonResource>();
+    public DbSet<LessonComment> LessonComments => Set<LessonComment>();
+    public DbSet<LessonCommentReaction> LessonCommentReactions => Set<LessonCommentReaction>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AttendanceSession> AttendanceSessions => Set<AttendanceSession>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<Assignment> Assignments => Set<Assignment>();

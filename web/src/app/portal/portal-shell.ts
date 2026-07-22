@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { NotificationBell } from '../core/notification-bell';
 import { ThemeService } from '../core/theme';
@@ -20,6 +21,12 @@ import { ThemeService } from '../core/theme';
           <a routerLink="/portal/exams" routerLinkActive="active">{{ 'sportal.myExams' | t }}</a>
           <a routerLink="/portal/grades" routerLinkActive="active">{{ 'sportal.myGrades' | t }}</a>
         <a routerLink="/portal/ask" routerLinkActive="active">{{ 'sportal.askAi' | t }} ✨</a>
+          <a routerLink="/portal/messages" routerLinkActive="active">
+            {{ 'nav.messages' | t }}
+            @if (chatUnread.count() > 0) {
+              <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
           <a routerLink="/portal/my-pass" routerLinkActive="active">{{ 'sportal.myPass' | t }}</a>
           <a routerLink="/portal/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>
@@ -52,6 +59,11 @@ import { ThemeService } from '../core/theme';
     nav a { color: var(--side-ink); padding: 0.4rem 0.8rem; border-radius: var(--radius-sm); font-weight: 550; font-size: 0.93rem; }
     nav a:hover { background: var(--side-hover); }
     nav a.active { background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; }
+    .nav-dot {
+      background: var(--danger); color: #fff; border-radius: 999px;
+      font-size: 0.66rem; font-weight: 700; padding: 0.05rem 0.38rem;
+      margin-inline-start: 0.3rem; vertical-align: middle;
+    }
     .user-area { display: flex; align-items: center; gap: 0.7rem; }
     .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }
     .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
@@ -75,4 +87,9 @@ export class PortalShell {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
+  protected readonly chatUnread = inject(ChatUnread);
+
+  constructor() {
+    this.chatUnread.init();
+  }
 }

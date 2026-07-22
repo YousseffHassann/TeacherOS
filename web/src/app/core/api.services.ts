@@ -68,6 +68,10 @@ import {
   QuestionDetail,
   QuestionSearchFilters,
   GenerateExamRequest,
+  Conversation,
+  ConversationListItem,
+  ChatMessage,
+  LessonComment,
 } from './models';
 
 export interface StudentParentLinkPayload {
@@ -898,5 +902,68 @@ export class QuestionBankApi {
 
   review(id: string, approve: boolean): Observable<void> {
     return this.http.post<void>(`${this.questions}/${id}/review`, { approve });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class ChatApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/chat`;
+
+  conversations(page = 1, pageSize = 50): Observable<PagedResult<ConversationListItem>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<ConversationListItem>>(`${this.base}/conversations`, { params });
+  }
+
+  startConversation(studentId: string | null, parentId: string | null): Observable<Conversation> {
+    return this.http.post<Conversation>(`${this.base}/conversations`, { studentId, parentId });
+  }
+
+  myConversation(): Observable<Conversation> {
+    return this.http.get<Conversation>(`${this.base}/my-conversation`);
+  }
+
+  messages(conversationId: string, beforeUtc?: string, take = 50): Observable<ChatMessage[]> {
+    let params = new HttpParams().set('take', take);
+    if (beforeUtc) params = params.set('beforeUtc', beforeUtc);
+    return this.http.get<ChatMessage[]>(`${this.base}/conversations/${conversationId}/messages`, { params });
+  }
+
+  send(conversationId: string, body: string): Observable<ChatMessage> {
+    return this.http.post<ChatMessage>(`${this.base}/conversations/${conversationId}/messages`, { body });
+  }
+
+  markRead(conversationId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/conversations/${conversationId}/read`, {});
+  }
+
+  unreadCount(): Observable<number> {
+    return this.http.get<number>(`${this.base}/unread-count`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class LessonCommentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/lessons`;
+
+  list(lessonId: string): Observable<LessonComment[]> {
+    return this.http.get<LessonComment[]>(`${this.base}/${lessonId}/comments`);
+  }
+
+  add(lessonId: string, body: string, parentCommentId: string | null): Observable<LessonComment> {
+    return this.http.post<LessonComment>(`${this.base}/${lessonId}/comments`, { body, parentCommentId });
+  }
+
+  delete(lessonId: string, commentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${lessonId}/comments/${commentId}`);
+  }
+
+  react(lessonId: string, commentId: string, emoji: string): Observable<LessonComment> {
+    return this.http.put<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`, { emoji });
+  }
+
+  unreact(lessonId: string, commentId: string): Observable<LessonComment> {
+    return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
   }
 }
