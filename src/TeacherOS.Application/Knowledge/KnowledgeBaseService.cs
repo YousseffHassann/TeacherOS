@@ -12,12 +12,17 @@ public sealed record KnowledgeDocumentDto(
     Guid Id, Guid CourseId, string FileName, KnowledgeDocumentStatus Status,
     string? StatusDetail, int ChunkCount, DateTime CreatedAtUtc);
 
+public sealed record ImportFromLessonsResultDto(int Imported, int Skipped, IReadOnlyList<Guid> DocumentIds);
+
 /// <summary>Teacher-side knowledge base: upload course materials, ingest, list, remove.</summary>
 public interface IKnowledgeBaseService
 {
     Task<KnowledgeDocumentDto> CreateUploadAsync(
         Stream content, string fileName, DocumentType documentType, long sizeBytes,
         Guid courseId, CancellationToken ct = default);
+    /// <summary>Copy a course's ingestible lesson files (PDF/Word/text/images) into the
+    /// knowledge base. Already-imported and unsupported files are skipped.</summary>
+    Task<ImportFromLessonsResultDto> ImportFromLessonsAsync(Guid courseId, CancellationToken ct = default);
     Task<IReadOnlyList<KnowledgeDocumentDto>> ListAsync(Guid courseId, CancellationToken ct = default);
     Task DeleteAsync(Guid documentId, CancellationToken ct = default);
     /// <summary>Background ingestion: parse → chunk → embed → Ready.</summary>
@@ -28,6 +33,7 @@ public sealed class KnowledgeBaseService(
     IRepository<KnowledgeDocument> documents,
     IRepository<KnowledgeChunk> chunks,
     IRepository<Course> courses,
+    IRepository<TeacherOS.Domain.Lessons.LessonResource> lessonResources,
     IFileStorage fileStorage,
     IDocumentTextExtractor textExtractor,
     IEmbeddingProvider embeddings,
@@ -67,6 +73,75 @@ public sealed class KnowledgeBaseService(
         await unitOfWork.SaveChangesAsync(ct);
         return ToDto(document);
     }
+
+    public async Task<ImportFromLessonsResultDto> ImportFromLessonsAsync(Guid courseId, CancellationToken ct = default)
+    {
+        var tenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(
+            ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+        _ = await courses.Query().FirstOrDefaultAsync(c => c.Id == courseId, ct)
+            ?? throw new NotFoundException(nameof(Course), courseId);
+
+        var resources = await lessonResources.Query()
+            .Where(r => r.Lesson!.CourseId == courseId && r.StoredPath != null)
+            .Select(r => new { r.Id, r.FileName, r.StoredPath })
+            .ToListAsync(ct);
+        var alreadyImported = (await documents.Query()
+                .Where(d => d.CourseId == courseId && d.SourceLessonResourceId != null)
+                .Select(d => d.SourceLessonResourceId!.Value)
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        var created = new List<Guid>();
+        var skipped = 0;
+        foreach (var resource in resources)
+        {
+            var documentType = TryDetectType(resource.FileName);
+            if (documentType is null || alreadyImported.Contains(resource.Id))
+            {
+                skipped++;
+                continue;
+            }
+            var physical = fileStorage.GetPhysicalPath(resource.StoredPath!);
+            if (!File.Exists(physical) || new FileInfo(physical).Length > MaxFileSizeBytes)
+            {
+                skipped++;
+                continue;
+            }
+
+            // COPY the bytes: the knowledge doc owns its own blob, so deleting it can
+            // never destroy the lesson's file (and vice versa).
+            var extension = Path.GetExtension(resource.FileName);
+            string storagePath;
+            await using (var source = File.OpenRead(physical))
+                storagePath = await fileStorage.SaveAsync(
+                    "knowledge", string.IsNullOrWhiteSpace(extension) ? ".bin" : extension, source, ct);
+
+            var document = new KnowledgeDocument
+            {
+                TenantId = tenantId,
+                CourseId = courseId,
+                FileName = resource.FileName,
+                StoragePath = storagePath,
+                ContentType = documentType.ToString(),
+                SourceLessonResourceId = resource.Id,
+            };
+            await documents.AddAsync(document, ct);
+            created.Add(document.Id);
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return new ImportFromLessonsResultDto(created.Count, skipped, created);
+    }
+
+    private static DocumentType? TryDetectType(string fileName) =>
+        Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".txt" or ".text" or ".md" => DocumentType.Text,
+            ".docx" => DocumentType.Docx,
+            ".pdf" => DocumentType.Pdf,
+            ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" => DocumentType.Image,
+            _ => null, // videos, links, .pptx/.doc: the extractor can't read them
+        };
 
     public async Task<IReadOnlyList<KnowledgeDocumentDto>> ListAsync(Guid courseId, CancellationToken ct = default) =>
         await documents.Query()

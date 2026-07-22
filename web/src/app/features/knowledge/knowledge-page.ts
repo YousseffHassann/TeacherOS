@@ -32,6 +32,9 @@ const PROCESSING = new Set(['Uploaded', 'Parsing', 'Chunking', 'Embedding']);
           </select>
         </div>
 
+        <button class="btn btn-outline" [disabled]="!courseId() || importing()" (click)="importFromLessons()">
+          {{ importing() ? ('knowledge.importing' | t) : ('knowledge.importLessons' | t) }}
+        </button>
         <label class="btn upload-btn" [class.disabled]="!courseId() || uploading()">
           {{ uploading() ? ('knowledge.uploading' | t) : ('knowledge.upload' | t) }}
           <input type="file" hidden accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
@@ -39,6 +42,9 @@ const PROCESSING = new Set(['Uploaded', 'Parsing', 'Chunking', 'Embedding']);
         </label>
       </div>
 
+      @if (notice(); as n) {
+        <div class="alert alert-ok">{{ n }}</div>
+      }
       @if (error(); as e) {
         <div class="alert alert-danger">{{ e }}</div>
       }
@@ -102,7 +108,9 @@ export class KnowledgePage {
   protected readonly courseId = signal<string | null>(null);
   protected readonly documents = signal<KnowledgeDocumentInfo[]>([]);
   protected readonly uploading = signal(false);
+  protected readonly importing = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -155,6 +163,27 @@ export class KnowledgePage {
       },
       error: (response: HttpErrorResponse) => {
         this.uploading.set(false);
+        const problem = response.error as ApiProblem | null;
+        this.error.set(problem?.detail ?? this.i18n.t('common.error'));
+      },
+    });
+  }
+
+  protected importFromLessons(): void {
+    const id = this.courseId();
+    if (!id || this.importing()) return;
+    this.importing.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    this.api.importFromLessons(id).subscribe({
+      next: (result) => {
+        this.importing.set(false);
+        this.notice.set(
+          `${this.i18n.t('knowledge.imported')} ${result.imported} · ${this.i18n.t('knowledge.skipped')} ${result.skipped}`);
+        this.reload();
+      },
+      error: (response: HttpErrorResponse) => {
+        this.importing.set(false);
         const problem = response.error as ApiProblem | null;
         this.error.set(problem?.detail ?? this.i18n.t('common.error'));
       },

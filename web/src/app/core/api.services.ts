@@ -818,6 +818,11 @@ export class KnowledgeApi {
   delete(documentId: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/${documentId}`);
   }
+
+  importFromLessons(courseId: string): Observable<{ imported: number; skipped: number }> {
+    return this.http.post<{ imported: number; skipped: number }>(
+      `${this.base}/import-from-lessons`, { courseId });
+  }
 }
 
 @Injectable({ providedIn: 'root' })
