@@ -24,6 +24,8 @@ public class KnowledgeDocument : AuditableEntity, ITenantOwned, ISoftDeletable
     public KnowledgeDocumentStatus Status { get; set; } = KnowledgeDocumentStatus.Uploaded;
     /// <summary>Model that produced this document's chunk embeddings (mismatch detection).</summary>
     public string? EmbeddingModel { get; set; }
+    /// <summary>Set when this material was imported from a lesson file (dedup + provenance).</summary>
+    public Guid? SourceLessonResourceId { get; set; }
     public string? StatusDetail { get; set; }
     public int ChunkCount { get; set; }
     public bool IsDeleted { get; set; }

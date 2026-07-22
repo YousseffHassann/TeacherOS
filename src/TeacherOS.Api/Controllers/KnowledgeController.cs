@@ -42,6 +42,24 @@ public sealed class KnowledgeController(
         return Ok(document);
     }
 
+    public sealed record ImportFromLessonsRequest(Guid CourseId);
+
+    [HttpPost("import-from-lessons")]
+    public async Task<ActionResult<ImportFromLessonsResultDto>> ImportFromLessons(
+        ImportFromLessonsRequest request, CancellationToken ct)
+    {
+        var result = await knowledgeBase.ImportFromLessonsAsync(request.CourseId, ct);
+
+        var tenantId = currentUser.TenantId!.Value;
+        var userId = currentUser.UserId ?? Guid.Empty;
+        var roles = currentUser.Roles.ToArray();
+        foreach (var documentId in result.DocumentIds)
+            backgroundJobs.Enqueue<KnowledgeIngestionJob>(job =>
+                job.RunAsync(documentId, tenantId, userId, roles, CancellationToken.None));
+
+        return Ok(result);
+    }
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<KnowledgeDocumentDto>>> List(
         [FromQuery] Guid courseId, CancellationToken ct) =>
