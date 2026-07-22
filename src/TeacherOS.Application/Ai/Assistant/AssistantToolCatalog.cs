@@ -295,7 +295,7 @@ public sealed class GenerateExamDraftTool(IAiToolsService aiTools, IExamService 
           "difficulty":{"type":"string","enum":["Easy","Medium","Hard","Mixed"]},
           "questionCount":{"type":"integer","minimum":1,"maximum":30},
           "durationMinutes":{"type":"integer","minimum":5,"maximum":600},
-          "language":{"type":"string","enum":["en","ar"]}}}
+          "language":{"type":"string","enum":["en","ar","fr"],"description":"Language of the generated questions"}}}
         """;
     public string Summarize(JsonElement args) =>
         L($"Generate a draft exam \"{GetString(args, "title")}\"", $"توليد امتحان مسودة \"{GetString(args, "title")}\"");

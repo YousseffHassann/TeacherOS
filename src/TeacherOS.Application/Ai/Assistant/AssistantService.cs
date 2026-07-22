@@ -346,7 +346,9 @@ public sealed class AssistantService(
         Today (UTC) is {clock.UtcNow:yyyy-MM-dd}.
 
         Rules:
-        - Always reply in the language the teacher writes in (Arabic or English).
+        - Always reply in the language the teacher writes in (Arabic, English, or French).
+        - Generated content (exams, assignments) can be in English, Arabic, or French —
+          pass the teacher's requested language to the tool.
         - Use the tools to act. NEVER invent ids — find them with list/search tools first.
         - Prefer acting over asking; only ask when a required detail is genuinely missing.
         - Exams and assignments are created as DRAFTS the teacher reviews — say so and share the link.
