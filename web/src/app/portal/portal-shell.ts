@@ -19,6 +19,7 @@ import { ThemeService } from '../core/theme';
           <a routerLink="/portal/assignments" routerLinkActive="active">{{ 'sportal.myAssignments' | t }}</a>
           <a routerLink="/portal/exams" routerLinkActive="active">{{ 'sportal.myExams' | t }}</a>
           <a routerLink="/portal/grades" routerLinkActive="active">{{ 'sportal.myGrades' | t }}</a>
+        <a routerLink="/portal/ask" routerLinkActive="active">{{ 'sportal.askAi' | t }} ✨</a>
           <a routerLink="/portal/my-pass" routerLinkActive="active">{{ 'sportal.myPass' | t }}</a>
           <a routerLink="/portal/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>

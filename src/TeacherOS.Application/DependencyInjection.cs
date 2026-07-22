@@ -8,6 +8,7 @@ using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
 using TeacherOS.Application.Dashboard;
+using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Parents;
@@ -56,6 +57,8 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
+        services.AddScoped<IKnowledgeAskService, KnowledgeAskService>();
         services.AddScoped<IAssistantService, AssistantService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.
         services.AddScoped<IAssistantProgressNotifier, NullAssistantProgressNotifier>();
