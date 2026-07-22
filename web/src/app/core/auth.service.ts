@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AssistantHub } from './assistant-hub';
+import { ChatHub } from './chat-hub';
 import { DocumentProcessingHub } from './document-processing-hub';
 import { AuthResponse, TelegramLinkCode, TelegramStatus, UserSummary } from './models';
 import { TokenStore } from './token-store';
@@ -17,6 +18,7 @@ export class AuthService {
   private readonly i18n = inject(I18n);
   private readonly assistantHub = inject(AssistantHub);
   private readonly documentHub = inject(DocumentProcessingHub);
+  private readonly chatHub = inject(ChatHub);
 
   private readonly userSignal = signal<UserSummary | null>(this.store.user);
 
@@ -71,6 +73,7 @@ export class AuthService {
     // session — a stale connection would keep receiving the OLD user's pushes.
     void this.assistantHub.stop();
     void this.documentHub.stop();
+    void this.chatHub.stop();
     void this.router.navigateByUrl('/login');
   }
 

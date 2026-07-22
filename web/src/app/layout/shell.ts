@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { LicenseApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { ThemeService } from '../core/theme';
 import { LicenseStatus } from '../core/models';
@@ -44,6 +45,12 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
+          <a routerLink="/messages" routerLinkActive="active">
+            {{ 'nav.messages' | t }}
+            @if (chatUnread.count() > 0) {
+              <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
           <a routerLink="/assistant" routerLinkActive="active">{{ 'nav.assistant' | t }} ✨</a>
           <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }}</a>
           <a routerLink="/knowledge" routerLinkActive="active">{{ 'nav.knowledge' | t }}</a>
@@ -114,6 +121,11 @@ import { NotificationBell } from '../core/notification-bell';
       color: #fff;
       box-shadow: var(--shadow-1);
     }
+    .nav-dot {
+      background: var(--danger); color: #fff; border-radius: 999px;
+      font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.4rem;
+      margin-inline-start: 0.35rem; vertical-align: middle;
+    }
     .sidebar-footer { border-top: 1px solid var(--side-line); padding-top: 1rem; display: grid; gap: 0.35rem; }
     .footer-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
     .lang-toggle, .theme-toggle {
@@ -167,6 +179,7 @@ export class ShellLayout {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
+  protected readonly chatUnread = inject(ChatUnread);
   private readonly licenseApi = inject(LicenseApi);
 
   protected readonly license = signal<LicenseStatus | null>(null);
@@ -174,5 +187,6 @@ export class ShellLayout {
 
   constructor() {
     this.licenseApi.status().subscribe((status) => this.license.set(status));
+    this.chatUnread.init();
   }
 }

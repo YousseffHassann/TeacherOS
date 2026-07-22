@@ -7,6 +7,7 @@ using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Knowledge;
 using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Messaging;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
@@ -226,6 +227,55 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
         b.HasIndex(x => x.LessonId);
+    }
+}
+
+public class LessonCommentConfiguration : IEntityTypeConfiguration<LessonComment>
+{
+    public void Configure(EntityTypeBuilder<LessonComment> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(2000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.LessonId);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        // Self-FK must not cascade (SQL Server rejects it); reply cleanup is handled in the service.
+        b.HasOne(x => x.ParentComment).WithMany().HasForeignKey(x => x.ParentCommentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Reactions).WithOne(r => r.Comment).HasForeignKey(r => r.LessonCommentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class LessonCommentReactionConfiguration : IEntityTypeConfiguration<LessonCommentReaction>
+{
+    public void Configure(EntityTypeBuilder<LessonCommentReaction> b)
+    {
+        b.Property(x => x.Emoji).HasMaxLength(16);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.LessonCommentId, x.UserId }).IsUnique();
+    }
+}
+
+public class ConversationConfiguration : IEntityTypeConfiguration<Conversation>
+{
+    public void Configure(EntityTypeBuilder<Conversation> b)
+    {
+        b.Property(x => x.ParticipantType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.LastMessagePreview).HasMaxLength(200);
+        // One thread per portal user per center — StartConversation get-or-creates against this.
+        b.HasIndex(x => new { x.TenantId, x.ParticipantUserId }).IsUnique();
+        b.HasIndex(x => new { x.TenantId, x.LastMessageAtUtc });
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Parent).WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Messages).WithOne(m => m.Conversation).HasForeignKey(m => m.ConversationId);
+    }
+}
+
+public class ChatMessageConfiguration : IEntityTypeConfiguration<ChatMessage>
+{
+    public void Configure(EntityTypeBuilder<ChatMessage> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(4000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.ConversationId, x.SentAtUtc });
     }
 }
 
