@@ -11,7 +11,8 @@ namespace TeacherOS.Api.Controllers;
 [Authorize] // per-action roles below; GrantAccess is open to students (service checks enrollment)
 public sealed class LessonsController(
     ILessonService lessonService,
-    ILessonResourceService resourceService) : ControllerBase
+    ILessonResourceService resourceService,
+    ILessonCommentService commentService) : ControllerBase
 {
     private const string Staff = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}";
 
@@ -87,6 +88,41 @@ public sealed class LessonsController(
     [Authorize] // students included; enrollment is checked in the service
     public async Task<ActionResult<ResourceAccessDto>> GrantAccess(Guid resourceId, CancellationToken ct) =>
         Ok(await resourceService.GrantAccessAsync(resourceId, ct));
+
+    // --- Comments ---
+    // Open to students like GrantAccess: the service checks enrollment/publication,
+    // which lets the same thread component serve the staff and portal lesson pages.
+
+    [HttpGet("{lessonId:guid}/comments")]
+    [Authorize]
+    public async Task<ActionResult<IReadOnlyList<LessonCommentDto>>> GetComments(Guid lessonId, CancellationToken ct) =>
+        Ok(await commentService.GetForLessonAsync(lessonId, ct));
+
+    [HttpPost("{lessonId:guid}/comments")]
+    [Authorize]
+    public async Task<ActionResult<LessonCommentDto>> AddComment(
+        Guid lessonId, AddLessonCommentRequest request, CancellationToken ct) =>
+        Ok(await commentService.AddAsync(lessonId, request, ct));
+
+    [HttpDelete("{lessonId:guid}/comments/{commentId:guid}")]
+    [Authorize]
+    public async Task<IActionResult> DeleteComment(Guid lessonId, Guid commentId, CancellationToken ct)
+    {
+        await commentService.DeleteAsync(lessonId, commentId, ct);
+        return NoContent();
+    }
+
+    [HttpPut("{lessonId:guid}/comments/{commentId:guid}/reaction")]
+    [Authorize]
+    public async Task<ActionResult<LessonCommentDto>> SetReaction(
+        Guid lessonId, Guid commentId, SetReactionRequest request, CancellationToken ct) =>
+        Ok(await commentService.SetReactionAsync(lessonId, commentId, request, ct));
+
+    [HttpDelete("{lessonId:guid}/comments/{commentId:guid}/reaction")]
+    [Authorize]
+    public async Task<ActionResult<LessonCommentDto>> RemoveReaction(
+        Guid lessonId, Guid commentId, CancellationToken ct) =>
+        Ok(await commentService.RemoveReactionAsync(lessonId, commentId, ct));
 
     /// <summary>
     /// Range-enabled streaming authorized by the grant token (media elements cannot send
