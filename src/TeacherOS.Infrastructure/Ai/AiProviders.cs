@@ -286,6 +286,12 @@ public sealed class StubCompletionProvider : IAiCompletionProvider
 
                 [SAMPLE OUTPUT — configure an Anthropic API key for real generation.]
                 """,
+            AiPromptKind.KnowledgeAnswerText => """
+                Based on the course materials, the key idea is explained in the uploaded notes: review the
+                highlighted section for the definition and the worked example that follows it.
+
+                [SAMPLE OUTPUT — configure an AI API key (Ai:ApiKey or an *_API_KEY env var) for real grounded answers.]
+                """,
             _ => """
                 Strengths: consistent attendance and steady homework submission.
                 Risks: recent grades show a dip on the latest assessment.

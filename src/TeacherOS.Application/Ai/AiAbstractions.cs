@@ -9,7 +9,9 @@ public enum AiPromptKind
     ParentMessageText = 4,
     InsightText = 5,
     QuestionExtractionJson = 6,
-    QuestionClassificationJson = 7
+    QuestionClassificationJson = 7,
+    /// <summary>Student Q&A grounded in course materials (RAG).</summary>
+    KnowledgeAnswerText = 8
 }
 
 public sealed record AiPrompt(

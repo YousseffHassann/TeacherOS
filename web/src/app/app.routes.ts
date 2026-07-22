@@ -37,6 +37,7 @@ export const routes: Routes = [
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+      { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
       { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
@@ -233,6 +234,12 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/ai/ai-tools-page').then((m) => m.AiToolsPage),
+      },
+      {
+        path: 'knowledge',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/knowledge/knowledge-page').then((m) => m.KnowledgePage),
       },
       {
         path: 'assistant',

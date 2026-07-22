@@ -55,8 +55,11 @@ import {
   StudentListItem,
   StudentQrCode,
   Subject,
+  AskableCourse,
+  AskResult,
   AssistantThread,
   ConversationSummary,
+  KnowledgeDocumentInfo,
   TeacherDashboard,
   TeacherStatistics,
   WhatsAppSettings,
@@ -792,6 +795,47 @@ export class AssistantApi {
 
   deleteConversation(conversationId: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/conversations/${conversationId}`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class KnowledgeApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/knowledge`;
+
+  upload(file: File, courseId: string): Observable<KnowledgeDocumentInfo> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('courseId', courseId);
+    return this.http.post<KnowledgeDocumentInfo>(`${this.base}/upload`, form);
+  }
+
+  list(courseId: string): Observable<KnowledgeDocumentInfo[]> {
+    const params = new HttpParams().set('courseId', courseId);
+    return this.http.get<KnowledgeDocumentInfo[]>(this.base, { params });
+  }
+
+  delete(documentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${documentId}`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PortalKnowledgeApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/portal/knowledge`;
+
+  courses(): Observable<AskableCourse[]> {
+    return this.http.get<AskableCourse[]>(`${this.base}/courses`);
+  }
+
+  ask(courseId: string, question: string): Observable<AskResult> {
+    return this.http.post<AskResult>(`${this.base}/ask`, { courseId, question });
+  }
+
+  history(take = 20): Observable<AskResult[]> {
+    const params = new HttpParams().set('take', take);
+    return this.http.get<AskResult[]>(`${this.base}/history`, { params });
   }
 }
 

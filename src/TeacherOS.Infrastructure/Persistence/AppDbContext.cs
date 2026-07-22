@@ -7,6 +7,7 @@ using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Common;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Knowledge;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
@@ -67,6 +68,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<AiMessage> AiMessages => Set<AiMessage>();
     public DbSet<AiToolExecution> AiToolExecutions => Set<AiToolExecution>();
     public DbSet<DocumentUpload> DocumentUploads => Set<DocumentUpload>();
+    public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
+    public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
+    public DbSet<KnowledgeQuestion> KnowledgeQuestions => Set<KnowledgeQuestion>();
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<QuestionChoice> QuestionChoices => Set<QuestionChoice>();
     public DbSet<QuestionImage> QuestionImages => Set<QuestionImage>();

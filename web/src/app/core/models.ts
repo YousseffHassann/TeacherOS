@@ -149,6 +149,32 @@ export interface PendingAction {
   description: string;
 }
 
+export interface KnowledgeDocumentInfo {
+  id: string;
+  courseId: string;
+  fileName: string;
+  status: 'Uploaded' | 'Parsing' | 'Chunking' | 'Embedding' | 'Ready' | 'Failed';
+  statusDetail: string | null;
+  chunkCount: number;
+  createdAtUtc: string;
+}
+
+export interface AskableCourse {
+  courseId: string;
+  title: string;
+  hasMaterials: boolean;
+}
+
+export interface AskResult {
+  id: string;
+  courseId: string;
+  question: string;
+  answer: string;
+  sources: string[];
+  grounded: boolean;
+  createdAtUtc: string;
+}
+
 export interface AssistantProgressUpdate {
   conversationId: string;
   kind: 'thinking' | 'tool_running' | 'tool_done' | 'tool_failed';

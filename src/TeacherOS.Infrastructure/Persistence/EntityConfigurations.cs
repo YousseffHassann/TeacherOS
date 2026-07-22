@@ -5,6 +5,7 @@ using TeacherOS.Domain.Ai;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Knowledge;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
@@ -479,6 +480,42 @@ public class NotificationRecipientConfiguration : IEntityTypeConfiguration<Notif
     public void Configure(EntityTypeBuilder<NotificationRecipient> b)
     {
         b.HasIndex(x => new { x.UserId, x.IsRead });
+    }
+}
+
+public class KnowledgeDocumentConfiguration : IEntityTypeConfiguration<KnowledgeDocument>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeDocument> b)
+    {
+        b.Property(x => x.FileName).HasMaxLength(255);
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.ContentType).HasMaxLength(100);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.StatusDetail).HasMaxLength(1000);
+        b.HasIndex(x => new { x.TenantId, x.CourseId });
+        b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Chunks).WithOne(c => c.Document!)
+            .HasForeignKey(c => c.KnowledgeDocumentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class KnowledgeChunkConfiguration : IEntityTypeConfiguration<KnowledgeChunk>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeChunk> b)
+    {
+        b.Property(x => x.Text).HasMaxLength(4000);
+        b.HasIndex(x => x.CourseId);
+    }
+}
+
+public class KnowledgeQuestionConfiguration : IEntityTypeConfiguration<KnowledgeQuestion>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeQuestion> b)
+    {
+        b.Property(x => x.Question).HasMaxLength(2000);
+        b.Property(x => x.ModelName).HasMaxLength(100);
+        b.HasIndex(x => new { x.TenantId, x.StudentId, x.CreatedAtUtc });
+        b.HasIndex(x => new { x.TenantId, x.CourseId });
     }
 }
 
