@@ -12,6 +12,17 @@ public sealed class DocumentConversionOptions
     /// <summary>Turn Office→PDF conversion off entirely (e.g. environments without LibreOffice).</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Base URL of an external Gotenberg conversion service (e.g. https://my-gotenberg.onrender.com).
+    /// When set, conversion is done over HTTP instead of spawning local LibreOffice — the way to
+    /// support Office→PDF from a host that can't run LibreOffice (e.g. shared IIS hosting).
+    /// </summary>
+    public string? ServiceUrl { get; set; }
+
+    /// <summary>Optional HTTP Basic auth for the conversion service (leave blank if unprotected).</summary>
+    public string? ServiceUsername { get; set; }
+    public string? ServicePassword { get; set; }
+
     /// <summary>Path to the LibreOffice binary. Left as "soffice" it is resolved on PATH.</summary>
     public string SofficePath { get; set; } = "soffice";
 

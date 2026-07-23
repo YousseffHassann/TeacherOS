@@ -83,7 +83,14 @@ public static class DependencyInjection
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
         services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
-        services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
+        // Use an external Gotenberg service when a URL is configured (lets a host that can't run
+        // LibreOffice — e.g. shared IIS — still do Office→PDF); otherwise spawn local LibreOffice.
+        var conversionServiceUrl = configuration
+            .GetSection(DocumentConversionOptions.SectionName)[nameof(DocumentConversionOptions.ServiceUrl)];
+        if (!string.IsNullOrWhiteSpace(conversionServiceUrl))
+            services.AddSingleton<IDocumentPdfConverter, GotenbergDocumentPdfConverter>();
+        else
+            services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
 
         // Outbound channels (each off unless configured) — replace the in-app-only
         // dispatcher; in-app rows are persisted by the notification service regardless.
