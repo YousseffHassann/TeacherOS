@@ -23,6 +23,13 @@ public sealed class DocumentConversionOptions
     public string? ServiceUsername { get; set; }
     public string? ServicePassword { get; set; }
 
+    /// <summary>
+    /// API key for CloudConvert (https://cloudconvert.com). When set, conversion goes through
+    /// CloudConvert's hosted API — no server to run at all, so it works from shared hosting with
+    /// only an outbound call. Takes precedence over <see cref="ServiceUrl"/> when both are set.
+    /// </summary>
+    public string? CloudConvertApiKey { get; set; }
+
     /// <summary>Path to the LibreOffice binary. Left as "soffice" it is resolved on PATH.</summary>
     public string SofficePath { get; set; } = "soffice";
 
