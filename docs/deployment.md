@@ -262,3 +262,39 @@ viewer falls back to the download.
 
 Upload an Arabic `.pptx`/`.docx` to a lesson and open it — it should render in-app as a PDF
 with correct Arabic. `MaxSourceBytes` (40 MB) and `TimeoutSeconds` still apply.
+
+## 7. Office→PDF with no server at all — CloudConvert (works on MonsterASP, no card)
+
+If you can't (or won't) run any container — e.g. free container hosts want a card — use
+CloudConvert's hosted API instead. There's nothing to deploy: the app makes an outbound
+call to convert each Office file. CloudConvert renders with a full font set, so Arabic is
+correct. Trade-off: documents are sent to a third party (and deleted after conversion), and
+the free plan is limited (~25 conversions/day — plenty for a tutoring centre).
+
+### 1. Get a free API key
+
+1. Sign up at [cloudconvert.com](https://cloudconvert.com) (free account — no card for the
+   free plan; if signup ever asks for one, tell me and we'll switch providers).
+2. Dashboard → **Authorizations / API Keys** → **Create API Key** with the scopes
+   `task.read` and `task.write`. Copy the key.
+
+### 2. Tell MonsterASP the key
+
+Add to the `APPSETTINGS_PRODUCTION` secret (GitHub → repo → Settings → Secrets → Actions):
+
+```json
+"DocumentConversion": {
+  "Enabled": true,
+  "CloudConvertApiKey": "YOUR_CLOUDCONVERT_API_KEY"
+}
+```
+
+`CloudConvertApiKey` takes precedence over `ServiceUrl` (Gotenberg) and local LibreOffice, so
+this is all you set. Conversion stays best-effort — if CloudConvert is unreachable or the
+daily limit is hit, the upload still succeeds and the file falls back to download.
+
+### 3. Redeploy, then re-upload
+
+Trigger **Actions → "Deploy to MonsterASP.NET via FTPS" → Run workflow** to push the new
+config. Then **upload a fresh `.pptx`/`.docx`** — conversion runs at upload time, so files
+uploaded before this was configured won't have a PDF and will still download.
