@@ -20,6 +20,10 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.*" />
     <PackageReference Include="QRCoder" Version="1.6.*" />
     <PackageReference Include="Anthropic" Version="12.*" />
+    <!-- Unified LLM client (streaming, tool calling, OTel/logging middleware). The assistant
+         chat providers adapt onto IChatClient; Anthropic ships AsIChatClient() natively. -->
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.8.*" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.8.*" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
   </ItemGroup>
 
