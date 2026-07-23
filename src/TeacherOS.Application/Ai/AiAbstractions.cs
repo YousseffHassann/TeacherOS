@@ -88,4 +88,15 @@ public sealed record AiChatResponse(
 public interface IAiChatProvider
 {
     Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Same as <see cref="ChatAsync"/>, but invokes <paramref name="onTextDelta"/> with each text
+    /// fragment as the model produces it, then returns the fully-assembled response (accumulated
+    /// text + any tool calls) so the loop persists and continues exactly as in the non-streaming
+    /// path. Tool-call fragments are accumulated silently — only human-visible text is streamed.
+    /// </summary>
+    Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request,
+        Func<string, CancellationToken, Task> onTextDelta,
+        CancellationToken ct = default);
 }
