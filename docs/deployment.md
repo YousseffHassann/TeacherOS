@@ -211,3 +211,54 @@ docker run --rm teacheros sh -c 'fc-list :lang=ar family | sort -u'   # lists No
 Then upload an Arabic `.docx`/`.pptx` to a lesson and open it — the pages should
 render in-app with joined, right-to-left Arabic. A PDF exported from Word also
 works everywhere and needs none of this.
+
+## 6. Office→PDF on shared hosting via an external Gotenberg service (recommended for MonsterASP)
+
+You don't have to move the whole app to get `.pptx`/`.docx` viewing. Keep TeacherOS
+(and its database and uploaded files) on MonsterASP, and run only a small **stateless**
+conversion service elsewhere. The app POSTs the file to it and stores the returned PDF;
+the pdf.js viewer shows it. Because the service holds no data, a free host is a perfect
+fit — no persistent disk, no database, scale-to-zero is fine.
+
+The service is [Gotenberg](https://gotenberg.dev) — it wraps LibreOffice and shapes
+Arabic correctly out of the box (verified: an Arabic `.pptx` converts to joined,
+right-to-left Arabic).
+
+### 1. Deploy Gotenberg to a free host
+
+Deploy the public image **`gotenberg/gotenberg:8`** (port `3000`). It's a plain Docker
+image, so any container platform works — e.g. Render (New → Web Service → Deploy an
+existing image), Koyeb, Fly.io, or Google Cloud Run. No build step, no volume.
+
+Because Gotenberg has no auth by default, don't leave it wide open:
+- Prefer a platform where you can enable basic auth / an access rule, **or**
+- run Gotenberg with basic auth and give the app the credentials (below).
+
+Note free tiers spin down when idle, so the **first** conversion after a quiet period
+may take ~30–60s (cold start); subsequent ones are fast.
+
+### 2. Point MonsterASP at it
+
+Add to the site's config (App Settings, or the `APPSETTINGS_PRODUCTION` secret):
+
+```json
+{
+  "DocumentConversion": {
+    "Enabled": true,
+    "ServiceUrl": "https://your-gotenberg.onrender.com",
+    "ServiceUsername": "",
+    "ServicePassword": ""
+  }
+}
+```
+
+Set `ServiceUsername`/`ServicePassword` only if your Gotenberg requires basic auth. When
+`ServiceUrl` is set the app converts over HTTP (no local LibreOffice needed); when it's
+blank the app falls back to spawning local LibreOffice (the Docker path in §5). Either way,
+conversion is best-effort — if the service is unreachable, the upload still succeeds and the
+viewer falls back to the download.
+
+### 3. Test
+
+Upload an Arabic `.pptx`/`.docx` to a lesson and open it — it should render in-app as a PDF
+with correct Arabic. `MaxSourceBytes` (40 MB) and `TimeoutSeconds` still apply.
