@@ -94,6 +94,9 @@ import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread,
                     <span>{{ step.summary }}</span>
                   </div>
                 }
+                @if (streamingText(); as st) {
+                  <div class="bubble-text">{{ st }}</div>
+                }
                 <div class="typing" aria-hidden="true"><i></i><i></i><i></i></div>
               </div>
             </div>
@@ -250,6 +253,8 @@ export class AssistantPage {
   protected readonly busy = signal(false);
   /** Steps pushed over SignalR while a send/approval is in flight. */
   protected readonly liveSteps = signal<AssistantProgressUpdate[]>([]);
+  /** The assistant's reply text streamed so far this turn; cleared once the POST resolves. */
+  protected readonly streamingText = signal('');
   /** Conversation the current live feed belongs to (adopted for new conversations). */
   private liveConversationId: string | null = null;
   protected readonly error = signal<string | null>(null);
@@ -292,6 +297,12 @@ export class AssistantPage {
       const current = this.conversationId() ?? this.liveConversationId;
       if (current !== null && update.conversationId !== current) return;
       this.liveConversationId = update.conversationId;
+      // Reply text streams in fragments; append them to the live bubble. The final,
+      // persisted message replaces this buffer when the POST resolves (busy -> false).
+      if (update.kind === 'text_delta') {
+        this.streamingText.update((text) => text + (update.summary ?? ''));
+        return;
+      }
       this.liveSteps.update((steps) => {
         // A tool_done/tool_failed replaces its tool_running row; thinking dedupes.
         if (update.kind === 'tool_done' || update.kind === 'tool_failed') {
@@ -318,12 +329,14 @@ export class AssistantPage {
       this.pending();
       this.busy();
       this.liveSteps();
+      this.streamingText();
       const el = this.scroller()?.nativeElement;
       if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight }));
     });
     effect(() => {
       if (!this.busy()) {
         this.liveSteps.set([]);
+        this.streamingText.set('');
         this.liveConversationId = null;
       }
     });

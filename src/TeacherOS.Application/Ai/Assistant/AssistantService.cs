@@ -203,8 +203,14 @@ public sealed class AssistantService(
             var turns = await BuildTurnsAsync(conversation.Id, ct);
             await progress.NotifyAsync(conversation.UserId,
                 new AssistantProgressUpdate(conversation.Id, "thinking", null, null), ct);
-            var response = await chat.ChatAsync(
-                new AiChatRequest(BuildSystemPrompt(), turns, definitions), ct);
+            // Stream the reply: each text fragment is pushed live to the teacher's UI as it arrives.
+            // The returned response is the fully-assembled turn (text + tool calls) — persisted and
+            // driven exactly as before, so streaming is purely additive to the loop's logic.
+            var response = await chat.ChatStreamingAsync(
+                new AiChatRequest(BuildSystemPrompt(), turns, definitions),
+                (delta, token) => progress.NotifyAsync(conversation.UserId,
+                    new AssistantProgressUpdate(conversation.Id, "text_delta", null, delta), token),
+                ct);
 
             var assistantMessage = await AppendMessageAsync(
                 conversation, AiMessageRole.Assistant, response.Text ?? string.Empty, ct,

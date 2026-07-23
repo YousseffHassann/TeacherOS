@@ -22,6 +22,15 @@ internal sealed class FakeChatProvider : IAiChatProvider
             return Task.FromResult(new AiChatResponse("Done.", [], "fake-model"));
         return Task.FromResult(Script.Dequeue());
     }
+
+    public async Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request, Func<string, CancellationToken, Task> onTextDelta, CancellationToken ct = default)
+    {
+        var response = await ChatAsync(request, ct);
+        // Exercise the streaming callback exactly as a real provider would: emit the reply text.
+        if (response.Text is { Length: > 0 } text) await onTextDelta(text, ct);
+        return response;
+    }
 }
 
 /// <summary>Records every progress push for assertions.</summary>
@@ -126,9 +135,11 @@ public class AssistantServiceTests : IDisposable
         Assert.Equal("Succeeded", action.Status);
         // The tool result went back to the model on the second call.
         Assert.Contains(_chat.Requests[^1].Turns, t => t.Role == AiChatRole.Tool);
-        // Live progress: thinking -> tool_running -> tool_done -> thinking (final round-trip).
-        Assert.Equal(["thinking", "tool_running", "tool_done", "thinking"],
+        // Live progress: thinking -> tool_running -> tool_done -> thinking -> text_delta.
+        // The first round-trip is a tool call (no text to stream); the second streams the reply.
+        Assert.Equal(["thinking", "tool_running", "tool_done", "thinking", "text_delta"],
             _progress.Updates.Select(u => u.Kind).ToArray());
+        Assert.Equal("Found 3 items.", _progress.Updates[^1].Summary);
     }
 
     [Fact]
