@@ -83,11 +83,13 @@ public static class DependencyInjection
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
         services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
-        // Use an external Gotenberg service when a URL is configured (lets a host that can't run
-        // LibreOffice — e.g. shared IIS — still do Office→PDF); otherwise spawn local LibreOffice.
-        var conversionServiceUrl = configuration
-            .GetSection(DocumentConversionOptions.SectionName)[nameof(DocumentConversionOptions.ServiceUrl)];
-        if (!string.IsNullOrWhiteSpace(conversionServiceUrl))
+        // Pick the Office→PDF backend by what's configured, so a host that can't run LibreOffice
+        // (e.g. shared IIS) can still convert: CloudConvert's hosted API (just an outbound call),
+        // then a self-hosted Gotenberg service, else spawn local LibreOffice.
+        var conversionConfig = configuration.GetSection(DocumentConversionOptions.SectionName);
+        if (!string.IsNullOrWhiteSpace(conversionConfig[nameof(DocumentConversionOptions.CloudConvertApiKey)]))
+            services.AddSingleton<IDocumentPdfConverter, CloudConvertDocumentPdfConverter>();
+        else if (!string.IsNullOrWhiteSpace(conversionConfig[nameof(DocumentConversionOptions.ServiceUrl)]))
             services.AddSingleton<IDocumentPdfConverter, GotenbergDocumentPdfConverter>();
         else
             services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
