@@ -68,6 +68,24 @@ jobs:
           Set-Content -Path ./publish/appsettings.Production.json -Value $json -Encoding UTF8
         shell: pwsh
 
+      # Merge the CloudConvert key (its own small secret) into the config, so it can be set
+      # without touching the big APPSETTINGS_PRODUCTION JSON. No-ops when the secret is unset.
+      - name: Inject CloudConvert API key
+        env:
+          CC_KEY: ${{ secrets.CLOUDCONVERT_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CC_KEY)) { Write-Host 'No CLOUDCONVERT_API_KEY set; skipping.'; exit 0 }
+          $path = './publish/appsettings.Production.json'
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          if (-not ($json.PSObject.Properties.Name -contains 'DocumentConversion')) {
+            $json | Add-Member -NotePropertyName 'DocumentConversion' -NotePropertyValue ([pscustomobject]@{})
+          }
+          $json.DocumentConversion | Add-Member -NotePropertyName 'Enabled' -NotePropertyValue $true -Force
+          $json.DocumentConversion | Add-Member -NotePropertyName 'CloudConvertApiKey' -NotePropertyValue $env:CC_KEY -Force
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding UTF8
+          Write-Host 'CloudConvert key injected into appsettings.Production.json.'
+        shell: pwsh
+
       - name: Create app_offline.htm to stop IIS
         run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
 
