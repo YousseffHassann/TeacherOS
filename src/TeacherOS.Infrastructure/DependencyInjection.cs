@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Infrastructure.Payments;
 using TeacherOS.Infrastructure.Security;
@@ -105,20 +107,23 @@ public static class DependencyInjection
         services.AddSingleton<IAiCompletionProvider>(sp =>
             BuildCompletion(sp, sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
-        // Assistant chat (multi-turn + tool calling). Anthropic and OpenAI-compatible hosts
-        // speak their native tools format; Gemini keys ride Google's OpenAI-compatible
-        // endpoint; no key → offline stub.
+        // Assistant chat (multi-turn + tool calling + streaming). Every real provider is adapted
+        // onto Microsoft.Extensions.AI's IChatClient: Anthropic natively, OpenAI-compatible hosts
+        // (incl. Gemini via Google's OpenAI endpoint, Groq/OpenRouter via BaseUrl) through the
+        // OpenAI client. Logging + OpenTelemetry wrap every call; no key → offline stub.
         services.AddSingleton<IAiChatProvider>(sp =>
         {
-            var aiOptions = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>();
-            return aiOptions.Value.ResolveProvider() switch
-            {
-                "anthropic" => new AnthropicChatProvider(aiOptions),
-                "gemini" => new OpenAiChatProvider(aiOptions,
-                    "https://generativelanguage.googleapis.com/v1beta/openai"),
-                "openai" => new OpenAiChatProvider(aiOptions),
-                _ => new StubChatProvider(),
-            };
+            var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            var inner = AiChatClientFactory.Build(o);
+            if (inner is null) return new StubChatProvider();
+
+            var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+            var client = inner
+                .AsBuilder()
+                .UseLogging(loggerFactory)
+                .UseOpenTelemetry(loggerFactory, "TeacherOS.Assistant")
+                .Build();
+            return new ChatClientChatProvider(client, o.Model);
         });
 
         // The question-bank document pipeline (extraction + embeddings + OCR) can run on a

@@ -177,8 +177,9 @@ export interface AskResult {
 
 export interface AssistantProgressUpdate {
   conversationId: string;
-  kind: 'thinking' | 'tool_running' | 'tool_done' | 'tool_failed';
+  kind: 'thinking' | 'text_delta' | 'tool_running' | 'tool_done' | 'tool_failed';
   toolName: string | null;
+  /** For 'text_delta' this carries the raw reply fragment to append to the live bubble. */
   summary: string | null;
 }
 

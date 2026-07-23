@@ -1,244 +1,154 @@
-using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.AI;
 using TeacherOS.Application.Ai;
 
 namespace TeacherOS.Infrastructure.Ai;
 
 /// <summary>
-/// Claude with tool calling via the Messages REST API. Raw HTTP (not the SDK) so the
-/// tools wire format is fully under our control, mirroring the other REST providers.
+/// Adapts the assistant loop's <see cref="IAiChatProvider"/> seam onto Microsoft.Extensions.AI's
+/// <see cref="IChatClient"/>, so transport, retries, streaming and telemetry are vendor-maintained
+/// (Anthropic, OpenAI, and OpenAI-compatible hosts all speak <see cref="IChatClient"/>).
+///
+/// Tool calls are PASS-THROUGH: the model's requested calls are surfaced to AssistantService, which
+/// executes them (confirmation, audit, tenancy) and feeds results back. Nothing is auto-invoked here
+/// — we deliberately do NOT add the function-invoking middleware, so the loop stays in control.
 /// </summary>
-public sealed class AnthropicChatProvider(IOptions<AiOptions> options) : IAiChatProvider
+public sealed class ChatClientChatProvider(IChatClient client, string fallbackModel) : IAiChatProvider
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(3) };
-
     public async Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default)
     {
-        var messages = new List<object>();
+        var (messages, options) = Translate(request);
+        var response = await client.GetResponseAsync(messages, options, ct);
+        return ToResponse(response.Messages, response.Text, response.ModelId);
+    }
+
+    public async Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request, Func<string, CancellationToken, Task> onTextDelta, CancellationToken ct = default)
+    {
+        var (messages, options) = Translate(request);
+        var updates = new List<ChatResponseUpdate>();
+        await foreach (var update in client.GetStreamingResponseAsync(messages, options, ct))
+        {
+            updates.Add(update);
+            // Stream only the human-visible text; tool-call fragments accumulate silently and are
+            // reassembled below (their arguments arrive in pieces across updates).
+            if (update.Text is { Length: > 0 } delta)
+                await onTextDelta(delta, ct);
+        }
+
+        // Reassemble the stream into one response so tool calls surface whole, exactly like ChatAsync.
+        var assembled = updates.ToChatResponse();
+        return ToResponse(assembled.Messages, assembled.Text, assembled.ModelId);
+    }
+
+    private (List<ChatMessage> Messages, ChatOptions Options) Translate(AiChatRequest request)
+    {
+        var messages = new List<ChatMessage> { new(ChatRole.System, request.System) };
         foreach (var turn in request.Turns)
         {
             switch (turn.Role)
             {
                 case AiChatRole.User:
-                    messages.Add(new { role = "user", content = turn.Text ?? string.Empty });
+                    messages.Add(new ChatMessage(ChatRole.User, turn.Text ?? string.Empty));
                     break;
                 case AiChatRole.Assistant:
-                    var blocks = new List<object>();
-                    if (!string.IsNullOrEmpty(turn.Text))
-                        blocks.Add(new { type = "text", text = turn.Text });
+                    var assistantContent = new List<AIContent>();
+                    if (!string.IsNullOrEmpty(turn.Text)) assistantContent.Add(new TextContent(turn.Text));
                     foreach (var call in turn.ToolCalls ?? [])
-                        blocks.Add(new
-                        {
-                            type = "tool_use",
-                            id = call.Id,
-                            name = call.Name,
-                            input = JsonSerializer.Deserialize<JsonElement>(
-                                string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson),
-                        });
-                    messages.Add(new { role = "assistant", content = blocks });
+                        assistantContent.Add(new FunctionCallContent(call.Id, call.Name, ParseArguments(call.ArgumentsJson)));
+                    messages.Add(new ChatMessage(ChatRole.Assistant, assistantContent));
                     break;
                 case AiChatRole.Tool:
-                    messages.Add(new
-                    {
-                        role = "user",
-                        content = (turn.ToolResults ?? []).Select(r => new
-                        {
-                            type = "tool_result",
-                            tool_use_id = r.ToolCallId,
-                            content = r.ContentJson,
-                            is_error = r.IsError,
-                        }).ToArray(),
-                    });
-                    break;
-            }
-        }
-
-        var payload = new Dictionary<string, object>
-        {
-            ["model"] = options.Value.Model,
-            ["max_tokens"] = request.MaxTokens,
-            ["system"] = request.System,
-            ["messages"] = messages,
-            ["tools"] = request.Tools.Select(t => new
-            {
-                name = t.Name,
-                description = t.Description,
-                input_schema = JsonSerializer.Deserialize<JsonElement>(t.ParametersJsonSchema),
-            }).ToArray(),
-        };
-
-        string body = "";
-        for (var attempt = 1; ; attempt++)
-        {
-            using var http = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
-            http.Headers.Add("x-api-key", options.Value.ResolveApiKey());
-            http.Headers.Add("anthropic-version", "2023-06-01");
-            http.Content = JsonContent.Create(payload);
-
-            using var response = await Http.SendAsync(http, ct);
-            body = await response.Content.ReadAsStringAsync(ct);
-            if (response.IsSuccessStatusCode) break;
-
-            var retryable = (int)response.StatusCode is 429 or 500 or 503 or 529;
-            if (!retryable || attempt == 3)
-                throw new InvalidOperationException(
-                    $"Anthropic request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
-
-            var seconds = response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 3 * attempt;
-            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 30)), ct);
-        }
-
-        using var json = JsonDocument.Parse(body);
-        string? text = null;
-        var toolCalls = new List<AiToolCall>();
-        foreach (var block in json.RootElement.GetProperty("content").EnumerateArray())
-        {
-            switch (block.GetProperty("type").GetString())
-            {
-                case "text":
-                    text = (text ?? "") + block.GetProperty("text").GetString();
-                    break;
-                case "tool_use":
-                    toolCalls.Add(new AiToolCall(
-                        block.GetProperty("id").GetString()!,
-                        block.GetProperty("name").GetString()!,
-                        block.GetProperty("input").GetRawText()));
-                    break;
-            }
-        }
-
-        var modelName = json.RootElement.TryGetProperty("model", out var m) ? m.GetString() : null;
-        return new AiChatResponse(text, toolCalls, modelName ?? options.Value.Model);
-    }
-}
-
-/// <summary>
-/// Tool calling via the OpenAI chat-completions wire format. Also serves Gemini keys
-/// through Google's OpenAI-compatible endpoint, and Groq/OpenRouter via Ai:BaseUrl.
-/// </summary>
-public sealed class OpenAiChatProvider(IOptions<AiOptions> options, string? baseUrlOverride = null) : IAiChatProvider
-{
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(3) };
-
-    public async Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default)
-    {
-        var baseUrl = baseUrlOverride
-            ?? (string.IsNullOrWhiteSpace(options.Value.BaseUrl)
-                ? "https://api.openai.com/v1"
-                : options.Value.BaseUrl.TrimEnd('/'));
-        var isOpenAiItself = baseUrl.Contains("api.openai.com", StringComparison.OrdinalIgnoreCase);
-        var isGoogle = baseUrl.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase);
-
-        // Guard against a model name from another vendor left in config (e.g. the
-        // default claude-* with only a GEMINI_API_KEY configured).
-        var model = options.Value.Model;
-        if (isOpenAiItself
-            && (model.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)))
-            model = "gpt-4o-mini";
-        if (isGoogle && !model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
-            model = "gemini-flash-latest";
-
-        var messages = new List<object> { new { role = "system", content = request.System } };
-        foreach (var turn in request.Turns)
-        {
-            switch (turn.Role)
-            {
-                case AiChatRole.User:
-                    messages.Add(new { role = "user", content = turn.Text ?? string.Empty });
-                    break;
-                case AiChatRole.Assistant when turn.ToolCalls is { Count: > 0 }:
-                    messages.Add(new
-                    {
-                        role = "assistant",
-                        content = string.IsNullOrEmpty(turn.Text) ? null : turn.Text,
-                        tool_calls = turn.ToolCalls.Select(c => new
-                        {
-                            id = c.Id,
-                            type = "function",
-                            function = new { name = c.Name, arguments = c.ArgumentsJson },
-                        }).ToArray(),
-                    });
-                    break;
-                case AiChatRole.Assistant:
-                    messages.Add(new { role = "assistant", content = turn.Text ?? string.Empty });
-                    break;
-                case AiChatRole.Tool:
+                    var toolContent = new List<AIContent>();
                     foreach (var result in turn.ToolResults ?? [])
-                        messages.Add(new { role = "tool", tool_call_id = result.ToolCallId, content = result.ContentJson });
+                        // Result is our JSON string as-is; errors are already encoded as {"error":…}
+                        // in ContentJson, matching how the loop already conveys failures to the model.
+                        toolContent.Add(new FunctionResultContent(result.ToolCallId, result.ContentJson));
+                    messages.Add(new ChatMessage(ChatRole.Tool, toolContent));
                     break;
             }
         }
 
-        var payload = new Dictionary<string, object>
+        var options = new ChatOptions
         {
-            ["model"] = model,
-            [isOpenAiItself ? "max_completion_tokens" : "max_tokens"] =
-                isOpenAiItself ? request.MaxTokens : Math.Min(request.MaxTokens, 4000),
-            ["messages"] = messages,
-            ["tools"] = request.Tools.Select(t => new
-            {
-                type = "function",
-                function = new
-                {
-                    name = t.Name,
-                    description = t.Description,
-                    parameters = JsonSerializer.Deserialize<JsonElement>(t.ParametersJsonSchema),
-                },
-            }).ToArray(),
+            // Per-request cap (overrides the client's construction-time default).
+            MaxOutputTokens = request.MaxTokens,
+            Tools = request.Tools.Count == 0
+                ? null
+                : request.Tools.Select(t => (AITool)new DeclarationTool(t)).ToList(),
         };
+        return (messages, options);
+    }
 
-        string body = "";
-        for (var attempt = 1; ; attempt++)
+    private AiChatResponse ToResponse(IList<ChatMessage> messages, string text, string? modelId)
+    {
+        var toolCalls = messages
+            .SelectMany(m => m.Contents)
+            .OfType<FunctionCallContent>()
+            .Select(c => new AiToolCall(c.CallId, c.Name, SerializeArguments(c.Arguments)))
+            .ToList();
+        return new AiChatResponse(
+            string.IsNullOrEmpty(text) ? null : text,
+            toolCalls,
+            modelId ?? fallbackModel);
+    }
+
+    // Model args deserialize as JsonElement values (object?), which MEAI re-serializes faithfully.
+    private static IDictionary<string, object?> ParseArguments(string? argumentsJson) =>
+        string.IsNullOrWhiteSpace(argumentsJson)
+            ? new Dictionary<string, object?>()
+            : JsonSerializer.Deserialize<Dictionary<string, object?>>(argumentsJson) ?? new Dictionary<string, object?>();
+
+    private static string SerializeArguments(IDictionary<string, object?>? arguments) =>
+        arguments is null || arguments.Count == 0 ? "{}" : JsonSerializer.Serialize(arguments);
+
+    /// <summary>
+    /// A tool DECLARATION only: carries name/description/JSON-schema to the model but is never
+    /// invoked here (AssistantService runs the tools with confirmation/audit). It subclasses
+    /// <see cref="AIFunction"/> because that is MEAI's "tool with a schema" shape; the throwing
+    /// <see cref="InvokeCoreAsync"/> is unreachable — we never register function-invoking middleware.
+    /// </summary>
+    private sealed class DeclarationTool : AIFunction
+    {
+        private readonly AiToolDefinition _definition;
+        private readonly JsonElement _schema;
+
+        public DeclarationTool(AiToolDefinition definition)
         {
-            using var http = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
-            http.Headers.Authorization = new("Bearer", options.Value.ResolveApiKey());
-            http.Content = JsonContent.Create(payload);
-
-            using var response = await Http.SendAsync(http, ct);
-            body = await response.Content.ReadAsStringAsync(ct);
-            if (response.IsSuccessStatusCode) break;
-
-            var retryable = (int)response.StatusCode is 429 or 500 or 503;
-            if (!retryable || attempt == 3)
-                throw new InvalidOperationException(
-                    $"AI request to {baseUrl} failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
-
-            var seconds = response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 3 * attempt;
-            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 30)), ct);
+            _definition = definition;
+            _schema = JsonSerializer.Deserialize<JsonElement>(definition.ParametersJsonSchema);
         }
 
-        using var json = JsonDocument.Parse(body);
-        var message = json.RootElement.GetProperty("choices")[0].GetProperty("message");
-        var text = message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String
-            ? c.GetString()
-            : null;
+        public override string Name => _definition.Name;
+        public override string Description => _definition.Description;
+        public override JsonElement JsonSchema => _schema;
 
-        var toolCalls = new List<AiToolCall>();
-        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
-            foreach (var call in calls.EnumerateArray())
-            {
-                var fn = call.GetProperty("function");
-                toolCalls.Add(new AiToolCall(
-                    call.GetProperty("id").GetString()!,
-                    fn.GetProperty("name").GetString()!,
-                    fn.GetProperty("arguments").GetString() ?? "{}"));
-            }
-
-        var modelName = json.RootElement.TryGetProperty("model", out var m) ? m.GetString() : null;
-        return new AiChatResponse(text, toolCalls, modelName ?? model);
+        protected override ValueTask<object?> InvokeCoreAsync(
+            AIFunctionArguments arguments, CancellationToken cancellationToken) =>
+            throw new NotSupportedException(
+                "Declaration-only tool: executed by AssistantService, not by Microsoft.Extensions.AI.");
     }
 }
 
-/// <summary>Offline chat stub: explains itself and never calls tools.</summary>
+/// <summary>Offline chat stub: explains itself and never calls tools. Streams its whole reply as
+/// one delta so the UI's streaming path is exercised without a network/API key.</summary>
 public sealed class StubChatProvider : IAiChatProvider
 {
+    private static AiChatResponse Reply() => new(
+        "[Offline sample reply — configure an AI API key (Ai:ApiKey or ANTHROPIC_API_KEY / " +
+        "OPENAI_API_KEY / GEMINI_API_KEY) to enable the assistant.] " +
+        "I would normally help you create courses, lessons, students, exams and more from this chat.",
+        [],
+        StubCompletionProvider.ModelName);
+
     public Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default) =>
-        Task.FromResult(new AiChatResponse(
-            "[Offline sample reply — configure an AI API key (Ai:ApiKey or ANTHROPIC_API_KEY / " +
-            "OPENAI_API_KEY / GEMINI_API_KEY) to enable the assistant.] " +
-            "I would normally help you create courses, lessons, students, exams and more from this chat.",
-            [],
-            StubCompletionProvider.ModelName));
+        Task.FromResult(Reply());
+
+    public async Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request, Func<string, CancellationToken, Task> onTextDelta, CancellationToken ct = default)
+    {
+        var reply = Reply();
+        if (reply.Text is { Length: > 0 } text) await onTextDelta(text, ct);
+        return reply;
+    }
 }
