@@ -32,6 +32,10 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                 ValidationMessages.L("Resource not found.", "العنصر غير موجود."), notFound.Message),
             ConflictException conflict => Problem(StatusCodes.Status409Conflict,
                 ValidationMessages.L("Conflict.", "تعارض في البيانات."), conflict.Message),
+            // The AI provider's usage quota is spent (e.g. a daily token cap). A clean 429 with a
+            // "try again later" message, not an opaque 500 with the raw provider error blob.
+            AiQuotaExceededException quota => Problem(StatusCodes.Status429TooManyRequests,
+                ValidationMessages.L("AI service busy.", "خدمة الذكاء الاصطناعي مشغولة."), quota.Message),
             ForbiddenAccessException forbidden => Problem(StatusCodes.Status403Forbidden,
                 ValidationMessages.L("Forbidden.", "غير مسموح."), forbidden.Message),
             AuthenticationFailedException authFailed => Problem(StatusCodes.Status401Unauthorized,

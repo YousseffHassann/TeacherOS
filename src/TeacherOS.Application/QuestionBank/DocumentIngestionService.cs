@@ -87,6 +87,18 @@ public sealed class DocumentIngestionService(
             if (!validation.IsValid) parts.Add($"{validation.Issues.Count} to double-check");
             await SetStatusAsync(document, DocumentProcessingStatus.ReadyForReview, string.Join(", ", parts) + ".", ct);
         }
+        catch (AiQuotaExceededException quota)
+        {
+            // The AI daily budget is exhausted — a transient-looking failure that is NOT
+            // transient. Record a clear, localized status but do NOT rethrow: letting it bubble
+            // would trigger the job's automatic retries, each re-running the whole pipeline and
+            // burning more tokens against an already-spent quota. The teacher can re-run once it
+            // resets (or once the bank pipeline is pointed at a provider with headroom).
+            unitOfWork.DiscardChanges();
+            var fresh = await documents.GetByIdAsync(documentUploadId, ct);
+            if (fresh is not null)
+                await SetStatusAsync(fresh, DocumentProcessingStatus.Failed, quota.Message, ct);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Drop any half-saved batch so the failure-status write below (same DbContext)

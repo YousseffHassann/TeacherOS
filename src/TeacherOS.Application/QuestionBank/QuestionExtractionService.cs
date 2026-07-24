@@ -26,6 +26,13 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
     // document is split into modest chunks that each yield a parseable batch, then merged.
     private const int MaxChunkChars = 1200;
 
+    // Hard ceiling on chunks (≈ one LLM call each) per document. Without it a very large
+    // upload fans out into hundreds of calls that can drain an entire daily token budget in
+    // one operation — starving every other AI feature. At MaxChunkChars this covers roughly
+    // 72k characters of text; anything larger is rejected up front (no tokens spent) so the
+    // teacher splits the file rather than silently losing the tail.
+    private const int MaxChunksPerDocument = 60;
+
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNameCaseInsensitive = true
@@ -65,6 +72,11 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 "لا يوجد نص قابل للقراءة في المستند لاستخراج الأسئلة منه."));
 
         var chunks = ChunkText(documentText, MaxChunkChars);
+        if (chunks.Count > MaxChunksPerDocument)
+            throw new ConflictException(ValidationMessages.L(
+                $"This document is too large to process in one go (about {chunks.Count} sections). Please split it into smaller files and upload them separately.",
+                $"هذا المستند كبير جدًا لمعالجته دفعة واحدة (حوالي {chunks.Count} قسم). يُرجى تقسيمه إلى ملفات أصغر ورفعها بشكل منفصل."));
+
         var all = new List<ExtractedQuestionDto>();
         string? modelName = null;
         var failures = 0;
@@ -77,9 +89,11 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 modelName ??= completion.ModelName;
                 all.AddRange(ParseExtractionJson(completion.Text));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not AiQuotaExceededException)
             {
                 // One unparseable/failed chunk must not lose the rest of a large document.
+                // A quota exception is deliberately NOT caught here: the daily budget is spent,
+                // so every remaining chunk would fail too — let it propagate and stop the loop.
                 failures++;
             }
         }
