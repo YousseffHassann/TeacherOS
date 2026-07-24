@@ -4,8 +4,33 @@ using Anthropic;
 using Anthropic.Models.Messages;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
 
 namespace TeacherOS.Infrastructure.Ai;
+
+/// <summary>Shared classification of provider errors so daily-quota exhaustion is handled
+/// the same way across the OpenAI/Groq and Gemini REST providers.</summary>
+internal static class AiProviderErrors
+{
+    /// <summary>
+    /// True when a 429 body signals a *daily* budget is spent (Groq's "tokens per day (TPD)",
+    /// Gemini's "PerDay" quota), as opposed to a transient per-minute rate limit. Retrying a
+    /// daily-limit error is futile (the reset is hours away) and only wastes further calls, so
+    /// the caller should fail fast instead of spinning through its retry budget.
+    /// </summary>
+    public static bool IsDailyQuota(string body)
+    {
+        if (string.IsNullOrEmpty(body)) return false;
+        var b = body.ToLowerInvariant();
+        return b.Contains("per day")
+            || b.Contains("perday")
+            || b.Contains("per-day")
+            || b.Contains("(tpd)")
+            || b.Contains("(rpd)")
+            || b.Contains("tokens per day")
+            || b.Contains("requests per day");
+    }
+}
 
 public sealed class AiOptions
 {
@@ -153,6 +178,11 @@ public sealed class OpenAiCompletionProvider(IOptions<AiOptions> options) : IAiC
             body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode) break;
 
+            // A daily budget (Groq TPD) is spent: retrying won't clear before the reset, and
+            // each attempt just fails again — surface a clean "try later" and stop immediately.
+            if ((int)response.StatusCode == 429 && AiProviderErrors.IsDailyQuota(body))
+                throw new AiQuotaExceededException();
+
             var retryable = (int)response.StatusCode is 429 or 500 or 503;
             if (!retryable || attempt == 3)
                 throw new InvalidOperationException(
@@ -202,6 +232,10 @@ public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiC
             using var response = await Http.PostAsJsonAsync(url, payload, ct);
             body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode) break;
+
+            // Daily quota spent (Gemini "PerDay"): fail fast rather than retry into the wall.
+            if ((int)response.StatusCode == 429 && AiProviderErrors.IsDailyQuota(body))
+                throw new AiQuotaExceededException();
 
             var retryable = (int)response.StatusCode is 429 or 500 or 503;
             if (!retryable || attempt == 3)

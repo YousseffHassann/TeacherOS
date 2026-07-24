@@ -9,6 +9,19 @@ public class NotFoundException(string resource, object key)
 /// <summary>Request conflicts with current state (e.g. duplicate email). Maps to 409.</summary>
 public class ConflictException(string message) : Exception(message);
 
+/// <summary>The AI provider's usage quota is exhausted (e.g. a daily token limit). Distinct
+/// from a transient per-minute rate limit: retrying now won't help, so callers fail fast and
+/// surface a clear "try again later" message instead of the raw provider error. Maps to 429.</summary>
+public class AiQuotaExceededException : Exception
+{
+    public AiQuotaExceededException()
+        : base(ValidationMessages.L(
+            "The AI service has reached its usage limit for now. Please try again later.",
+            "وصلت خدمة الذكاء الاصطناعي إلى حد الاستخدام الحالي. يُرجى المحاولة لاحقًا."))
+    {
+    }
+}
+
 /// <summary>Authenticated but not allowed to perform the operation. Maps to 403.</summary>
 public class ForbiddenAccessException : Exception
 {
