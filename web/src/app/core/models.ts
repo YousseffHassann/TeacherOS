@@ -671,6 +671,43 @@ export interface PaymentStatusInfo {
   paidAtUtc: string | null;
 }
 
+// --- Online payments (center onboarding) ---
+
+export type PaymobEnvironment = 'Test' | 'Live';
+
+/** Masked view of one environment's Paymob config — never carries a raw secret (last-4 only). */
+export interface PaymobAccountStatus {
+  environment: PaymobEnvironment;
+  configured: boolean;
+  isEnabled: boolean;
+  publicKey: string | null;
+  secretKeyLast4: string | null;
+  hmacSecretLast4: string | null;
+  cardIntegrationId: number | null;
+  walletIntegrationId: number | null;
+  instaPayIntegrationId: number | null;
+  meezaIntegrationId: number | null;
+  webhookRouteToken: string | null;
+  lastValidatedAtUtc: string | null;
+  lastValidationResult: string | null;
+}
+
+export interface PaymobSettings {
+  accounts: PaymobAccountStatus[];
+}
+
+/** Save/replace one environment's credentials. Secrets are write-only — never read back. */
+export interface SavePaymobSettings {
+  environment: PaymobEnvironment;
+  publicKey: string;
+  secretKey: string;
+  hmacSecret: string;
+  cardIntegrationId: number | null;
+  walletIntegrationId: number | null;
+  instaPayIntegrationId: number | null;
+  meezaIntegrationId: number | null;
+}
+
 export interface ParentDashboard {
   parentName: string;
   children: ChildOverview[];
