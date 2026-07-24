@@ -52,6 +52,12 @@ public sealed class AiOptions
     /// if that one is an OpenAI-style key. When none resolves, the offline stub is used.</summary>
     public string? EmbeddingApiKey { get; set; }
 
+    /// <summary>Ordered failover providers tried when the primary is down or its quota is spent.
+    /// Each entry is a full provider config (Provider/ApiKey/Model/BaseUrl/EmbeddingModel/…), so a
+    /// chain can mix keys and vendors freely (e.g. Gemini → a second Gemini key → Groq). Nested
+    /// Fallbacks on these entries are ignored — failover is a single level deep.</summary>
+    public List<AiOptions>? Fallbacks { get; set; }
+
     public string? ResolveEmbeddingApiKey()
     {
         if (!string.IsNullOrWhiteSpace(EmbeddingApiKey)) return EmbeddingApiKey;
