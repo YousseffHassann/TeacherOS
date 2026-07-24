@@ -224,11 +224,29 @@ public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiC
 
         var url = "https://generativelanguage.googleapis.com/v1beta/models/" +
                   $"{model}:generateContent?key={options.Value.ResolveApiKey()}";
+
+        // gemini-flash-latest is a "thinking" model whose hidden reasoning is billed against
+        // maxOutputTokens. On a dense chunk that reasoning eats the budget and the JSON answer is
+        // truncated (finishReason MAX_TOKENS) into an unparseable fragment — the cause of "the AI
+        // response was not valid question JSON". For the structured tasks we pin the response to
+        // JSON mode (constrained decoding → always complete, fence-free JSON) and raise the output
+        // ceiling so thinking + the answer both fit. We can't simply switch thinking off: Gemini
+        // 3.x rejects thinkingBudget with a 400, so we buy headroom instead of fighting the model.
+        var jsonMode = prompt.Kind is AiPromptKind.ExamJson
+            or AiPromptKind.QuestionExtractionJson
+            or AiPromptKind.QuestionClassificationJson;
+        const int JsonHeadroomTokens = 8000;
+        var generationConfig = new Dictionary<string, object>
+        {
+            ["maxOutputTokens"] = jsonMode ? Math.Max(prompt.MaxTokens, JsonHeadroomTokens) : prompt.MaxTokens,
+        };
+        if (jsonMode) generationConfig["responseMimeType"] = "application/json";
+
         var payload = new
         {
             systemInstruction = new { parts = new[] { new { text = prompt.System } } },
             contents = new[] { new { role = "user", parts = new[] { new { text = prompt.User } } } },
-            generationConfig = new { maxOutputTokens = prompt.MaxTokens },
+            generationConfig,
         };
 
         // The free tier 429/503s under load; a couple of spaced retries usually land.
