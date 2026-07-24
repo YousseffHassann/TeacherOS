@@ -159,7 +159,7 @@ public static class DependencyInjection
         // Gemini embeddings, genuine OpenAI key → OpenAI embeddings, everything else (incl.
         // Groq gsk_) → the deterministic offline stub. Prefers the QuestionBankAi config.
         services.AddSingleton<IEmbeddingProvider>(sp =>
-            BuildEmbedding(qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
+            BuildEmbedding(sp, qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
         return services;
     }
@@ -170,7 +170,29 @@ public static class DependencyInjection
         return section.Exists() ? section.Get<AiOptions>() : null;
     }
 
-    private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o) =>
+    private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o)
+    {
+        // Primary first, then each configured fallback (skipping unconfigured/stub ones — a stub
+        // would return canned text and mask real fallbacks behind it). With more than one real
+        // provider the calls are wrapped so a spent quota or an outage rolls over to the next
+        // key/vendor instead of failing.
+        var candidates = new List<(string, IAiCompletionProvider)>();
+        if (o.ResolveProvider() != "stub") candidates.Add(("primary", BuildSingleCompletion(sp, o)));
+        var fallbacks = o.Fallbacks ?? [];
+        for (var i = 0; i < fallbacks.Count; i++)
+            if (fallbacks[i].ResolveProvider() != "stub")
+                candidates.Add(($"fallback{i + 1}", BuildSingleCompletion(sp, fallbacks[i])));
+
+        return candidates.Count switch
+        {
+            0 => new StubCompletionProvider(),
+            1 => candidates[0].Item2,
+            _ => new FailoverCompletionProvider(candidates, sp.GetRequiredService<IClock>(),
+                     sp.GetRequiredService<ILogger<FailoverCompletionProvider>>())
+        };
+    }
+
+    private static IAiCompletionProvider BuildSingleCompletion(IServiceProvider sp, AiOptions o) =>
         o.ResolveProvider() switch
         {
             "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp, Microsoft.Extensions.Options.Options.Create(o)),
@@ -179,7 +201,30 @@ public static class DependencyInjection
             _ => new StubCompletionProvider()
         };
 
-    private static IEmbeddingProvider BuildEmbedding(AiOptions o)
+    private static IEmbeddingProvider BuildEmbedding(IServiceProvider sp, AiOptions o)
+    {
+        // Only embedding-capable providers count — a stub can't add real coverage, and would
+        // otherwise "succeed" with offline vectors and hide a genuine fallback behind it.
+        var candidates = new List<(string, IEmbeddingProvider)>();
+        var primary = BuildSingleEmbedding(o);
+        if (primary is not StubEmbeddingProvider) candidates.Add(("primary", primary));
+        var fallbacks = o.Fallbacks ?? [];
+        for (var i = 0; i < fallbacks.Count; i++)
+        {
+            var provider = BuildSingleEmbedding(fallbacks[i]);
+            if (provider is not StubEmbeddingProvider) candidates.Add(($"fallback{i + 1}", provider));
+        }
+
+        return candidates.Count switch
+        {
+            0 => primary, // everything is stub — keep the offline stub (behavior unchanged)
+            1 => candidates[0].Item2,
+            _ => new FailoverEmbeddingProvider(candidates, sp.GetRequiredService<IClock>(),
+                     sp.GetRequiredService<ILogger<FailoverEmbeddingProvider>>())
+        };
+    }
+
+    private static IEmbeddingProvider BuildSingleEmbedding(AiOptions o)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(o);
         if (o.KeyLooksGoogle()) return new GeminiEmbeddingProvider(opts);

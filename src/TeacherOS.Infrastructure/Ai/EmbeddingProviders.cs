@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
 
 namespace TeacherOS.Infrastructure.Ai;
 
@@ -33,6 +34,8 @@ public sealed class OpenAiEmbeddingProvider(IOptions<AiOptions> options) : IEmbe
 
         using var response = await Http.SendAsync(request, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
+        if ((int)response.StatusCode == 429 && AiProviderErrors.IsDailyQuota(body))
+            throw new AiQuotaExceededException();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(
                 $"Embedding request to {baseUrl} failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
@@ -84,6 +87,8 @@ public sealed class GeminiEmbeddingProvider(IOptions<AiOptions> options) : IEmbe
 
         using var response = await Http.PostAsJsonAsync(url, payload, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
+        if ((int)response.StatusCode == 429 && AiProviderErrors.IsDailyQuota(body))
+            throw new AiQuotaExceededException();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(
                 $"Gemini embedding request failed ({(int)response.StatusCode}): {body[..Math.Min(body.Length, 400)]}");
