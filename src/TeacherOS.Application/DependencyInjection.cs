@@ -85,13 +85,16 @@ public static class DependencyInjection
         services.AddScoped<IAssistantTool, GetStudentPaymentStatusTool>();
         services.AddScoped<IAssistantTool, ListOverduePaymentsTool>();
         services.AddScoped<IAssistantTool, GetDashboardStatisticsTool>();
-        // Extraction uses the keyed question-bank completion provider (e.g. Gemini),
-        // registered in Infrastructure; it falls back to the shared provider when the
-        // dedicated section is absent.
+        // Extraction and classification both use the keyed question-bank completion provider
+        // (e.g. Gemini), registered in Infrastructure; it falls back to the shared provider when
+        // the dedicated section is absent. Keeping the whole document pipeline on one dedicated
+        // provider is what stops a large upload from draining the chat/voice/RAG token budget.
         services.AddScoped<IQuestionExtractionService>(sp =>
             new QuestionExtractionService(
                 sp.GetRequiredKeyedService<IAiCompletionProvider>(AiProviderKeys.QuestionBank)));
-        services.AddScoped<IQuestionClassificationService, QuestionClassificationService>();
+        services.AddScoped<IQuestionClassificationService>(sp =>
+            new QuestionClassificationService(
+                sp.GetRequiredKeyedService<IAiCompletionProvider>(AiProviderKeys.QuestionBank)));
         services.AddScoped<IQuestionValidationService, QuestionValidationService>();
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();
