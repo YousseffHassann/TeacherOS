@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 
 namespace TeacherOS.Api.Infrastructure;
@@ -34,6 +36,17 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                 ValidationMessages.L("Forbidden.", "غير مسموح."), forbidden.Message),
             AuthenticationFailedException authFailed => Problem(StatusCodes.Status401Unauthorized,
                 ValidationMessages.L("Authentication failed.", "فشل تسجيل الدخول."), authFailed.Message),
+            // The payment gateway rejected the request or was unreachable — surface the reason
+            // (already payer-safe, e.g. "rejected the request (400)") instead of an opaque 500.
+            PaymentGatewayException gateway => Problem(StatusCodes.Status502BadGateway,
+                ValidationMessages.L("Payment gateway error.", "خطأ في بوابة الدفع."), gateway.Message),
+            // A stored secret could not be decrypted — almost always a master-key mismatch between
+            // when the credentials were saved and now. Tell the center exactly how to recover.
+            CryptographicException => Problem(StatusCodes.Status409Conflict,
+                ValidationMessages.L("Payment configuration error.", "خطأ في إعداد الدفع."),
+                ValidationMessages.L(
+                    "The saved payment credentials could not be read (encryption key mismatch). Please re-enter them in Settings → Online payments.",
+                    "تعذّرت قراءة بيانات الدفع المحفوظة (عدم تطابق مفتاح التشفير). يرجى إعادة إدخالها من الإعدادات ← الدفع الإلكتروني.")),
             _ => Problem(StatusCodes.Status500InternalServerError,
                 ValidationMessages.L("An unexpected error occurred.", "حدث خطأ غير متوقع."),
                 ValidationMessages.L(
@@ -41,7 +54,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                     "تعذّرت معالجة الطلب. حاول مجددًا أو تواصل مع الدعم."))
         };
 
-        if (problem.Status == StatusCodes.Status500InternalServerError)
+        if (problem.Status >= StatusCodes.Status500InternalServerError)
             logger.LogError(exception, "Unhandled exception for {Method} {Path}",
                 httpContext.Request.Method, httpContext.Request.Path);
 
