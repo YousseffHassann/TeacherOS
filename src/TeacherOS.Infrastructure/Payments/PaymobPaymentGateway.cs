@@ -42,7 +42,11 @@ public sealed class PaymobPaymentGateway(HttpClient httpClient, IOptions<PaymobO
             extras = request.Extras
         };
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"{_options.BaseUrl}/v1/intention/")
+        // Trim a trailing slash so a BaseUrl configured as ".../" can't produce a "//v1/intention/"
+        // path that Paymob 404s on. The endpoint is surfaced in the error below so a misconfigured
+        // BaseUrl (e.g. the legacy accept.paymobsolutions.com host) is diagnosable from the response.
+        var intentionUrl = $"{_options.BaseUrl.TrimEnd('/')}/v1/intention/";
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, intentionUrl)
         {
             Content = JsonContent.Create(body)
         };
@@ -56,11 +60,11 @@ public sealed class PaymobPaymentGateway(HttpClient httpClient, IOptions<PaymobO
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            throw new PaymentGatewayException("Could not reach the payment gateway. Please try again.");
+            throw new PaymentGatewayException($"Could not reach the payment gateway at {intentionUrl}. Please try again.");
         }
 
         if (!response.IsSuccessStatusCode)
-            throw new PaymentGatewayException($"The payment gateway rejected the request ({(int)response.StatusCode}).");
+            throw new PaymentGatewayException($"The payment gateway rejected the request ({(int)response.StatusCode}) at {intentionUrl}.");
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var root = doc.RootElement;
