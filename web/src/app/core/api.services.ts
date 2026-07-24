@@ -27,6 +27,9 @@ import {
   PaymentInitiation,
   PaymentPlan,
   PaymentStatusInfo,
+  PaymobEnvironment,
+  PaymobSettings,
+  SavePaymobSettings,
   PaymentTransactionInfo,
   PortalAccount,
   QuestionType,
@@ -537,6 +540,24 @@ export class WhatsAppSettingsApi {
 
   clear(): Observable<void> {
     return this.http.delete<void>(this.base);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PaymobSettingsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/paymob`;
+
+  status(): Observable<PaymobSettings> {
+    return this.http.get<PaymobSettings>(this.base);
+  }
+
+  save(request: SavePaymobSettings): Observable<PaymobSettings> {
+    return this.http.put<PaymobSettings>(this.base, request);
+  }
+
+  clear(env: PaymobEnvironment): Observable<void> {
+    return this.http.delete<void>(this.base, { params: new HttpParams().set('environment', env) });
   }
 }
 
