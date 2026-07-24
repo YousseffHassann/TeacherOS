@@ -210,6 +210,14 @@ export const routes: Routes = [
         loadComponent: () => import('./features/payments/payments-page').then((m) => m.PaymentsPage),
       },
       {
+        // Online-payment onboarding — the center connects its OWN Paymob account.
+        // PlatformAdmin is excluded (it never touches a tenant's payment secrets).
+        path: 'settings/payments',
+        canActivate: [roleGuard],
+        data: { roles: ['Teacher', 'CenterAdmin'] },
+        loadComponent: () => import('./features/payments/paymob-settings').then((m) => m.PaymobSettingsPage),
+      },
+      {
         path: 'reports',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },

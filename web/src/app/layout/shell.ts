@@ -43,6 +43,9 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/attendance" routerLinkActive="active">{{ 'nav.attendance' | t }}</a>
           <a routerLink="/checkin" routerLinkActive="active">{{ 'nav.checkin' | t }}</a>
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
+          @if (auth.hasRole('Teacher', 'CenterAdmin')) {
+            <a routerLink="/settings/payments" routerLinkActive="active">{{ 'nav.onlinePayments' | t }}</a>
+          }
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
           <a routerLink="/messages" routerLinkActive="active">
