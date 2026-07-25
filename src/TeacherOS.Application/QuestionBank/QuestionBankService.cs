@@ -1,4 +1,6 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Academics;
@@ -12,6 +14,11 @@ public interface IQuestionBankService
     Task<DocumentUploadDto> CreateUploadAsync(
         Stream content, string fileName, DocumentType documentType, long sizeBytes,
         Guid subjectId, string? gradeLevel, CancellationToken ct = default);
+
+    /// <summary>Adds a teacher-authored question straight to the bank, already approved (no review
+    /// gate — the teacher wrote it). Resolves/creates the topic and tags and embeds the question so
+    /// it joins semantic search; a failed embed degrades gracefully and doesn't block the save.</summary>
+    Task<QuestionDetailDto> CreateManualAsync(CreateQuestionRequest request, CancellationToken ct = default);
 
     /// <summary>Persists the non-duplicate screened questions for a document as pending-review
     /// bank entries (with embeddings). Idempotent: replaces any questions a prior run saved for
@@ -36,7 +43,10 @@ public sealed class QuestionBankService(
     IRepository<Subject> subjects,
     IFileStorage fileStorage,
     IUnitOfWork unitOfWork,
-    ICurrentUser currentUser) : IQuestionBankService
+    ICurrentUser currentUser,
+    IValidator<CreateQuestionRequest> createValidator,
+    IQuestionSemanticService semantic,
+    ILogger<QuestionBankService> logger) : IQuestionBankService
 {
     public async Task<DocumentUploadDto> CreateUploadAsync(
         Stream content, string fileName, DocumentType documentType, long sizeBytes,
@@ -95,8 +105,8 @@ public sealed class QuestionBankService(
         var duplicates = screened.Count - toSave.Count;
         var questionsToSave = toSave.Select(s => s.Question).ToList();
 
-        var topicMap = await ResolveTopicsAsync(tenantId, subjectId, questionsToSave, ct);
-        var tagMap = await ResolveTagsAsync(tenantId, questionsToSave, ct);
+        var topicMap = await ResolveTopicsAsync(tenantId, subjectId, questionsToSave.Select(q => q.Topic), ct);
+        var tagMap = await ResolveTagsAsync(tenantId, questionsToSave.SelectMany(q => q.Tags), ct);
 
         foreach (var s in toSave)
         {
@@ -139,6 +149,106 @@ public sealed class QuestionBankService(
         document.ExtractedQuestionCount = toSave.Count;
         await unitOfWork.SaveChangesAsync(ct);
         return new SaveScreenedResult(toSave.Count, duplicates);
+    }
+
+    public async Task<QuestionDetailDto> CreateManualAsync(CreateQuestionRequest request, CancellationToken ct = default)
+    {
+        var tenantId = currentUser.TenantId
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+
+        await createValidator.ValidateAndThrowAsync(request, ct);
+
+        // Tenant-scoped: a subject from another center is invisible here and rejected.
+        if (await subjects.GetByIdAsync(request.SubjectId, ct) is null)
+            throw new NotFoundException(nameof(Subject), request.SubjectId);
+
+        var topicName = string.IsNullOrWhiteSpace(request.TopicName) ? null : request.TopicName.Trim();
+        var tagNames = (request.Tags ?? [])
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim())
+            .ToList();
+        var choices = ChoicesFor(request);
+
+        var topicMap = await ResolveTopicsAsync(tenantId, request.SubjectId, topicName is null ? [] : [topicName], ct);
+        var tagMap = await ResolveTagsAsync(tenantId, tagNames, ct);
+
+        var entity = new Question
+        {
+            TenantId = tenantId,
+            SubjectId = request.SubjectId,
+            TopicId = topicName is null ? null : topicMap[Key(topicName)].Id,
+            GradeLevel = string.IsNullOrWhiteSpace(request.GradeLevel) ? null : request.GradeLevel.Trim(),
+            QuestionText = Clamp(request.QuestionText.Trim(), MaxQuestionText)!,
+            QuestionType = request.QuestionType,
+            Difficulty = request.Difficulty,
+            Marks = request.Marks,
+            BloomLevel = request.BloomLevel,
+            CorrectAnswer = NormalizeCorrectAnswer(request),
+            Explanation = Clamp(string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim(), MaxExplanation),
+            EstimatedTimeSeconds = request.EstimatedTimeSeconds,
+            // A teacher authored it, so it skips the review gate the extracted path enforces.
+            Source = QuestionSource.Manual,
+            ReviewStatus = QuestionReviewStatus.Approved,
+            Choices = choices
+                .Select((c, i) => new QuestionChoice { ChoiceText = Clamp(c.Text.Trim(), MaxChoiceText)!, IsCorrect = c.IsCorrect, DisplayOrder = i })
+                .ToList(),
+            // Distinct tag ids: case-variant names ("OOP"/"oop") collapse to one Tag, so dedup here
+            // or the (QuestionId, TagId) unique index would reject the save.
+            Tags = tagNames
+                .Select(t => tagMap[Key(t)].Id)
+                .Distinct()
+                .Select(id => new QuestionTag { TagId = id })
+                .ToList(),
+        };
+
+        await EmbedManualAsync(entity, choices, ct);
+
+        await questions.AddAsync(entity, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetAsync(entity.Id, ct);
+    }
+
+    /// <summary>Choices only apply to the option-based types; for the rest the answer lives in
+    /// <see cref="Question.CorrectAnswer"/>, so any options sent alongside them are dropped.</summary>
+    private static IReadOnlyList<CreateQuestionChoiceDto> ChoicesFor(CreateQuestionRequest request) =>
+        request.QuestionType is BankQuestionType.Mcq or BankQuestionType.Matching or BankQuestionType.Ordering
+            ? request.Choices ?? []
+            : [];
+
+    private static string? NormalizeCorrectAnswer(CreateQuestionRequest request) => request.QuestionType switch
+    {
+        // Stored lower-cased so grading's string compare matches however it was typed.
+        BankQuestionType.TrueFalse => request.CorrectAnswer?.Trim().ToLowerInvariant(),
+        // Choice-based types carry the answer in Choices, not here.
+        BankQuestionType.Mcq or BankQuestionType.Matching or BankQuestionType.Ordering => null,
+        _ => Clamp(string.IsNullOrWhiteSpace(request.CorrectAnswer) ? null : request.CorrectAnswer.Trim(), MaxCorrectAnswer),
+    };
+
+    /// <summary>Best-effort embedding so the manual question joins semantic search and dedup exactly
+    /// like an extracted one. An AI outage must not block plain question entry, so a failure is logged
+    /// and the question saves without a vector (still searchable by text until it's re-embedded).</summary>
+    private async Task EmbedManualAsync(Question entity, IReadOnlyList<CreateQuestionChoiceDto> choices, CancellationToken ct)
+    {
+        try
+        {
+            var forEmbedding = new ExtractedQuestionDto(
+                entity.QuestionText, entity.QuestionType, entity.Difficulty, entity.Marks,
+                entity.CorrectAnswer, entity.Explanation, entity.EstimatedTimeSeconds, entity.BloomLevel,
+                null, null, null, [],
+                choices.Select(c => new ExtractedChoiceDto(c.Text, c.IsCorrect)).ToList());
+
+            var embeddings = await semantic.EmbedQuestionsAsync([forEmbedding], ct);
+            if (embeddings.Count > 0)
+            {
+                entity.Embedding = QuestionSemanticService.Pack(embeddings[0].Vector);
+                entity.EmbeddingModel = embeddings[0].Model;
+                entity.EmbeddingDimensions = embeddings[0].Vector.Length;
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not embed manually-created question; saving it without a vector.");
+        }
     }
 
     private const int MaxQuestionText = 4000;
@@ -223,10 +333,9 @@ public sealed class QuestionBankService(
     }
 
     private async Task<Dictionary<string, Topic>> ResolveTopicsAsync(
-        Guid tenantId, Guid subjectId, IReadOnlyList<ExtractedQuestionDto> batch, CancellationToken ct)
+        Guid tenantId, Guid subjectId, IEnumerable<string?> topicNames, CancellationToken ct)
     {
-        var wanted = batch
-            .Select(q => q.Topic)
+        var wanted = topicNames
             .Where(t => !string.IsNullOrWhiteSpace(t))
             .Select(t => t!.Trim())
             .GroupBy(Key)
@@ -251,10 +360,9 @@ public sealed class QuestionBankService(
     }
 
     private async Task<Dictionary<string, Tag>> ResolveTagsAsync(
-        Guid tenantId, IReadOnlyList<ExtractedQuestionDto> batch, CancellationToken ct)
+        Guid tenantId, IEnumerable<string> tagNames, CancellationToken ct)
     {
-        var wanted = batch
-            .SelectMany(q => q.Tags)
+        var wanted = tagNames
             .Where(t => !string.IsNullOrWhiteSpace(t))
             .Select(t => t.Trim())
             .GroupBy(Key)

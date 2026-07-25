@@ -70,6 +70,7 @@ import {
   QuestionSummary,
   QuestionDetail,
   QuestionSearchFilters,
+  CreateQuestionPayload,
   GenerateExamRequest,
   Conversation,
   ConversationListItem,
@@ -913,6 +914,10 @@ export class QuestionBankApi {
 
   get(id: string): Observable<QuestionDetail> {
     return this.http.get<QuestionDetail>(`${this.questions}/${id}`);
+  }
+
+  createManual(payload: CreateQuestionPayload): Observable<QuestionDetail> {
+    return this.http.post<QuestionDetail>(this.questions, payload);
   }
 
   semanticSearch(query: string, subjectId: string | null, topK = 20): Observable<PagedResult<QuestionSummary>> {

@@ -47,6 +47,31 @@ public sealed record QuestionValidationIssue(int QuestionIndex, string Field, st
 /// <summary>Validation outcome for a batch of extracted questions.</summary>
 public sealed record QuestionValidationResult(bool IsValid, IReadOnlyList<QuestionValidationIssue> Issues);
 
+// --- Manual authoring DTOs ---
+
+/// <summary>One selectable option on a teacher-authored question.</summary>
+public sealed record CreateQuestionChoiceDto(string Text, bool IsCorrect);
+
+/// <summary>
+/// A question a teacher writes by hand, straight into the bank — the manual counterpart to the
+/// document-extraction path. Topic and tags carry names (resolved/created like the extracted path);
+/// choices apply to <see cref="BankQuestionType.Mcq"/>/<see cref="BankQuestionType.Matching"/>/<see cref="BankQuestionType.Ordering"/>.
+/// </summary>
+public sealed record CreateQuestionRequest(
+    Guid SubjectId,
+    string QuestionText,
+    BankQuestionType QuestionType,
+    QuestionDifficulty Difficulty,
+    decimal Marks,
+    string? CorrectAnswer,
+    string? Explanation,
+    int? EstimatedTimeSeconds,
+    BloomLevel? BloomLevel,
+    string? GradeLevel,
+    string? TopicName,
+    IReadOnlyList<string>? Tags,
+    IReadOnlyList<CreateQuestionChoiceDto>? Choices);
+
 // --- Bank query / review DTOs ---
 
 public sealed record QuestionSearchRequest(

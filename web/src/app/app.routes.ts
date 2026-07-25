@@ -270,6 +270,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/question-bank/question-bank-page').then((m) => m.QuestionBankPage),
       },
       {
+        path: 'question-bank/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/question-bank/question-bank-form').then((m) => m.QuestionBankFormPage),
+      },
+      {
         path: 'question-bank/upload',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
