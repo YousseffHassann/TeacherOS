@@ -1,8 +1,11 @@
 using System.Text;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.QuestionBank;
@@ -55,11 +58,12 @@ public class QuestionBankPipelineTests : IDisposable
         _storage = new LocalFileStorage(Options.Create(new StorageOptions { RootPath = _storageRoot }));
 
         var currentUser = new FakeCurrentUser { TenantId = _tenantId };
+        _semantic = new QuestionSemanticService(new StubEmbeddingProvider(), _db.Repo<Question>());
         _bank = new QuestionBankService(
             _db.Repo<Question>(), _db.Repo<Topic>(), _db.Repo<Tag>(), _db.Repo<DocumentUpload>(),
-            _db.Repo<Subject>(), _storage, _db.UnitOfWork, currentUser);
+            _db.Repo<Subject>(), _storage, _db.UnitOfWork, currentUser,
+            new CreateQuestionRequestValidator(), _semantic, NullLogger<QuestionBankService>.Instance);
 
-        _semantic = new QuestionSemanticService(new StubEmbeddingProvider(), _db.Repo<Question>());
         _ingestion = Ingestion(new DocumentTextExtractor(new StubOcrProvider()));
     }
 
@@ -199,6 +203,92 @@ public class QuestionBankPipelineTests : IDisposable
         var detail = await _bank.GetAsync(pending.Items.First(i => i.QuestionType == BankQuestionType.Mcq).Id);
         Assert.Equal(4, detail.Choices.Count);
         Assert.Contains("OOP", detail.Tags);
+    }
+
+    [Fact]
+    public async Task CreateManual_SavesApprovedQuestionWithChoicesTopicTagsAndEmbedding()
+    {
+        var request = new CreateQuestionRequest(
+            SubjectId: _subject.Id,
+            QuestionText: "Which keyword defines a base class in C#?",
+            QuestionType: BankQuestionType.Mcq,
+            Difficulty: QuestionDifficulty.Medium,
+            Marks: 2,
+            CorrectAnswer: null,
+            Explanation: "A class others derive from.",
+            EstimatedTimeSeconds: 60,
+            BloomLevel: BloomLevel.Understand,
+            GradeLevel: "Grade 11",
+            TopicName: "Inheritance",
+            Tags: ["OOP", "C#"],
+            Choices:
+            [
+                new CreateQuestionChoiceDto("class", true),
+                new CreateQuestionChoiceDto("struct", false),
+                new CreateQuestionChoiceDto("interface", false),
+            ]);
+
+        var created = await _bank.CreateManualAsync(request);
+
+        // Teacher-authored → approved immediately, source Manual, no document provenance.
+        Assert.Equal(QuestionReviewStatus.Approved, created.ReviewStatus);
+        Assert.Equal(QuestionSource.Manual, created.Source);
+        Assert.Null(created.DocumentUploadId);
+        Assert.Equal(3, created.Choices.Count);
+        Assert.Single(created.Choices, c => c.IsCorrect);
+        Assert.Equal("Inheritance", created.TopicName);
+        Assert.Contains("OOP", created.Tags);
+        Assert.Contains("C#", created.Tags);
+
+        // Persisted with an embedding so it joins semantic search / dedup like an extracted question.
+        var entity = await _db.Context.Questions.FirstAsync(q => q.Id == created.Id);
+        Assert.Equal(_subject.Id, entity.SubjectId);
+        Assert.NotNull(entity.Embedding);
+        Assert.Equal(StubEmbeddingProvider.ModelName, entity.EmbeddingModel);
+
+        // Immediately visible under the Approved filter.
+        var approved = await _bank.SearchAsync(new QuestionSearchRequest(ReviewStatus: QuestionReviewStatus.Approved));
+        Assert.Contains(approved.Items, q => q.Id == created.Id);
+    }
+
+    [Fact]
+    public async Task CreateManual_TrueFalse_NormalizesAnswerAndKeepsNoChoices()
+    {
+        var request = new CreateQuestionRequest(
+            _subject.Id, "A struct is a reference type.", BankQuestionType.TrueFalse,
+            QuestionDifficulty.Easy, Marks: 1, CorrectAnswer: "False", Explanation: null,
+            EstimatedTimeSeconds: null, BloomLevel: null, GradeLevel: null, TopicName: null,
+            Tags: [], Choices: []);
+
+        var created = await _bank.CreateManualAsync(request);
+
+        Assert.Equal("false", created.CorrectAnswer);
+        Assert.Empty(created.Choices);
+    }
+
+    [Fact]
+    public async Task CreateManual_InvalidMcq_Throws()
+    {
+        // MCQ with no correct option marked is rejected by validation.
+        var request = new CreateQuestionRequest(
+            _subject.Id, "Pick one.", BankQuestionType.Mcq, QuestionDifficulty.Medium,
+            Marks: 1, CorrectAnswer: null, Explanation: null, EstimatedTimeSeconds: null,
+            BloomLevel: null, GradeLevel: null, TopicName: null, Tags: [],
+            Choices: [new CreateQuestionChoiceDto("a", false), new CreateQuestionChoiceDto("b", false)]);
+
+        await Assert.ThrowsAsync<ValidationException>(() => _bank.CreateManualAsync(request));
+        Assert.Equal(0, await _db.Context.Questions.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateManual_UnknownSubject_Throws()
+    {
+        var request = new CreateQuestionRequest(
+            Guid.NewGuid(), "Orphan question.", BankQuestionType.ShortAnswer, QuestionDifficulty.Easy,
+            Marks: 1, CorrectAnswer: "answer", Explanation: null, EstimatedTimeSeconds: null,
+            BloomLevel: null, GradeLevel: null, TopicName: null, Tags: [], Choices: []);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _bank.CreateManualAsync(request));
     }
 
     public void Dispose()
