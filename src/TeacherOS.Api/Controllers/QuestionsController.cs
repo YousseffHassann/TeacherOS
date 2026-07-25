@@ -31,6 +31,14 @@ public sealed class QuestionsController(
     public async Task<ActionResult<QuestionDetailDto>> Get(Guid questionId, CancellationToken ct) =>
         Ok(await questionBank.GetAsync(questionId, ct));
 
+    /// <summary>Adds a teacher-authored question straight to the bank (already approved).</summary>
+    [HttpPost]
+    public async Task<ActionResult<QuestionDetailDto>> Create(CreateQuestionRequest request, CancellationToken ct)
+    {
+        var created = await questionBank.CreateManualAsync(request, ct);
+        return CreatedAtAction(nameof(Get), new { questionId = created.Id }, created);
+    }
+
     /// <summary>Approves or rejects a pending extracted question.</summary>
     [HttpPost("{questionId:guid}/review")]
     public async Task<IActionResult> Review(Guid questionId, ReviewQuestionRequest request, CancellationToken ct)

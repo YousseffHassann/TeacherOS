@@ -910,6 +910,27 @@ export interface QuestionSearchFilters {
   search?: string | null;
 }
 
+export interface CreateQuestionChoicePayload {
+  text: string;
+  isCorrect: boolean;
+}
+
+export interface CreateQuestionPayload {
+  subjectId: string;
+  questionText: string;
+  questionType: BankQuestionType;
+  difficulty: QuestionDifficulty;
+  marks: number;
+  correctAnswer: string | null;
+  explanation: string | null;
+  estimatedTimeSeconds: number | null;
+  bloomLevel: BloomLevel | null;
+  gradeLevel: string | null;
+  topicName: string | null;
+  tags: string[];
+  choices: CreateQuestionChoicePayload[];
+}
+
 export interface GenerateExamRequest {
   courseId: string;
   groupId: string | null;

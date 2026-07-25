@@ -27,7 +27,8 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
       <h1>{{ 'qbank.title' | t }}</h1>
       <span class="head-actions">
         <a class="btn btn-outline" routerLink="/question-bank/generate">{{ 'qbank.gen.title' | t }}</a>
-        <a class="btn" routerLink="/question-bank/upload">{{ 'qbank.uploadTitle' | t }}</a>
+        <a class="btn btn-outline" routerLink="/question-bank/upload">{{ 'qbank.uploadTitle' | t }}</a>
+        <a class="btn" routerLink="/question-bank/new">{{ 'qbank.addManual' | t }}</a>
       </span>
     </div>
 
@@ -168,7 +169,7 @@ export class QuestionBankPage implements OnInit {
 
   protected search = '';
   protected subjectId = '';
-  protected reviewStatus: QuestionReviewStatus | '' = 'PendingReview';
+  protected reviewStatus: QuestionReviewStatus | '' = '';
   protected questionType: BankQuestionType | '' = '';
   protected difficulty: QuestionDifficulty | '' = '';
 
