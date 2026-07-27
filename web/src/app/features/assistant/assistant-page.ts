@@ -3,16 +3,20 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AssistantApi } from '../../core/api.services';
+import { AssistantApi, StudentImportApi } from '../../core/api.services';
 import { AssistantHub } from '../../core/assistant-hub';
 import { DialogService } from '../../core/dialog';
 import { SpeechService } from '../../core/speech';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread, ConversationSummary, PendingAction } from '../../core/models';
+import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread, ConversationSummary, PendingAction, StudentImportBatch } from '../../core/models';
+import { StudentImportCard } from './student-import-card';
+
+/** Matches the server's own cap, so an oversized file is rejected before it is uploaded. */
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 @Component({
   selector: 'app-assistant-page',
-  imports: [FormsModule, RouterLink, TPipe],
+  imports: [FormsModule, RouterLink, TPipe, StudentImportCard],
   template: `
     <div class="page-head">
       <h1>{{ 'assistant.title' | t }} ✨</h1>
@@ -85,6 +89,12 @@ import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread,
             </div>
           }
 
+          @if (importBatch(); as batch) {
+            <app-student-import-card [batch]="batch"
+                                     (committed)="onImportCommitted($event)"
+                                     (discarded)="importBatch.set(null)" />
+          }
+
           @if (busy()) {
             <div class="bubble-row">
               <div class="bubble live-steps" role="status" aria-live="polite">
@@ -113,6 +123,12 @@ import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread,
           </div>
         }
         <div class="composer">
+          <input type="file" #fileInput accept=".xlsx" hidden (change)="onFilePicked($event)" />
+          <button type="button" class="icon-btn attach" (click)="fileInput.click()"
+                  [disabled]="busy() || uploading()"
+                  [attr.aria-label]="'import.attach' | t" [title]="'import.attach' | t">
+            {{ uploading() ? '⏳' : '📎' }}
+          </button>
           @if (speech.supported()) {
             <button type="button" class="icon-btn mic" [class.listening]="speech.listening()"
                     (click)="toggleMic()" [disabled]="busy()"
@@ -213,7 +229,7 @@ import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread,
     @keyframes typing-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-5px); opacity: 1; } }
 
     .composer { display: flex; gap: 0.6rem; padding: 0.9rem; border-top: 1px solid var(--line); align-items: flex-end; }
-    .mic { flex: none; font-size: 1.05rem; }
+    .mic, .attach { flex: none; font-size: 1.05rem; }
     .mic.listening {
       border-color: var(--danger); background: var(--danger-bg);
       animation: mic-pulse 1.4s ease-in-out infinite;
@@ -241,6 +257,7 @@ import { ApiProblem, AssistantMessage, AssistantProgressUpdate, AssistantThread,
 })
 export class AssistantPage {
   private readonly api = inject(AssistantApi);
+  private readonly imports = inject(StudentImportApi);
   private readonly hub = inject(AssistantHub);
   private readonly dialog = inject(DialogService);
   protected readonly i18n = inject(I18n);
@@ -260,6 +277,9 @@ export class AssistantPage {
   protected readonly error = signal<string | null>(null);
   protected readonly draft = signal('');
   protected readonly listOpen = signal(false);
+  /** The roster awaiting review, if the teacher has attached one this session. */
+  protected readonly importBatch = signal<StudentImportBatch | null>(null);
+  protected readonly uploading = signal(false);
 
   private readonly scroller = viewChild<ElementRef<HTMLDivElement>>('scroller');
   /** Bumped on every thread switch; in-flight responses from older epochs are dropped. */
@@ -384,6 +404,49 @@ export class AssistantPage {
 
   protected setDraft(value: string): void {
     this.draftValue = value;
+  }
+
+  /**
+   * Attach a roster. The file goes to its own endpoint (not through the chat), so the sheet's
+   * contents never reach the model — the assistant only ever sees counts and row numbers.
+   */
+  protected onFilePicked(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    // Clear immediately so picking the same file again still fires a change event.
+    input.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      this.error.set(this.i18n.t('import.wrongType'));
+      return;
+    }
+    if (file.size > MAX_IMPORT_BYTES) {
+      this.error.set(this.i18n.t('import.tooBig'));
+      return;
+    }
+
+    this.uploading.set(true);
+    this.error.set(null);
+    this.imports.upload(file).subscribe({
+      next: (batch) => {
+        this.uploading.set(false);
+        this.importBatch.set(batch);
+      },
+      error: (response: HttpErrorResponse) => {
+        this.uploading.set(false);
+        this.fail(response);
+      },
+    });
+  }
+
+  /**
+   * Keep the page's copy in step with the card's. The card goes on showing the outcome
+   * (created/failed per row) until the teacher dismisses it — no chat message is fabricated
+   * on their behalf.
+   */
+  protected onImportCommitted(batch: StudentImportBatch): void {
+    this.importBatch.set(batch);
   }
 
   protected toggleMic(): void {

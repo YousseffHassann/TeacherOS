@@ -234,7 +234,8 @@ public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiC
         // 3.x rejects thinkingBudget with a 400, so we buy headroom instead of fighting the model.
         var jsonMode = prompt.Kind is AiPromptKind.ExamJson
             or AiPromptKind.QuestionExtractionJson
-            or AiPromptKind.QuestionClassificationJson;
+            or AiPromptKind.QuestionClassificationJson
+            or AiPromptKind.NameTransliterationJson;
         const int JsonHeadroomTokens = 8000;
         var generationConfig = new Dictionary<string, object>
         {
@@ -344,6 +345,10 @@ public sealed class StubCompletionProvider : IAiCompletionProvider
 
                 [SAMPLE OUTPUT — configure an Anthropic API key for real generation.]
                 """,
+            // Offline: transliterate nothing. The import then falls back to its deterministic
+            // Arabic→Latin table, and any row still missing a name is flagged for the teacher —
+            // which is honest, where inventing sample names would corrupt a real roster.
+            AiPromptKind.NameTransliterationJson => """{"names":[]}""",
             AiPromptKind.KnowledgeAnswerText => """
                 Based on the course materials, the key idea is explained in the uploaded notes: review the
                 highlighted section for the definition and the worked example that follows it.

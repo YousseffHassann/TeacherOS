@@ -62,6 +62,8 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IStudentImportService, StudentImportService>();
+        services.AddScoped<INameTransliterator, NameTransliterator>();
         services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
         services.AddScoped<IKnowledgeAskService, KnowledgeAskService>();
         services.AddScoped<IAssistantService, AssistantService>();
@@ -78,6 +80,8 @@ public static class DependencyInjection
         services.AddScoped<IAssistantTool, SearchStudentsTool>();
         services.AddScoped<IAssistantTool, CreateStudentTool>();
         services.AddScoped<IAssistantTool, EnrollStudentsTool>();
+        services.AddScoped<IAssistantTool, GetStudentImportTool>();
+        services.AddScoped<IAssistantTool, CommitStudentImportTool>();
         services.AddScoped<IAssistantTool, GenerateExamDraftTool>();
         services.AddScoped<IAssistantTool, CreateAssignmentDraftTool>();
         services.AddScoped<IAssistantTool, SendAnnouncementTool>();

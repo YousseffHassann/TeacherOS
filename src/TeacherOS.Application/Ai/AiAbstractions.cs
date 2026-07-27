@@ -11,7 +11,10 @@ public enum AiPromptKind
     QuestionExtractionJson = 6,
     QuestionClassificationJson = 7,
     /// <summary>Student Q&A grounded in course materials (RAG).</summary>
-    KnowledgeAnswerText = 8
+    KnowledgeAnswerText = 8,
+    /// <summary>Fills in the missing script of a student name during roster import
+    /// (Arabic → Latin or Latin → Arabic), one batched call per import.</summary>
+    NameTransliterationJson = 9
 }
 
 public sealed record AiPrompt(
