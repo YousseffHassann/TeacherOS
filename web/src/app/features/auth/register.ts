@@ -5,11 +5,12 @@ import { RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
+import { PasswordField } from '../../core/password-field';
 
 /** Self-service onboarding: creates the tenant + its owner account and signs in. */
 @Component({
   selector: 'app-register',
-  imports: [ReactiveFormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -80,8 +81,10 @@ import { I18n, TPipe } from '../../core/i18n';
         </div>
         <div class="field">
           <label for="password">{{ 'auth.password' | t }}</label>
-          <input id="password" type="password" formControlName="password"
-                 autocomplete="new-password" dir="ltr" />
+          <app-password-field #pw>
+            <input id="password" [type]="pw.type()" formControlName="password"
+                   autocomplete="new-password" dir="ltr" />
+          </app-password-field>
           <small class="muted">{{ 'auth.passwordHint' | t }}</small>
         </div>
 
