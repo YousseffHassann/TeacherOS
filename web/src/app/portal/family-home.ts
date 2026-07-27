@@ -4,6 +4,7 @@ import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
 import { ChatUnread } from '../core/chat-unread';
+import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
@@ -78,7 +79,7 @@ export class FamilyShell {
 
 @Component({
   selector: 'app-family-home',
-  imports: [DatePipe, DecimalPipe, RouterLink, TPipe],
+  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe],
   template: `
     @if (data(); as d) {
       <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
@@ -91,7 +92,7 @@ export class FamilyShell {
         <div class="card child">
           <div class="child-head">
             <h2>{{ i18n.name(child.fullName, child.fullNameAr) }}</h2>
-            @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel }}</span> }
+            @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel | gradeLevel }}</span> }
           </div>
 
           <div class="metrics">

@@ -61,6 +61,8 @@ import {
   AskableCourse,
   AskResult,
   AssistantThread,
+  StudentImportBatch,
+  StudentImportRow,
   ConversationSummary,
   KnowledgeDocumentInfo,
   TeacherDashboard,
@@ -821,6 +823,46 @@ export class AssistantApi {
 
   deleteConversation(conversationId: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/conversations/${conversationId}`);
+  }
+}
+
+/**
+ * Roster (.xlsx) import. Deliberately its own endpoint rather than part of the assistant API:
+ * the assistant routes are rate-limited to 10/min per user, and uploading, reviewing and
+ * committing would spend three of those per attempt.
+ */
+@Injectable({ providedIn: 'root' })
+export class StudentImportApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/students/imports`;
+
+  upload(file: File): Observable<StudentImportBatch> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<StudentImportBatch>(this.base, form);
+  }
+
+  get(batchId: string): Observable<StudentImportBatch> {
+    return this.http.get<StudentImportBatch>(`${this.base}/${batchId}`);
+  }
+
+  updateRow(batchId: string, rowId: string, row: Partial<StudentImportRow>): Observable<StudentImportBatch> {
+    return this.http.put<StudentImportBatch>(`${this.base}/${batchId}/rows/${rowId}`, {
+      firstName: row.firstName,
+      lastName: row.lastName,
+      firstNameAr: row.firstNameAr,
+      lastNameAr: row.lastNameAr,
+      gradeLevel: row.gradeLevel,
+      phoneNumber: row.phoneNumber,
+    });
+  }
+
+  commit(batchId: string, skipRowNumbers: number[] = []): Observable<StudentImportBatch> {
+    return this.http.post<StudentImportBatch>(`${this.base}/${batchId}/commit`, { skipRowNumbers });
+  }
+
+  discard(batchId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${batchId}`);
   }
 }
 

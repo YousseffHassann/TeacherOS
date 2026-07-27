@@ -17,6 +17,15 @@ public interface IStudentService
     Task<PagedResult<StudentListItemDto>> GetPagedAsync(int page, int pageSize, string? search, bool? isActive, CancellationToken ct = default);
     Task<StudentDto> GetByIdAsync(Guid id, CancellationToken ct = default);
     Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="CreateAsync(CreateStudentRequest, CancellationToken)"/>, but lets a caller
+    /// suppress the credential WhatsApp. Roster import passes false: the send is awaited inline,
+    /// so a 150-row import would otherwise make 150 blocking gateway calls inside one request,
+    /// and any phone number the sheet mangled would receive a working login. The teacher sends
+    /// credentials afterwards from the student page, one student at a time.
+    /// </summary>
+    Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, bool sendCredentials, CancellationToken ct = default);
     Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default);
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 }
@@ -72,7 +81,11 @@ public sealed class StudentService(
         return ToDto(student);
     }
 
-    public async Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default)
+    public Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default) =>
+        CreateAsync(request, sendCredentials: true, ct);
+
+    public async Task<StudentCreatedDto> CreateAsync(
+        CreateStudentRequest request, bool sendCredentials, CancellationToken ct = default)
     {
         await createValidator.ValidateAndThrowAsync(request, ct);
 
@@ -146,7 +159,8 @@ public sealed class StudentService(
 
         // After the row is committed, deliver the credentials. Best-effort: a messaging outage
         // never rolls back the enrolment — the operator still sees the credentials in the response.
-        var sentWhatsApp = await SendCredentialsWhatsAppAsync(tenant, student, email, tempPassword, ct);
+        var sentWhatsApp = sendCredentials
+            && await SendCredentialsWhatsAppAsync(tenant, student, email, tempPassword, ct);
         return new StudentCreatedDto(ToDto(student), email, tempPassword, sentWhatsApp);
     }
 
@@ -261,14 +275,31 @@ public sealed class StudentService(
         return string.IsNullOrEmpty(local) ? "student" : local;
     }
 
+    /// <summary>
+    /// Next free "{localBase}{n}@{domain}". Reads the numbers already taken in ONE query rather
+    /// than probing candidates one at a time: a center with 300 existing "mohamedali" students
+    /// would otherwise cost 300 round trips for a single new student, and a roster import creates
+    /// many same-named students in a row. The caller's duplicate-key retry remains the backstop
+    /// for the check-then-act race against the global unique index.
+    /// </summary>
     private async Task<string> GenerateUniqueEmailAsync(string localBase, string domain, CancellationToken ct)
     {
-        for (var n = 1; ; n++)
+        var suffix = $"@{domain}";
+        var taken = await users.Query()
+            .Where(u => u.Email != null && u.Email.StartsWith(localBase) && u.Email.EndsWith(suffix))
+            .Select(u => u.Email!)
+            .ToListAsync(ct);
+
+        var highest = 0;
+        foreach (var email in taken)
         {
-            var candidate = $"{localBase}{n}@{domain}";
-            if (!await users.Query().AnyAsync(u => u.Email == candidate, ct))
-                return candidate;
+            // "mohamedali12@center.teacheros.app" -> "12". A near-miss such as
+            // "mohamedalix1@…" also passes the SQL filter and simply fails to parse.
+            var middle = email[localBase.Length..^suffix.Length];
+            if (int.TryParse(middle, out var n) && n > highest) highest = n;
         }
+
+        return $"{localBase}{highest + 1}{suffix}";
     }
 
     private static string GenerateTempPassword()

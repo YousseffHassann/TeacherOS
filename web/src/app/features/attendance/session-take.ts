@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AttendanceApi } from '../../core/api.services';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppShareList } from '../notifications/whatsapp-share';
 import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } from '../../core/models';
@@ -20,7 +21,7 @@ interface RosterRow {
 /** Fast-entry attendance grid: one tap per student, QR quick-scan, one save for the class. */
 @Component({
   selector: 'app-session-take',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe],
   template: `
     @if (detail(); as d) {
       <div class="page-head">
@@ -65,7 +66,7 @@ interface RosterRow {
                   {{ i18n.name(row.fullName, row.fullNameAr) }}
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
                 </td>
-                <td>{{ row.gradeLevel ?? '—' }}</td>
+                <td>{{ row.gradeLevel | gradeLevel }}</td>
                 <td class="status-cell">
                   @for (status of statuses; track status) {
                     <button

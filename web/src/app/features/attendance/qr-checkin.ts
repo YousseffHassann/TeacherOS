@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
 import jsQR from 'jsqr';
 import { AttendanceApi } from '../../core/api.services';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { AttendanceSession, QrCheckinResult, QrSessionCheckinResult } from '../../core/models';
 
@@ -21,7 +22,7 @@ interface BarcodeDetectorLike {
  */
 @Component({
   selector: 'app-qr-checkin',
-  imports: [FormsModule, DatePipe, TPipe],
+  imports: [FormsModule, DatePipe, TPipe, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'checkin.title' | t }}</h1>
@@ -75,7 +76,7 @@ interface BarcodeDetectorLike {
         @if (r.isValid) {
           <div class="alert alert-ok result">
             ✓ <strong>{{ i18n.name(r.studentName, r.studentNameAr) }}</strong>
-            @if (r.gradeLevel) { <span> — {{ r.gradeLevel }}</span> }
+            @if (r.gradeLevel) { <span> — {{ r.gradeLevel | gradeLevel }}</span> }
             <div class="muted">{{ (r.marked ? 'checkin.markedInSession' : 'checkin.success') | t }}</div>
           </div>
         } @else {
