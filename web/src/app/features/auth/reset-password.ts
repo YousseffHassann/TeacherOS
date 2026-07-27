@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem } from '../../core/models';
+import { PasswordField } from '../../core/password-field';
 
 /**
  * Two entry modes: with ?token=… from the email link (email/code fields hidden),
@@ -12,7 +13,7 @@ import { ApiProblem } from '../../core/models';
  */
 @Component({
   selector: 'app-reset-password',
-  imports: [ReactiveFormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -37,8 +38,10 @@ import { ApiProblem } from '../../core/models';
           }
           <div class="field">
             <label for="newPassword">{{ 'auth.newPassword' | t }}</label>
-            <input id="newPassword" type="password" formControlName="newPassword"
-                   autocomplete="new-password" dir="ltr" />
+            <app-password-field #pw>
+              <input id="newPassword" [type]="pw.type()" formControlName="newPassword"
+                     autocomplete="new-password" dir="ltr" />
+            </app-password-field>
             <small class="muted">{{ 'auth.passwordHint' | t }}</small>
           </div>
           <button class="btn" type="submit" [disabled]="form.invalid || loading()">

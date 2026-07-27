@@ -5,12 +5,13 @@ import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppSettings } from '../../core/models';
+import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
 
 /** Role-agnostic account page: change password + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [FormsModule, ReactiveFormsModule, TPipe],
+  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -32,13 +33,17 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
       <form [formGroup]="form" (ngSubmit)="changePassword()">
         <div class="field">
           <label for="current">{{ 'account.currentPassword' | t }}</label>
-          <input id="current" type="password" formControlName="currentPassword"
-                 autocomplete="current-password" dir="ltr" />
+          <app-password-field #curPw>
+            <input id="current" [type]="curPw.type()" formControlName="currentPassword"
+                   autocomplete="current-password" dir="ltr" />
+          </app-password-field>
         </div>
         <div class="field">
           <label for="new">{{ 'auth.newPassword' | t }}</label>
-          <input id="new" type="password" formControlName="newPassword"
-                 autocomplete="new-password" dir="ltr" />
+          <app-password-field #newPw>
+            <input id="new" [type]="newPw.type()" formControlName="newPassword"
+                   autocomplete="new-password" dir="ltr" />
+          </app-password-field>
           <small class="muted">{{ 'auth.passwordHint' | t }}</small>
         </div>
         <button class="btn" type="submit" [disabled]="form.invalid || saving()">

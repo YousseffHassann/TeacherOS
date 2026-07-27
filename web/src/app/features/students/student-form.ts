@@ -22,6 +22,7 @@ import {
   StudentAttendanceSummary,
   StudentPaymentStatus,
 } from '../../core/models';
+import { PasswordField } from '../../core/password-field';
 
 /** A parent queued to be linked while creating a student (before the student id exists). */
 interface StagedParent {
@@ -36,7 +37,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
 
 @Component({
   selector: 'app-student-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'students.edit' : 'students.new') | t }}</h1>
@@ -320,8 +321,10 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
             <div class="portal-row">
               <input type="email" dir="ltr" [placeholder]="'common.email' | t"
                      [(ngModel)]="portalEmail" [ngModelOptions]="{ standalone: true }" />
-              <input type="password" dir="ltr" [placeholder]="'auth.password' | t"
-                     [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              <app-password-field #pw>
+                <input [type]="pw.type()" dir="ltr" [placeholder]="'auth.password' | t"
+                       [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              </app-password-field>
               <button class="btn" [disabled]="!portalEmail.trim() || portalPassword.length < 8"
                       (click)="createPortalAccount()">
                 {{ 'portal.create' | t }}
@@ -362,6 +365,10 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
     .sub-row { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
     .portal-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .portal-row input { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .portal-row app-password-field { flex: 1; min-width: 160px; }
+    /* This sheet's own .portal-row input rule out-specifies the global wrapper
+       rule once encapsulated, so re-state the reveal button's clearance here. */
+    .portal-row app-password-field input { padding-inline-end: 2.5rem; }
     .att-row { display: flex; align-items: center; gap: 1.2rem; }
     .att-rate { font-size: 2.2rem; font-weight: 800; color: var(--brand); }
     .att-badges { display: flex; gap: 0.4rem; margin-top: 0.4rem; flex-wrap: wrap; }

@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { PaymobSettingsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, PaymobAccountStatus, PaymobEnvironment, PaymobSettings, SavePaymobSettings } from '../../core/models';
+import { PasswordField } from '../../core/password-field';
 
 /**
  * Center-admin onboarding for Paymob. A center connects its OWN merchant account here so parents
@@ -13,7 +14,7 @@ import { ApiProblem, PaymobAccountStatus, PaymobEnvironment, PaymobSettings, Sav
  */
 @Component({
   selector: 'app-paymob-settings',
-  imports: [ReactiveFormsModule, TPipe],
+  imports: [ReactiveFormsModule, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ 'paymob.title' | t }}</h1>
@@ -101,13 +102,17 @@ import { ApiProblem, PaymobAccountStatus, PaymobEnvironment, PaymobSettings, Sav
         </div>
         <div class="field">
           <label for="sk">{{ 'paymob.secretKey' | t }}</label>
-          <input id="sk" type="password" formControlName="secretKey" dir="ltr" autocomplete="off"
-                 placeholder="egy_sk_..." />
+          <app-password-field #skPw showLabel="paymob.showSecret" hideLabel="paymob.hideSecret">
+            <input id="sk" [type]="skPw.type()" formControlName="secretKey" dir="ltr" autocomplete="off"
+                   placeholder="egy_sk_..." />
+          </app-password-field>
           <small class="muted">{{ 'paymob.skHint' | t }}</small>
         </div>
         <div class="field">
           <label for="hmac">{{ 'paymob.hmacSecret' | t }}</label>
-          <input id="hmac" type="password" formControlName="hmacSecret" dir="ltr" autocomplete="off" />
+          <app-password-field #hmacPw showLabel="paymob.showSecret" hideLabel="paymob.hideSecret">
+            <input id="hmac" [type]="hmacPw.type()" formControlName="hmacSecret" dir="ltr" autocomplete="off" />
+          </app-password-field>
         </div>
 
         <fieldset class="ids">
