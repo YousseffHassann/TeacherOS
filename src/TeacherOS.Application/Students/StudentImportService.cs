@@ -159,7 +159,7 @@ public sealed class StudentImportService(
         row.LastName = Trimmed(request.LastName);
         row.FirstNameAr = Trimmed(request.FirstNameAr);
         row.LastNameAr = Trimmed(request.LastNameAr);
-        row.GradeLevel = Trimmed(request.GradeLevel);
+        row.GradeLevel = GradeLevels.Normalize(request.GradeLevel);
         row.PhoneNumber = Trimmed(request.PhoneNumber);
         // The teacher has taken ownership of these values, so drop the "we generated this" flags.
         row.NameEnTransliterated = false;
@@ -325,7 +325,12 @@ public sealed class StudentImportService(
                 ApplyFullName(staged, value, arabic: StudentImportMapper.IsArabic(value));
         }
 
-        if (map.IndexOf(StudentColumn.GradeLevel) is { } grade) staged.GradeLevel = Trimmed(row.Cell(grade));
+        // Matched onto the school ladder where that is unambiguous, so an imported "Grade 10" and
+        // a hand-entered "Secondary 1" end up as the same value and group together. Anything not
+        // confidently recognized passes through untouched, and the teacher sees the result in the
+        // review table before a single student is created.
+        if (map.IndexOf(StudentColumn.GradeLevel) is { } grade)
+            staged.GradeLevel = GradeLevels.Normalize(row.Cell(grade));
 
         if (map.IndexOf(StudentColumn.PhoneNumber) is { } phone)
         {

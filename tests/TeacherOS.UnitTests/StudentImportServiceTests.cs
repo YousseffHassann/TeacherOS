@@ -390,6 +390,39 @@ public class StudentImportServiceTests : IDisposable
         Assert.False(fixedRow.NameEnTransliterated);
     }
 
+    [Theory]
+    // Matched onto the ladder, so an imported roster files under the same value a hand-entered
+    // student would — otherwise the same class exists twice under two spellings.
+    [InlineData("Grade 10", "Secondary 1")]
+    [InlineData("الصف الأول الثانوي", "Secondary 1")]
+    [InlineData("prep2", "Preparatory 2")]
+    // Not confidently recognized: kept exactly as the sheet had it.
+    [InlineData("Nour Center group B", "Nour Center group B")]
+    public async Task Matches_The_Grade_Column_Onto_The_School_Ladder(string sheetValue, string expected)
+    {
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "Grade"],
+            ["Ahmed Hassan", sheetValue]));
+
+        var row = Assert.Single(batch.Rows);
+        Assert.Equal(expected, row.GradeLevel);
+    }
+
+    [Fact]
+    public async Task Created_Student_Carries_The_Normalized_Grade()
+    {
+        // The review table and the created student must agree — normalizing only for display
+        // would show "Secondary 1" and then create "Grade 10".
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "Grade"],
+            ["Ahmed Hassan", "Grade 10"]));
+
+        await _service.CommitAsync(batch.Id, new CommitStudentImportRequest());
+
+        var student = await _context.Students.SingleAsync();
+        Assert.Equal("Secondary 1", student.GradeLevel);
+    }
+
     [Fact]
     public async Task Reports_Columns_It_Could_Not_Map_So_Nothing_Looks_Silently_Imported()
     {
