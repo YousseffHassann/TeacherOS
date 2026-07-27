@@ -5,11 +5,12 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { GroupsApi, StudentsApi } from '../../core/api.services';
 import { ApiProblem, Group, GroupStudent, StudentListItem } from '../../core/models';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 
 @Component({
   selector: 'app-group-detail',
-  imports: [RouterLink, FormsModule, DatePipe, TPipe],
+  imports: [RouterLink, FormsModule, DatePipe, TPipe, GradeLevelPipe],
   template: `
     @if (group(); as g) {
       <div class="page-head">
@@ -59,7 +60,7 @@ import { I18n, TPipe } from '../../core/i18n';
                   <td>
                     <a [routerLink]="['/students', enrollment.studentId, 'edit']">{{ i18n.name(enrollment.fullName, enrollment.fullNameAr) }}</a>
                   </td>
-                  <td>{{ enrollment.gradeLevel ?? '—' }}</td>
+                  <td>{{ enrollment.gradeLevel | gradeLevel }}</td>
                   <td>
                     <span class="badge"
                           [class.badge-ok]="enrollment.status === 'Active'"

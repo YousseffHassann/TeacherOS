@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { StudentImportApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
+import { GRADE_STAGES, isKnownGradeLevel } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, StudentImportBatch, StudentImportRow, StudentImportRowStatus } from '../../core/models';
 
@@ -101,8 +102,22 @@ type Tab = 'ready' | 'problems' | 'duplicates';
 
                 <label class="field narrow">
                   <span class="muted">{{ 'common.grade' | t }}</span>
-                  <input [ngModel]="row.gradeLevel" (ngModelChange)="edit(row, 'gradeLevel', $event)"
-                         [disabled]="saving()" />
+                  <select [ngModel]="row.gradeLevel ?? ''" (ngModelChange)="edit(row, 'gradeLevel', $event)"
+                          [disabled]="saving()">
+                    <option value="">{{ 'students.selectGrade' | t }}</option>
+                    <!-- Whatever the sheet actually said, kept selectable so an unrecognized
+                         grade is never silently swapped for a ladder option. -->
+                    @if (customGrade(row.gradeLevel); as custom) {
+                      <option [value]="custom">{{ custom }}</option>
+                    }
+                    @for (stage of gradeStages; track stage.stage) {
+                      <optgroup [label]="stage.key | t">
+                        @for (option of stage.options; track option.value) {
+                          <option [value]="option.value">{{ option.key | t }}</option>
+                        }
+                      </optgroup>
+                    }
+                  </select>
                 </label>
 
                 <label class="field narrow">
@@ -175,11 +190,11 @@ type Tab = 'ready' | 'problems' | 'duplicates';
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.8rem; }
     .field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; min-width: 0; }
     .pair { display: flex; gap: 0.35rem; min-width: 0; }
-    .field input {
+    .field input, .field select {
       width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
       padding: 0.32rem 0.45rem; font: inherit; font-size: 0.9rem; background: var(--card); color: var(--ink);
     }
-    .field input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+    .field input:focus, .field select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
     .flag { font-size: 0.75rem; color: var(--warn); font-style: normal; }
     .row-error { margin: 0.4rem 0 0; font-size: 0.82rem; color: var(--danger); }
     .empty { padding: 0.8rem; text-align: center; }
@@ -206,6 +221,8 @@ export class StudentImportCard {
   /** Emits the finished batch so the chat can report the outcome. */
   readonly committed = output<StudentImportBatch>();
   readonly discarded = output<void>();
+
+  protected readonly gradeStages = GRADE_STAGES;
 
   protected readonly tab = signal<Tab>('ready');
   protected readonly saving = signal(false);
@@ -270,6 +287,12 @@ export class StudentImportCard {
       case 'Failed': return 'import.failed';
       case 'Skipped': return 'import.skipped';
     }
+  }
+
+  /** The row's own grade text when it is not on the ladder — rendered as an extra option. */
+  protected customGrade(value: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed && !isKnownGradeLevel(trimmed) ? trimmed : null;
   }
 
   protected isExcluded(row: StudentImportRow): boolean {

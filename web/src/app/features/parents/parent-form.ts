@@ -4,12 +4,13 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { Router, RouterLink } from '@angular/router';
 import { ParentsApi } from '../../core/api.services';
 import { ApiProblem, Child, PortalAccount } from '../../core/models';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { TPipe } from '../../core/i18n';
 import { PasswordField } from '../../core/password-field';
 
 @Component({
   selector: 'app-parent-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'parents.edit' : 'parents.new') | t }}</h1>
@@ -74,7 +75,7 @@ import { PasswordField } from '../../core/password-field';
                 @for (child of kids; track child.studentId) {
                   <tr>
                     <td><a [routerLink]="['/students', child.studentId, 'edit']">{{ child.fullName }}</a></td>
-                    <td>{{ child.gradeLevel ?? '—' }}</td>
+                    <td>{{ child.gradeLevel | gradeLevel }}</td>
                     <td>{{ 'rel.' + child.relationshipType | t }}</td>
                     <td>{{ child.isPrimaryContact ? ('common.yes' | t) : '' }}</td>
                   </tr>
