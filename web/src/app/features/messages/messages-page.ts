@@ -7,13 +7,14 @@ import { ChatApi, ParentsApi, StudentsApi } from '../../core/api.services';
 import { ChatHub } from '../../core/chat-hub';
 import { ChatUnread } from '../../core/chat-unread';
 import { ChatThread } from '../../core/chat-thread';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem } from '../../core/models';
 
 /** The center's shared inbox: every teacher/admin sees the same threads. */
 @Component({
   selector: 'app-messages-page',
-  imports: [DatePipe, FormsModule, TPipe, ChatThread],
+  imports: [DatePipe, FormsModule, TPipe, ChatThread, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'chat.title' | t }}</h1>
@@ -44,7 +45,7 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
           @for (student of studentResults(); track student.id) {
             <button class="picker-row" (click)="startWithStudent(student)">
               {{ i18n.name(student.fullName, student.fullNameAr) }}
-              @if (student.gradeLevel) { <span class="muted">· {{ student.gradeLevel }}</span> }
+              @if (student.gradeLevel) { <span class="muted">· {{ student.gradeLevel | gradeLevel }}</span> }
             </button>
           } @empty {
             <p class="muted">{{ 'chat.noResults' | t }}</p>

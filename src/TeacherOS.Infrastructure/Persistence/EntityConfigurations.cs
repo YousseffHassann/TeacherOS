@@ -620,6 +620,40 @@ public class AiToolExecutionConfiguration : IEntityTypeConfiguration<AiToolExecu
     }
 }
 
+public class StudentImportBatchConfiguration : IEntityTypeConfiguration<StudentImportBatch>
+{
+    public void Configure(EntityTypeBuilder<StudentImportBatch> b)
+    {
+        b.Property(x => x.FileName).HasMaxLength(260);
+        b.Property(x => x.ContentHash).HasMaxLength(64);
+        // Concurrency token, mirroring AiToolExecution: two concurrent commits of the same batch
+        // race on Draft -> Committing, and the loser gets a conflict instead of creating the
+        // whole roster a second time.
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
+        b.HasIndex(x => new { x.TenantId, x.UploadedByUserId, x.CreatedAtUtc });
+        // Re-uploading a byte-identical file finds the existing batch rather than duplicating it.
+        b.HasIndex(x => new { x.TenantId, x.UploadedByUserId, x.ContentHash });
+        b.HasMany(x => x.Rows).WithOne(r => r.Batch!)
+            .HasForeignKey(r => r.BatchId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class StudentImportRowConfiguration : IEntityTypeConfiguration<StudentImportRow>
+{
+    public void Configure(EntityTypeBuilder<StudentImportRow> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.FirstName).HasMaxLength(100);
+        b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.FirstNameAr).HasMaxLength(100);
+        b.Property(x => x.LastNameAr).HasMaxLength(100);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.ErrorMessage).HasMaxLength(1000);
+        b.HasIndex(x => new { x.BatchId, x.RowNumber }).IsUnique();
+    }
+}
+
 public class StudentQrCodeConfiguration : IEntityTypeConfiguration<StudentQrCode>
 {
     public void Configure(EntityTypeBuilder<StudentQrCode> b)

@@ -11,6 +11,7 @@ import {
   StudentParentLinkPayload,
   StudentsApi,
 } from '../../core/api.services';
+import { GRADE_STAGES, isKnownGradeLevel, normalizeGradeLevel } from '../../core/grade-levels';
 import { TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -88,7 +89,21 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
         </div>
         <div class="field">
           <label for="gradeLevel">{{ 'students.gradeLevel' | t }}</label>
-          <input id="gradeLevel" formControlName="gradeLevel" />
+          <select id="gradeLevel" formControlName="gradeLevel">
+            <option [ngValue]="null">{{ 'students.selectGrade' | t }}</option>
+            <!-- A stored value that is not on the ladder (legacy row, odd import) stays selectable
+                 so opening the form never rewrites it. -->
+            @if (customGrade(); as custom) {
+              <option [ngValue]="custom">{{ custom }}</option>
+            }
+            @for (stage of gradeStages; track stage.stage) {
+              <optgroup [label]="stage.key | t">
+                @for (option of stage.options; track option.value) {
+                  <option [ngValue]="option.value">{{ option.key | t }}</option>
+                }
+              </optgroup>
+            }
+          </select>
         </div>
         <div class="field">
           <label for="phoneNumber">{{ 'common.phone' | t }}</label>
@@ -397,6 +412,10 @@ export class StudentFormPage {
   private readonly groupsApi = inject(GroupsApi);
   private readonly router = inject(Router);
 
+  protected readonly gradeStages = GRADE_STAGES;
+  /** An off-ladder grade already on the student, kept as an extra option instead of being dropped. */
+  protected readonly customGrade = signal<string | null>(null);
+
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly fieldErrors = signal<Record<string, string[]>>({});
@@ -472,21 +491,25 @@ export class StudentFormPage {
       this.paymentsApi.plans().subscribe((list) => this.plans.set(list));
       this.groupsApi.list(1, 100).subscribe((r) => this.groups.set(r.items));
       this.reloadPayment(studentId);
-      this.api.get(studentId).subscribe((student) =>
+      this.api.get(studentId).subscribe((student) => {
+        // Free text saved before the dropdown existed ("grade 10", "أولى ثانوي") is matched to a
+        // ladder option where that is unambiguous; anything else becomes the custom option.
+        const gradeLevel = normalizeGradeLevel(student.gradeLevel);
+        this.customGrade.set(gradeLevel && !isKnownGradeLevel(gradeLevel) ? gradeLevel : null);
         this.form.patchValue({
           firstName: student.firstName,
           lastName: student.lastName,
           firstNameAr: student.firstNameAr ?? '',
           lastNameAr: student.lastNameAr ?? '',
-          gradeLevel: student.gradeLevel,
+          gradeLevel,
           phoneNumber: student.phoneNumber,
           dateOfBirth: student.dateOfBirth,
           gender: student.gender,
           notes: student.notes,
           externalCode: student.externalCode,
           isActive: student.isActive,
-        }),
-      );
+        });
+      });
     });
   }
 

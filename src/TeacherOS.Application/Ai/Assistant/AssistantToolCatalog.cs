@@ -491,3 +491,114 @@ public sealed class GetDashboardStatisticsTool(ITeacherStatisticsService statist
         }), Summarize(args), "/dashboard");
     }
 }
+
+/* ------------------------------------------------------------------------- *
+ * Roster import (.xlsx)                                                     *
+ *                                                                           *
+ * These two tools are deliberately DATA-FREE: neither schema has a name,    *
+ * phone or note field, and no tool ever returns cell text to the model. A   *
+ * roster is an untrusted document, so anything written in a spreadsheet     *
+ * cell has no lever on what gets created and cannot appear in the           *
+ * confirmation card the teacher reads before approving.                     *
+ * ------------------------------------------------------------------------- */
+
+public sealed class GetStudentImportTool(IStudentImportService imports) : IAssistantTool
+{
+    public string Name => "get_student_import";
+    public string Description =>
+        "Check the status of the student roster (.xlsx) the teacher uploaded to this chat: how many rows " +
+        "are ready to create, how many have problems, and which columns were not recognised. " +
+        "Call this whenever the teacher mentions an uploaded file, sheet, roster or student list.";
+    public string ParametersJsonSchema => """{"type":"object","properties":{}}""";
+    public string Summarize(JsonElement args) => L("Check the uploaded roster", "مراجعة ملف الطلاب المرفوع");
+
+    public async Task<AssistantToolOutcome> ExecuteAsync(JsonElement args, CancellationToken ct)
+    {
+        var batch = await imports.GetLatestDraftAsync(ct);
+        if (batch is null)
+        {
+            return new(Result(new
+            {
+                found = false,
+                note = "No roster is awaiting review. Ask the teacher to upload an .xlsx file using the attach button in the chat.",
+            }), L("No roster awaiting review", "لا يوجد ملف طلاب في انتظار المراجعة"));
+        }
+
+        // Row NUMBERS and counts only — never the names or phone numbers themselves.
+        return new(Result(new
+        {
+            found = true,
+            batch.FileName,
+            batch.Counts.Total,
+            ready = batch.Counts.Ready,
+            invalid = batch.Counts.Invalid,
+            duplicate = batch.Counts.Duplicate,
+            invalidRowNumbers = batch.Rows.Where(r => r.Status == "Invalid").Select(r => r.RowNumber).Take(50),
+            duplicateRowNumbers = batch.Rows.Where(r => r.Status == "Duplicate").Select(r => r.RowNumber).Take(50),
+            transliteratedNameRows = batch.Rows.Count(r => r.NameEnTransliterated || r.NameArTransliterated),
+            repairedPhoneRows = batch.Rows.Count(r => r.PhoneRepaired),
+            unmappedHeaders = batch.UnmappedHeaders,
+            note = "The teacher reviews and edits rows in the import card before committing. "
+                 + "Generated names and repaired phone numbers are flagged there for checking.",
+        }), L($"Roster {batch.FileName}: {batch.Counts.Ready} ready, {batch.Counts.Invalid} with problems",
+              $"ملف {batch.FileName}: {batch.Counts.Ready} جاهز، {batch.Counts.Invalid} به مشاكل"));
+    }
+}
+
+public sealed class CommitStudentImportTool(IStudentImportService imports) : IAssistantTool
+{
+    public string Name => "commit_student_import";
+    public string Description =>
+        "Create the students from the uploaded roster. Only rows that passed validation are created; " +
+        "rows with problems and duplicates are skipped. Portal logins are provisioned but credentials " +
+        "are NOT sent — the teacher sends those from each student's page.";
+    public string ParametersJsonSchema => """
+        {"type":"object","properties":{
+          "skipRowNumbers":{"type":"array","items":{"type":"integer"},
+            "description":"Sheet row numbers the teacher asked to leave out."}}}
+        """;
+    public bool RequiresConfirmation => true;
+
+    public string Summarize(JsonElement args)
+    {
+        // Summarize is synchronous and cannot read the batch, so it states the shape of the write
+        // rather than a count it cannot obtain. The exact per-row detail is on the import card,
+        // which is the surface the teacher actually reviews.
+        var skipped = args.TryGetProperty("skipRowNumbers", out var s) && s.ValueKind == JsonValueKind.Array
+            ? s.GetArrayLength() : 0;
+
+        return skipped > 0
+            ? L($"Create every ready student from the uploaded roster, leaving out {skipped} row(s). Each gets a portal login; no credentials are sent.",
+                $"إنشاء كل الطلاب الجاهزين من الملف المرفوع، باستثناء {skipped} صف. لكل طالب حساب بوابة، ولن تُرسل بيانات الدخول.")
+            : L("Create every ready student from the uploaded roster. Each gets a portal login; no credentials are sent.",
+                "إنشاء كل الطلاب الجاهزين من الملف المرفوع. لكل طالب حساب بوابة، ولن تُرسل بيانات الدخول.");
+    }
+
+    public async Task<AssistantToolOutcome> ExecuteAsync(JsonElement args, CancellationToken ct)
+    {
+        var draft = await imports.GetLatestDraftAsync(ct)
+            ?? throw new ConflictException(L(
+                "There is no roster awaiting review. Upload an .xlsx file first.",
+                "لا يوجد ملف طلاب في انتظار المراجعة. ارفع ملف .xlsx أولًا."));
+
+        var skip = new List<int>();
+        if (args.TryGetProperty("skipRowNumbers", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var row in rows.EnumerateArray())
+                if (row.TryGetInt32(out var number)) skip.Add(number);
+
+        var result = await imports.CommitAsync(draft.Id, new CommitStudentImportRequest(skip), ct);
+
+        return new(Result(new
+        {
+            result.FileName,
+            created = result.Counts.Created,
+            failed = result.Counts.Failed,
+            skipped = result.Counts.Skipped,
+            notCreated = result.Counts.Invalid + result.Counts.Duplicate,
+            note = "Portal logins were provisioned; credentials were not sent.",
+        }),
+        L($"Created {result.Counts.Created} students from {result.FileName}",
+          $"تم إنشاء {result.Counts.Created} طالبًا من {result.FileName}"),
+        "/students");
+    }
+}
