@@ -5,11 +5,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
+import { PasswordField } from '../../core/password-field';
 import { ThemeService } from '../../core/theme';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -42,7 +43,9 @@ import { ThemeService } from '../../core/theme';
         </div>
         <div class="field">
           <label for="password">{{ 'auth.password' | t }}</label>
-          <input id="password" type="password" formControlName="password" autocomplete="current-password" dir="ltr" />
+          <app-password-field #pw>
+            <input id="password" [type]="pw.type()" formControlName="password" autocomplete="current-password" dir="ltr" />
+          </app-password-field>
         </div>
 
         <button class="btn" type="submit" [disabled]="form.invalid || loading()">

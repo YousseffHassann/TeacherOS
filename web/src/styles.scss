@@ -235,6 +235,16 @@ button {
   }
 }
 
+/* Password inputs wrapped by <app-password-field> keep their text clear of the
+   overlaid reveal button. Element + class (0,1,2) stays ahead of `.field input`
+   (0,1,1) whatever the sheet order. It does NOT beat a component's own
+   `.row input` rule — emulated encapsulation scopes every compound, so those
+   land at (0,3,1) and must re-state the end padding themselves. */
+app-password-field.pw-wrap input {
+  width: 100%;
+  padding-inline-end: 2.5rem;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
