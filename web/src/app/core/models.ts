@@ -189,6 +189,52 @@ export interface AssistantThread {
   pending: PendingAction | null;
 }
 
+export type StudentImportRowStatus =
+  | 'Ready' | 'Invalid' | 'Duplicate' | 'Created' | 'Failed' | 'Skipped';
+
+export interface StudentImportRow {
+  id: string;
+  /** 1-based row number in the original sheet, so an error points the teacher at Excel. */
+  rowNumber: number;
+  status: StudentImportRowStatus;
+  firstName: string | null;
+  lastName: string | null;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
+  gradeLevel: string | null;
+  phoneNumber: string | null;
+  /** The name was generated to fill the missing script — flagged for checking. */
+  nameEnTransliterated: boolean;
+  nameArTransliterated: boolean;
+  /** A leading zero was restored on a phone Excel had stored as a number. */
+  phoneRepaired: boolean;
+  errorMessage: string | null;
+  createdStudentId: string | null;
+}
+
+export interface StudentImportCounts {
+  total: number;
+  ready: number;
+  invalid: number;
+  duplicate: number;
+  created: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface StudentImportBatch {
+  id: string;
+  fileName: string;
+  status: 'Draft' | 'Committing' | 'Committed' | 'Discarded';
+  counts: StudentImportCounts;
+  /** Columns we did not recognise, so nothing looks silently imported. */
+  unmappedHeaders: string[];
+  rows: StudentImportRow[];
+  createdAtUtc: string;
+  committedAtUtc: string | null;
+  alreadyUploaded: boolean;
+}
+
 export interface RevenuePoint {
   date: string; // yyyy-MM-dd (UTC day)
   cash: number;

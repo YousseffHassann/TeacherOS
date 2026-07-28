@@ -63,6 +63,8 @@ public static class DependencyInjection
 
         // Document text extraction for the question-extraction pipeline (DOCX/plain text).
         services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();
+        // Stateless parser — a singleton, like the text extractor beside it.
+        services.AddSingleton<ISpreadsheetReader, ClosedXmlSpreadsheetReader>();
 
         // Security services
         services.AddOptions<JwtOptions>()
