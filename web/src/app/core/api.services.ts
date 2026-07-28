@@ -44,8 +44,9 @@ import {
   Lesson,
   LessonListItem,
   LessonResource,
-  LicenseStatus,
   PagedResult,
+  PlatformCheckout,
+  TenantSubscription,
   Parent,
   QrCheckinResult,
   QrSessionCheckinResult,
@@ -176,6 +177,19 @@ export class StudentsApi {
   createPortalAccount(id: string, email: string, password: string): Observable<PortalAccount> {
     return this.http.post<PortalAccount>(`${this.base}/${id}/portal-account`, { email, password });
   }
+
+  /** Resets the password to the student's phone number and messages the login over WhatsApp. */
+  sendCredentials(id: string): Observable<StudentCredentials> {
+    return this.http.post<StudentCredentials>(`${this.base}/${id}/credentials/send`, {});
+  }
+}
+
+/** Result of a send-credentials call. The password appears only in this response so the
+ *  teacher can share it manually when the WhatsApp send did not land. */
+export interface StudentCredentials {
+  email: string;
+  password: string;
+  sentWhatsApp: boolean;
 }
 
 export interface ParentPayload {
@@ -912,12 +926,18 @@ export class PortalKnowledgeApi {
   }
 }
 
+/** The center's monthly platform subscription (status + online renewal). */
 @Injectable({ providedIn: 'root' })
-export class LicenseApi {
+export class BillingApi {
   private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/billing`;
 
-  status(): Observable<LicenseStatus> {
-    return this.http.get<LicenseStatus>(`${environment.apiUrl}/license/status`);
+  subscription(): Observable<TenantSubscription> {
+    return this.http.get<TenantSubscription>(`${this.base}/subscription`);
+  }
+
+  checkout(): Observable<PlatformCheckout> {
+    return this.http.post<PlatformCheckout>(`${this.base}/checkout`, {});
   }
 }
 

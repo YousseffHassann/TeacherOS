@@ -8,6 +8,7 @@ import {
   ParentsApi,
   PaymentsApi,
   StudentCreated,
+  StudentCredentials,
   StudentParentLinkPayload,
   StudentsApi,
 } from '../../core/api.services';
@@ -332,6 +333,23 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
           @if (account.hasAccount) {
             <p><span class="badge badge-ok">{{ 'common.active' | t }}</span>
               {{ 'portal.exists' | t }} <strong dir="ltr">{{ account.email }}</strong></p>
+            <div class="link-row">
+              <button type="button" class="btn"
+                      [disabled]="sendingCredentials() || form.controls.phoneNumber.dirty"
+                      (click)="sendCredentials()">
+                {{ (sendingCredentials() ? 'common.saving' : 'students.sendCredentials') | t }}
+              </button>
+            </div>
+            <!-- The reset uses the SAVED phone; sending with an unsaved edit on screen would
+                 message a working login to the old number. Block until the form is saved. -->
+            @if (form.controls.phoneNumber.dirty) {
+              <p class="muted hint">{{ 'students.savePhoneFirst' | t }}</p>
+            } @else {
+              <p class="muted hint">{{ 'students.sendCredentialsHint' | t }}</p>
+            }
+            @if (portalError()) {
+              <p class="field-error">{{ portalError() }}</p>
+            }
           } @else {
             <div class="portal-row">
               <input type="email" dir="ltr" [placeholder]="'common.email' | t"
@@ -368,6 +386,23 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
             <p class="sent-warn">{{ 'students.credentialsNotSent' | t }}</p>
           }
           <button type="button" class="btn" (click)="finishCreate()">{{ 'common.done' | t }}</button>
+        </div>
+      </div>
+    }
+
+    <!-- Credentials shown once after a manual WhatsApp send from the edit page. -->
+    @if (sentCredentials(); as creds) {
+      <div class="modal-backdrop">
+        <div class="card modal">
+          <h3>{{ 'students.credentialsTitle' | t }}</h3>
+          <div class="cred-row"><span>{{ 'common.email' | t }}</span><code dir="ltr">{{ creds.email }}</code></div>
+          <div class="cred-row"><span>{{ 'auth.password' | t }}</span><code dir="ltr">{{ creds.password }}</code></div>
+          @if (creds.sentWhatsApp) {
+            <p class="sent-ok">{{ 'students.credentialsSent' | t }}</p>
+          } @else {
+            <p class="sent-warn">{{ 'students.credentialsNotSent' | t }}</p>
+          }
+          <button type="button" class="btn" (click)="sentCredentials.set(null)">{{ 'common.done' | t }}</button>
         </div>
       </div>
     }
@@ -441,6 +476,10 @@ export class StudentFormPage {
   protected readonly portalError = signal<string | null>(null);
   protected portalEmail = '';
   protected portalPassword = '';
+
+  // Manual credential send from the edit page (resets the password to the phone number).
+  protected readonly sendingCredentials = signal(false);
+  protected readonly sentCredentials = signal<StudentCredentials | null>(null);
 
   protected readonly payment = signal<StudentPaymentStatus | null>(null);
   protected readonly plans = signal<PaymentPlan[]>([]);
@@ -615,6 +654,22 @@ export class StudentFormPage {
 
   private reloadPayment(studentId: string): void {
     this.paymentsApi.studentStatus(studentId).subscribe((status) => this.payment.set(status));
+  }
+
+  sendCredentials(): void {
+    this.portalError.set(null);
+    this.sendingCredentials.set(true);
+    this.api.sendCredentials(this.id()!).subscribe({
+      next: (creds) => {
+        this.sendingCredentials.set(false);
+        this.sentCredentials.set(creds);
+      },
+      error: (response: HttpErrorResponse) => {
+        this.sendingCredentials.set(false);
+        const problem = response.error as ApiProblem | null;
+        this.portalError.set(problem?.detail ?? 'Could not send the credentials.');
+      },
+    });
   }
 
   createPortalAccount(): void {

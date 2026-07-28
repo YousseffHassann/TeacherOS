@@ -550,8 +550,10 @@ public sealed class CommitStudentImportTool(IStudentImportService imports) : IAs
     public string Name => "commit_student_import";
     public string Description =>
         "Create the students from the uploaded roster. Only rows that passed validation are created; " +
-        "rows with problems and duplicates are skipped. Portal logins are provisioned but credentials " +
-        "are NOT sent — the teacher sends those from each student's page.";
+        "rows with problems and duplicates are skipped. Portal logins are provisioned with the " +
+        "student's phone number (digits only) as the initial password; a row whose phone is " +
+        "missing or has fewer than 8 digits gets a random password instead. No WhatsApp messages " +
+        "go out — the teacher sends each student's login from their student page.";
     public string ParametersJsonSchema => """
         {"type":"object","properties":{
           "skipRowNumbers":{"type":"array","items":{"type":"integer"},
@@ -568,10 +570,10 @@ public sealed class CommitStudentImportTool(IStudentImportService imports) : IAs
             ? s.GetArrayLength() : 0;
 
         return skipped > 0
-            ? L($"Create every ready student from the uploaded roster, leaving out {skipped} row(s). Each gets a portal login; no credentials are sent.",
-                $"إنشاء كل الطلاب الجاهزين من الملف المرفوع، باستثناء {skipped} صف. لكل طالب حساب بوابة، ولن تُرسل بيانات الدخول.")
-            : L("Create every ready student from the uploaded roster. Each gets a portal login; no credentials are sent.",
-                "إنشاء كل الطلاب الجاهزين من الملف المرفوع. لكل طالب حساب بوابة، ولن تُرسل بيانات الدخول.");
+            ? L($"Create every ready student from the uploaded roster, leaving out {skipped} row(s). Each gets a portal login whose password is their phone number (random if the phone is missing or too short); no messages are sent.",
+                $"إنشاء كل الطلاب الجاهزين من الملف المرفوع، باستثناء {skipped} صف. لكل طالب حساب بوابة كلمة مروره هي رقم هاتفه (أو عشوائية إذا كان الرقم ناقصًا أو قصيرًا)، ولن تُرسل أي رسائل.")
+            : L("Create every ready student from the uploaded roster. Each gets a portal login whose password is their phone number (random if the phone is missing or too short); no messages are sent.",
+                "إنشاء كل الطلاب الجاهزين من الملف المرفوع. لكل طالب حساب بوابة كلمة مروره هي رقم هاتفه (أو عشوائية إذا كان الرقم ناقصًا أو قصيرًا)، ولن تُرسل أي رسائل.");
     }
 
     public async Task<AssistantToolOutcome> ExecuteAsync(JsonElement args, CancellationToken ct)
@@ -595,7 +597,10 @@ public sealed class CommitStudentImportTool(IStudentImportService imports) : IAs
             failed = result.Counts.Failed,
             skipped = result.Counts.Skipped,
             notCreated = result.Counts.Invalid + result.Counts.Duplicate,
-            note = "Portal logins were provisioned; credentials were not sent.",
+            note = "Portal logins were provisioned; each student's password is their phone number, "
+                 + "digits only (random when the phone is missing or under 8 digits). Nothing was "
+                 + "messaged — the teacher can send a student's login over WhatsApp from that "
+                 + "student's page.",
         }),
         L($"Created {result.Counts.Created} students from {result.FileName}",
           $"تم إنشاء {result.Counts.Created} طالبًا من {result.FileName}"),

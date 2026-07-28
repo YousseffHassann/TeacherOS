@@ -19,9 +19,10 @@ homework, exams, payments) with the AI assistant helping along the way.
 3. Use the sidebar to navigate. The **bell icon** shows your notifications; the
    **ع / EN** button switches between Arabic and English instantly.
 
-**A yellow banner about your license?** Your subscription serial expires within 14
-days — contact your provider for a renewal serial before it lapses (the system stops
-serving requests once the license expires).
+**A yellow banner about your subscription?** Your center's monthly TeacherOS
+subscription ends within 14 days — renew it from the **Subscription** page (pay online,
+or pay your provider and they record it). After the paid period there is a short grace
+window; once that passes the system stops serving requests until you renew.
 
 ---
 

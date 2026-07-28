@@ -60,6 +60,12 @@ try
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, CurrentUserService>();
 
+    // Platform-subscription gate support: a short-lived per-tenant cache so enforcement
+    // costs a lookup, not a query, on every request.
+    builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<TeacherOS.Application.Billing.ISubscriptionStatusCache,
+        MemorySubscriptionStatusCache>();
+
     // Question-extraction pipeline: background processing (Hangfire on the app database)
     // + realtime progress (SignalR). The pipeline is long-running (OCR + several AI calls),
     // so uploads return immediately and a background job does the work.
@@ -248,13 +254,14 @@ try
         });
     app.UseCors("spa");
 
-    // License gate sits in front of authentication: an expired serial blocks the API
-    // itself, not just authorized areas. Docs/health/license-status stay reachable.
-    app.UseMiddleware<LicenseEnforcementMiddleware>();
-
     app.UseAuthentication();
     app.UseAuthorization();
     app.UseRateLimiter();
+
+    // Subscription gate sits after authentication: the paying unit is the TENANT, resolved
+    // from the caller's claims. Login, billing and the Paymob callbacks stay reachable so an
+    // expired center can still sign in, see its state, and pay.
+    app.UseMiddleware<SubscriptionEnforcementMiddleware>();
 
     // API docs are a development tool — never exposed in production.
     if (app.Environment.IsDevelopment())
@@ -312,13 +319,6 @@ try
         Log.Error(ex, "Payment secret-protector self-test failed; encrypted tenant secrets may be unreadable.");
         if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")) throw;
     }
-
-    var license = app.Services.GetRequiredService<ILicenseService>().GetStatus();
-    if (license.IsValid)
-        Log.Information("License valid for {Customer} until {Expiry:yyyy-MM-dd} ({Days} days left)",
-            license.Customer, license.ExpiresAtUtc, license.DaysRemaining);
-    else
-        Log.Warning("LICENSE INVALID: {Reason} — API requests will be rejected with 403", license.FailureReason);
 
     await app.RunAsync();
 }

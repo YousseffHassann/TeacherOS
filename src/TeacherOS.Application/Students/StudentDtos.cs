@@ -65,6 +65,15 @@ public sealed record StudentCreatedDto(
     string? TemporaryPassword,
     bool CredentialsSentWhatsApp);
 
+/// <summary>Returned by the send-credentials action: the login email plus the password it was
+/// just reset to (the student's phone number). Present only in this response — like the create
+/// flow, the password is never stored in the clear — so the operator can share it manually if
+/// the WhatsApp send did not land.</summary>
+public sealed record StudentCredentialsDto(
+    string Email,
+    string Password,
+    bool SentWhatsApp);
+
 public sealed record StudentListItemDto(
     Guid Id,
     string FullName,

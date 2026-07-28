@@ -35,6 +35,7 @@ public class TenantAdminServiceTests : IDisposable
         _service = new TenantAdminService(
             _db.Repo<Tenant>(), _db.Repo<User>(), _db.Repo<RefreshToken>(), _db.UnitOfWork, _clock, _email,
             Microsoft.Extensions.Options.Options.Create(new AppOptions()),
+            Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Billing.PlatformBillingOptions()),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TenantAdminService>.Instance);
     }
 
@@ -48,6 +49,21 @@ public class TenantAdminServiceTests : IDisposable
         Assert.NotNull(tenant.ApprovedAtUtc);
         Assert.True((await _db.Context.Users.SingleAsync()).IsActive);
         Assert.Equal("owner@example.com", Assert.Single(_email.Sent).To);
+
+        // Approval starts the 30-day trial.
+        Assert.Equal(_clock.UtcNow.AddDays(30), tenant.SubscribedUntilUtc);
+    }
+
+    [Fact]
+    public async Task Approve_Twice_DoesNotResetTheSubscription()
+    {
+        await _service.ApproveAsync(_tenant.Id);
+        var firstTrialEnd = (await _db.Context.Tenants.SingleAsync()).SubscribedUntilUtc;
+
+        _clock.UtcNow = _clock.UtcNow.AddDays(10);
+        await _service.ApproveAsync(_tenant.Id);
+
+        Assert.Equal(firstTrialEnd, (await _db.Context.Tenants.SingleAsync()).SubscribedUntilUtc);
     }
 
     [Fact]

@@ -50,18 +50,22 @@ import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
 
-    @if (data(); as d) {
-      <div class="card license-card">
-        <h3>{{ 'dash.license' | t }}</h3>
-        @if (d.license.isValid) {
+    @if (data()?.subscription; as sub) {
+      <div class="card subscription-card">
+        <h3>{{ 'dash.subscription' | t }}</h3>
+        @if (sub.state === 'Active') {
           <p>
-            <span class="badge badge-ok">{{ 'dash.licenseActive' | t }}</span>
-            {{ 'dash.licensedTo' | t }} <strong>{{ d.license.customer }}</strong>
-            {{ 'dash.until' | t }} {{ d.license.expiresAtUtc | date: 'mediumDate' }}
-            <span class="muted">({{ d.license.daysRemaining }} {{ 'dash.daysRemaining' | t }})</span>
+            <span class="badge badge-ok">{{ 'billing.stateActive' | t }}</span>
+            {{ 'billing.paidUntil' | t }} <strong>{{ sub.paidUntilUtc | date: 'mediumDate' }}</strong>
+            <span class="muted">({{ sub.daysRemaining }} {{ 'dash.daysRemaining' | t }})</span>
+            <a routerLink="/billing">{{ 'billing.manage' | t }}</a>
           </p>
         } @else {
-          <p><span class="badge badge-danger">{{ 'dash.licenseInvalid' | t }}</span> {{ d.license.failureReason }}</p>
+          <p>
+            <span class="badge badge-danger">{{ 'billing.state' + sub.state | t }}</span>
+            {{ 'billing.expiredBanner' | t }}
+            <a routerLink="/billing">{{ 'billing.renewNow' | t }}</a>
+          </p>
         }
       </div>
     }
@@ -71,7 +75,7 @@ import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile
     .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
     .charts .span2 { grid-column: 1 / -1; }
     .charts .card { animation-delay: 0.12s; }
-    .license-card h3 { margin-bottom: 0.6rem; }
+    .subscription-card h3 { margin-bottom: 0.6rem; }
     @media (max-width: 900px) {
       .charts { grid-template-columns: 1fr; }
     }

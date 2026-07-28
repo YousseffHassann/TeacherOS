@@ -79,7 +79,8 @@ public class StudentImportServiceTests : IDisposable
                 new Repository<Student>(_context), new Repository<User>(_context),
                 new Repository<Role>(_context), new Repository<UserRole>(_context),
                 new Repository<Parent>(_context), new Repository<StudentParent>(_context),
-                new Repository<Tenant>(_context), new UnitOfWork(_context),
+                new Repository<Tenant>(_context), new Repository<RefreshToken>(_context),
+                new UnitOfWork(_context),
                 owner.CurrentUser, new FakeClock(), new PasswordHasherService(), owner._whatsApp,
                 Options.Create(new AppOptions { PublicWebUrl = "https://app.test", DefaultPhoneCountryCode = "20" }),
                 NullLogger<StudentService>.Instance,
@@ -111,12 +112,16 @@ public class StudentImportServiceTests : IDisposable
     private sealed class FailableStudentService(IStudentService inner, HashSet<string> failFor) : IStudentService
     {
         public Task<StudentCreatedDto> CreateAsync(CreateStudentRequest r, CancellationToken ct = default) =>
-            CreateAsync(r, true, ct);
+            CreateAsync(r, true, null, ct);
 
-        public Task<StudentCreatedDto> CreateAsync(CreateStudentRequest r, bool sendCredentials, CancellationToken ct = default) =>
+        public Task<StudentCreatedDto> CreateAsync(
+            CreateStudentRequest r, bool sendCredentials, string? passwordOverride = null, CancellationToken ct = default) =>
             failFor.Contains(r.FirstName)
                 ? throw new ConflictException("Simulated failure for this student.")
-                : inner.CreateAsync(r, sendCredentials, ct);
+                : inner.CreateAsync(r, sendCredentials, passwordOverride, ct);
+
+        public Task<StudentCredentialsDto> SendCredentialsAsync(Guid id, CancellationToken ct = default) =>
+            inner.SendCredentialsAsync(id, ct);
 
         public Task<PagedResult<StudentListItemDto>> GetPagedAsync(int p, int s, string? q, bool? a, CancellationToken ct = default) =>
             inner.GetPagedAsync(p, s, q, a, ct);
@@ -223,6 +228,14 @@ public class StudentImportServiceTests : IDisposable
         // ...but nothing was messaged. This is the whole point of suppressing on import.
         Assert.Empty(_whatsApp.Sent);
         Assert.All(result.Rows, r => Assert.NotNull(r.CreatedStudentId));
+
+        // Each password is the row's phone number, so the credentials stay knowable
+        // even though no message went out.
+        var hasher = new PasswordHasherService();
+        var users = await _context.Users.ToListAsync();
+        Assert.All(users, u => Assert.True(u.MustChangePassword));
+        Assert.True(hasher.Verify(users.Single(u => u.PhoneNumber == "01012345678").PasswordHash, "01012345678"));
+        Assert.True(hasher.Verify(users.Single(u => u.PhoneNumber == "01098765432").PasswordHash, "01098765432"));
     }
 
     [Fact]

@@ -161,8 +161,8 @@ course teachers in Egypt and the Arab world.
 3. **AI grounded in real data** — parent messages and insights are generated from the
    student's actual attendance/grades/payments, not generic templates.
 4. **Truly bilingual** — full Arabic RTL, not a half-translated menu.
-5. **Runs on your terms** — licensed per center with quarterly renewal serials;
-   no per-student fees eating margins as the center grows.
+5. **Runs on your terms** — one flat monthly subscription per center (first month
+   free); no per-student fees eating margins as the center grows.
 
 ## Objection handling
 

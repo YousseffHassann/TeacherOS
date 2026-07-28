@@ -5,6 +5,7 @@ import {
   HttpRequest,
 } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { Observable, catchError, finalize, shareReplay, switchMap, throwError } from 'rxjs';
 import { AuthResponse } from './models';
 import { AuthService } from './auth.service';
@@ -18,6 +19,7 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const store = inject(TokenStore);
   const auth = inject(AuthService);
   const i18n = inject(I18n);
+  const router = inject(Router);
 
   // Server-side messages (validation etc.) follow the UI language.
   const localized = request.clone({ setHeaders: { 'Accept-Language': i18n.lang() } });
@@ -25,6 +27,15 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(authenticated).pipe(
     catchError((error: HttpErrorResponse) => {
+      // 402 = the center's platform subscription expired. Teachers go to the billing page
+      // (it can fix the problem — its endpoints are exempt server-side); everyone else gets
+      // the blocked screen. The error still propagates so callers stop spinners.
+      if (error.status === 402) {
+        void router.navigateByUrl(
+          auth.hasRole('Teacher', 'CenterAdmin') ? '/billing' : '/blocked');
+        return throwError(() => error);
+      }
+
       const isAuthEndpoint = request.url.includes('/auth/');
       if (error.status !== 401 || isAuthEndpoint || !store.refreshToken) {
         return throwError(() => error);
