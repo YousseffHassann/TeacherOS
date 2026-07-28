@@ -105,8 +105,15 @@ public static class DependencyInjection
         services.AddSingleton<TelegramBotClient>();
         services.AddSingleton<ITelegramSender>(sp => sp.GetRequiredService<TelegramBotClient>());
         services.AddHostedService<TelegramLinkPollingService>();
+        // Linked-number WhatsApp gateway: WaPilot by default, Green-API still selectable
+        // via WhatsApp:Provider so a center linked before the switch keeps sending until
+        // it re-links (the two issue different instance ids and tokens).
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
-        services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
+        var whatsAppProvider = configuration.GetSection(WhatsAppOptions.SectionName)[nameof(WhatsAppOptions.Provider)];
+        if (string.Equals(whatsAppProvider, nameof(WhatsAppProvider.GreenApi), StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
+        else
+            services.AddSingleton<IWhatsAppSender, WaPilotWhatsAppSender>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<WhatsAppNotificationDispatcher>();

@@ -90,7 +90,7 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
         @if (!w.configured) {
           <p class="muted">
             {{ 'account.waSetup' | t }}
-            <a href="https://green-api.com" target="_blank" rel="noopener" dir="ltr">green-api.com</a>
+            <a href="https://app.wapilot.net/whatsapp/instances" target="_blank" rel="noopener" dir="ltr">wapilot.net</a>
           </p>
           <div class="field">
             <label for="waId">{{ 'account.waIdInstance' | t }}</label>
