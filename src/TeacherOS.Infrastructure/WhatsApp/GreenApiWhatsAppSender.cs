@@ -6,25 +6,20 @@ using TeacherOS.Application.Abstractions;
 
 namespace TeacherOS.Infrastructure.WhatsApp;
 
-public sealed class WhatsAppOptions
-{
-    public const string SectionName = "WhatsApp";
-
-    /// <summary>Server-level fallback instance; empty = only per-center instances send.</summary>
-    public string IdInstance { get; set; } = "";
-    public string ApiToken { get; set; } = "";
-    public string BaseUrl { get; set; } = "https://api.green-api.com";
-}
-
 /// <summary>
 /// WhatsApp via Green-API linked-number instances (a teacher scans a QR once and
 /// messages go out from their own number). Best-effort by design: failures are
 /// logged and reported as false, never thrown.
+///
+/// Superseded by <see cref="WaPilotWhatsAppSender"/>; still selectable through
+/// <c>WhatsApp:Provider</c> so centers linked to Green-API keep sending.
 /// </summary>
 public sealed class GreenApiWhatsAppSender(
     IOptions<WhatsAppOptions> options,
     ILogger<GreenApiWhatsAppSender> logger) : IWhatsAppSender
 {
+    private const string DefaultBaseUrl = "https://api.green-api.com";
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     public bool IsConfigured =>
@@ -106,6 +101,9 @@ public sealed class GreenApiWhatsAppSender(
         }
     }
 
-    private string Api(string idInstance, string apiToken, string method) =>
-        $"{options.Value.BaseUrl.TrimEnd('/')}/waInstance{idInstance}/{method}/{apiToken}";
+    private string Api(string idInstance, string apiToken, string method)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(options.Value.BaseUrl) ? DefaultBaseUrl : options.Value.BaseUrl;
+        return $"{baseUrl.TrimEnd('/')}/waInstance{idInstance}/{method}/{apiToken}";
+    }
 }
