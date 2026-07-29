@@ -98,22 +98,21 @@ filters always apply.
 - Portal queries (student/parent) resolve the caller's own profile from `UserId`
   server-side — ids in URLs can never reach another person's data.
 
-### Licensing — 3-month serial numbers
+### Platform billing — monthly per-center subscription
 
-Serial format: `TOS1.<base64url(payload-json)>.<base64url(signature)>` where the payload
-carries product, customer, issue and expiry dates (issue + 3 months) and the signature is
-**ECDSA P-256**. The API ships only the public key (`License:PublicKey`); serials are
-minted by `tools/TeacherOS.LicenseGen`, which holds the private key — customers cannot
-forge or extend a serial. `LicenseEnforcementMiddleware` rejects all API traffic with a
-ProblemDetails 403 when the serial is missing/tampered/expired (health, docs, and
-`/api/v1/license/status` stay reachable so operators can diagnose). The SPA shows a
-renewal banner during the last 14 days.
-
-```bash
-dotnet run --project tools/TeacherOS.LicenseGen -- keygen
-dotnet run --project tools/TeacherOS.LicenseGen -- issue --private-key <b64> --customer "Center name"   # 3 months default
-dotnet run --project tools/TeacherOS.LicenseGen -- inspect --serial <serial>
-```
+Every center pays TeacherOS monthly (this replaced the serial-number license). The
+tenant carries `SubscribedUntilUtc` (+ optional `MonthlyPriceEgp`); each payment is a
+`PlatformPayment` row. Approval grants a 30-day trial; `SubscriptionEnforcementMiddleware`
+(after authentication — the paying unit is the tenant from the caller's claims) answers
+**402** with a ProblemDetails once the paid period plus a 7-day grace window are over.
+`/api/v1/auth`, `/api/v1/billing`, health/docs and the Paymob callbacks stay exempt so an
+expired center can sign in and renew; per-tenant state is cached for 60 s and invalidated
+on payment. Renewal paths: Paymob hosted checkout on the platform's own merchant account
+(`PlatformBilling:Paymob*`, HMAC-verified webhook at `/api/v1/billing/paymob/webhook`,
+same trust model as tenant payments), or a manual payment recorded by the PlatformAdmin
+(`/api/v1/admin/tenants/{id}/billing/payments`). The SPA shows a renewal banner during
+the last 14 days and throughout grace, and routes 402s to `/billing` (staff) or
+`/blocked` (students/parents).
 
 ### Student QR passes — monthly rotation
 
@@ -149,7 +148,8 @@ capture identifies the leaker.
 - `auth` policy: 15 req/min per IP on all `/api/v1/auth/*` (brute-force protection).
 - `ai` policy: 10 generations/min per user.
 - `ProductionGuards` refuses to boot in Production with dev secrets (JWT key, SA
-  password, empty serial, default admin password) — fail-fast with named offenders.
+  password, default admin password, billing checkout enabled without merchant
+  credentials) — fail-fast with named offenders.
 - HSTS + `RequireHttpsMetadata` outside Development; forwarded-headers support for
   reverse proxies; security headers on every response (nosniff, DENY, no-referrer,
   deny-all CSP); Swagger is Development-only.
@@ -199,7 +199,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `reports` | `/groups` (attendance %, homework completion %, exam average) |
 | `ai` | 5 generators + `/history` — rate-limited |
 | `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
-| `license` | `/status` (anonymous — powers the renewal banner) |
+| `billing` | `/subscription`, `/checkout`, Paymob webhook/return; admin billing under `admin/tenants/{id}/billing` |
 
 Interactive docs: `/swagger` (Development only).
 
@@ -231,7 +231,7 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 |---|---|---|
 | `ConnectionStrings` | `Default` | SQL Server; dev default targets docker-compose |
 | `Jwt` | `Issuer`, `Audience`, `SigningKey` (≥32 chars, validated at start), `AccessTokenMinutes` | Signing key also derives the stream-token key |
-| `License` | `PublicKey`, `SerialNumber` | From TeacherOS.LicenseGen |
+| `PlatformBilling` | `DefaultMonthlyPriceEgp`, `TrialDays`, `GraceDays`, `PaymobEnabled`, `PaymobSecretKey/PublicKey/HmacSecret/IntegrationIds/Environment` | Monthly per-center subscription; Paymob* is the platform's own merchant account |
 | `Storage` | `RootPath` | Private content root — never expose statically |
 | `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
@@ -261,8 +261,7 @@ accounts `ali@student.local/Student123`, `mona@parent.local/Parent123`.
 failures are logged explicitly.
 
 **Backups** — snapshot the Docker volume `teacheros-sql-data` and the `storage/`
-directory **together** (resource rows reference stored paths). Keep the license private
-key offline.
+directory **together** (resource rows reference stored paths).
 
 **Production deployment** — see the checklist in the repository README (env vars the
 boot guard enforces, TLS at the reverse proxy, SPA build).
@@ -271,9 +270,9 @@ boot guard enforces, TLS at the reverse proxy, SPA build).
 
 ## 7. Testing
 
-73 xUnit tests (EF InMemory + real service implementations) covering the rules that
-would hurt most if silently broken: license signature/expiry/tampering (incl. the exact
-3-month boundary), QR monthly rotation and revocation, auth flows and refresh rotation,
+An xUnit suite (EF InMemory + real service implementations) covering the rules that
+would hurt most if silently broken: the billing state machine (trial, grace boundary,
+extension math), QR monthly rotation and revocation, auth flows and refresh rotation,
 group enrollment (idempotency, capacity, tenant safety, drop/reactivate), attendance
 upsert + QR marking + summary math, exam auto-grading per question type, manual-grade
 recompute, attempt windows, assignment late/resubmit/grading rules, payment dues
@@ -289,7 +288,7 @@ computation per billing cycle, and AI exam-JSON parsing.
 | `INotificationDispatcher` | SMTP (off by default) | WhatsApp/SMS/push |
 | `IFileStorage` | Local disk | S3/Azure Blob (streaming endpoint needs a ranged-read variant) |
 | `IQrCodeImageGenerator` | QRCoder PNG | any renderer |
-| `ILicenseService` / `IStreamTokenService` | ECDSA / HMAC | alternative schemes |
+| `IStreamTokenService` | HMAC | alternative schemes |
 
 Deliberately deferred (schema-compatible via a future migration): `CourseTeachers`
 multi-teacher assignment, lesson files on cloud storage, exports, WhatsApp channel.

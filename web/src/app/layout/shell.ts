@@ -1,12 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { LicenseApi } from '../core/api.services';
+import { BillingApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { ThemeService } from '../core/theme';
-import { LicenseStatus } from '../core/models';
+import { SubscriptionState } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
 
 @Component({
@@ -45,6 +45,7 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
           @if (auth.hasRole('Teacher', 'CenterAdmin')) {
             <a routerLink="/settings/payments" routerLinkActive="active">{{ 'nav.onlinePayments' | t }}</a>
+            <a routerLink="/billing" routerLinkActive="active">{{ 'nav.billing' | t }}</a>
           }
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
@@ -80,15 +81,17 @@ import { NotificationBell } from '../core/notification-bell';
       </aside>
 
       <main class="content">
-        @if (license(); as lic) {
-          @if (!lic.isValid) {
+        @if (subscription(); as sub) {
+          @if (sub.state !== 'Active') {
             <div class="alert alert-danger no-print">
-              {{ 'license.problem' | t }} {{ lic.failureReason }} {{ 'license.rejecting' | t }}
+              {{ 'billing.expiredBanner' | t }}
+              <a routerLink="/billing">{{ 'billing.renewNow' | t }}</a>
             </div>
-          } @else if (lic.daysRemaining <= 14) {
+          } @else if (sub.daysRemaining <= 14) {
             <div class="alert alert-warn no-print">
-              {{ 'license.expires' | t }} {{ lic.expiresAtUtc | date: 'mediumDate' }}
-              ({{ lic.daysRemaining }} {{ 'license.daysLeft' | t }}
+              {{ 'billing.expiresBanner' | t }} {{ sub.paidUntilUtc | date: 'mediumDate' }}
+              ({{ sub.daysRemaining }} {{ 'billing.daysLeft' | t }})
+              <a routerLink="/billing">{{ 'billing.renewNow' | t }}</a>
             </div>
           }
         }
@@ -183,13 +186,18 @@ export class ShellLayout {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
-  private readonly licenseApi = inject(LicenseApi);
+  private readonly billingApi = inject(BillingApi);
 
-  protected readonly license = signal<LicenseStatus | null>(null);
+  protected readonly subscription = signal<SubscriptionState | null>(null);
   protected readonly menuOpen = signal(false);
 
   constructor() {
-    this.licenseApi.status().subscribe((status) => this.license.set(status));
+    // The banner concerns the center's subscription; platform admins have no center.
+    if (this.auth.hasRole('Teacher', 'CenterAdmin')) {
+      this.billingApi
+        .subscription()
+        .subscribe((status) => this.subscription.set(status.subscription));
+    }
     this.chatUnread.init();
   }
 }

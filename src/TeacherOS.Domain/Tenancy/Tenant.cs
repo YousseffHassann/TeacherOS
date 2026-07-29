@@ -31,6 +31,14 @@ public class Tenant : AuditableEntity
     public TenantApprovalStatus ApprovalStatus { get; set; } = TenantApprovalStatus.Pending;
     public DateTime? ApprovedAtUtc { get; set; }
 
+    /// <summary>The platform subscription: this center may use TeacherOS until this moment
+    /// (plus the grace window). Set to now + trial days at approval, extended by each platform
+    /// payment. Null = never approved under the billing model → treated as expired.</summary>
+    public DateTime? SubscribedUntilUtc { get; set; }
+
+    /// <summary>This center's monthly platform fee in EGP. Null = the platform default.</summary>
+    public decimal? MonthlyPriceEgp { get; set; }
+
     /// <summary>Green-API instance for this center's own WhatsApp number; the teacher
     /// links it by scanning a QR in Account settings. Null = channel off for the center
     /// (a server-level fallback instance may still apply).</summary>

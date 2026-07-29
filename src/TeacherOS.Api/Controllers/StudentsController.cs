@@ -47,6 +47,12 @@ public sealed class StudentsController(
         return NoContent();
     }
 
+    /// <summary>Resets the portal password to the student's phone number and sends the
+    /// email + password to that phone over WhatsApp.</summary>
+    [HttpPost("{studentId:guid}/credentials/send")]
+    public async Task<ActionResult<StudentCredentialsDto>> SendCredentials(Guid studentId, CancellationToken ct) =>
+        Ok(await studentService.SendCredentialsAsync(studentId, ct));
+
     // --- Parents linking ---
 
     [HttpGet("{studentId:guid}/parents")]
