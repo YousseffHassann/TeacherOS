@@ -14,7 +14,6 @@ using TeacherOS.Infrastructure.Auth;
 using TeacherOS.Infrastructure.Documents;
 using TeacherOS.Infrastructure.Execution;
 using TeacherOS.Infrastructure.Notifications;
-using TeacherOS.Infrastructure.Licensing;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
@@ -54,6 +53,11 @@ public static class DependencyInjection
         services.AddScoped<IPaymentGatewayCredentialProvider, TenantPaymobCredentialProvider>();
         services.AddScoped<Application.Payments.IPaymobWebhookService, PaymobWebhookService>();
 
+        // Platform-subscription billing (the platform's own Paymob account, from configuration)
+        services.Configure<Application.Billing.PlatformBillingOptions>(
+            configuration.GetSection(Application.Billing.PlatformBillingOptions.SectionName));
+        services.AddScoped<Application.Billing.IPlatformBillingWebhookService, PlatformBillingWebhookService>();
+
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();
         services.AddSingleton<IClock, SystemClock>();
@@ -75,9 +79,7 @@ public static class DependencyInjection
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddSingleton<IPasswordHasherService, PasswordHasherService>();
 
-        // Licensing (serial number) & QR codes
-        services.Configure<LicenseOptions>(configuration.GetSection(LicenseOptions.SectionName));
-        services.AddSingleton<ILicenseService, EcdsaLicenseService>();
+        // QR codes
         services.AddSingleton<IQrCodeImageGenerator, QrCoderImageGenerator>();
 
         // Protected content storage & streaming grants

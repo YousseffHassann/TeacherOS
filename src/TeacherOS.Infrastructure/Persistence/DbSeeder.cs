@@ -55,7 +55,8 @@ public static class DbSeeder
         // 3) Demo tenant with teacher + students (development only)
         if (seedDemoData && !await context.Tenants.AnyAsync(t => t.Slug == "demo-physics-academy"))
         {
-            var tenant = new Tenant { Name = "Demo Physics Academy", NameAr = "أكاديمية الفيزياء التجريبية", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved };
+            // A year of subscription so local development is never blocked by the billing gate.
+            var tenant = new Tenant { Name = "Demo Physics Academy", NameAr = "أكاديمية الفيزياء التجريبية", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved, SubscribedUntilUtc = DateTime.UtcNow.AddYears(1) };
             context.Tenants.Add(tenant);
 
             var teacher = new User

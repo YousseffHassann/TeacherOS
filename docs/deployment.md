@@ -124,9 +124,10 @@ only what changed.
 
 ## Caveats
 
-- The dev **license serial** in `appsettings.json` expires 2026-10-05; issue a
-  production serial before then (License section can also be overridden via the
-  `APPSETTINGS_PRODUCTION` secret).
+- Centers pay a **monthly platform subscription** (30-day trial at approval, 7-day
+  grace, then 402s). Record manual payments in **Admin → Centers**, or configure the
+  platform's own Paymob account under `PlatformBilling` (overridable via the
+  `APPSETTINGS_PRODUCTION` secret) to let teachers renew in-app.
 - Uploaded lesson files live in `storage/` next to the app. The `app_offline`
   deploy flow does not delete server-side files, so they survive deploys — but
   they are **not** in your backups unless the host backs up the site folder.

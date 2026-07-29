@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TeacherOS.Application.Billing;
 using TeacherOS.Application.Tenancy;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Tenancy;
@@ -41,6 +42,26 @@ public sealed class AdminTenantsController(ITenantAdminService service) : Contro
     public async Task<IActionResult> Reactivate(Guid id, CancellationToken ct)
     {
         await service.ReactivateAsync(id, ct);
+        return NoContent();
+    }
+
+    // --- Platform billing ---
+
+    /// <summary>Records a manual subscription payment (InstaPay/wallet/bank) and extends the
+    /// center's paid period by the given months.</summary>
+    [HttpPost("{id:guid}/billing/payments")]
+    public async Task<ActionResult<TenantSubscriptionDto>> RecordPayment(
+        Guid id, RecordPlatformPaymentRequest request,
+        [FromServices] IPlatformBillingService billingService, CancellationToken ct) =>
+        Ok(await billingService.RecordManualPaymentAsync(id, request, ct));
+
+    /// <summary>Sets the center's monthly price; null reverts to the platform default.</summary>
+    [HttpPut("{id:guid}/billing/price")]
+    public async Task<IActionResult> SetPrice(
+        Guid id, SetTenantPriceRequest request,
+        [FromServices] IPlatformBillingService billingService, CancellationToken ct)
+    {
+        await billingService.SetPriceAsync(id, request, ct);
         return NoContent();
     }
 }

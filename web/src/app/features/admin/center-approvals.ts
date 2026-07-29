@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -16,6 +16,9 @@ export interface TenantAdminListItem {
   approvedAtUtc: string | null;
   ownerName: string | null;
   ownerEmail: string | null;
+  subscribedUntilUtc: string | null;
+  subscriptionState: 'Active' | 'Grace' | 'Expired';
+  monthlyPrice: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -43,12 +46,20 @@ export class AdminTenantsApi {
   reactivate(id: string): Observable<void> {
     return this.http.post<void>(`${this.base}/${id}/reactivate`, {});
   }
+
+  recordPayment(id: string, months: number, note: string | null): Observable<unknown> {
+    return this.http.post(`${this.base}/${id}/billing/payments`, { months, amount: null, note });
+  }
+
+  setPrice(id: string, monthlyPriceEgp: number | null): Observable<void> {
+    return this.http.put<void>(`${this.base}/${id}/billing/price`, { monthlyPriceEgp });
+  }
 }
 
 /** PlatformAdmin-only: approve or reject self-registered centers. */
 @Component({
   selector: 'app-center-approvals',
-  imports: [DatePipe, TPipe],
+  imports: [DatePipe, DecimalPipe, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'adminCenters.title' | t }}</h1>
@@ -75,6 +86,7 @@ export class AdminTenantsApi {
                 <th>{{ 'common.email' | t }}</th>
                 <th>{{ 'adminCenters.requested' | t }}</th>
                 <th>{{ 'common.status' | t }}</th>
+                <th>{{ 'adminCenters.billing' | t }}</th>
                 <th>{{ 'common.actions' | t }}</th>
               </tr>
             </thead>
@@ -95,6 +107,22 @@ export class AdminTenantsApi {
                       <span class="badge badge-danger">{{ 'adminCenters.deactivated' | t }}</span>
                     }
                   </td>
+                  <td>
+                    @if (center.approvalStatus === 'Approved') {
+                      <span class="badge"
+                            [class.badge-ok]="center.subscriptionState === 'Active'"
+                            [class.badge-warn]="center.subscriptionState === 'Grace'"
+                            [class.badge-danger]="center.subscriptionState === 'Expired'">
+                        {{ 'billing.state' + center.subscriptionState | t }}
+                      </span>
+                      <div class="muted billing-detail">
+                        @if (center.subscribedUntilUtc) {
+                          {{ 'billing.paidUntil' | t }} {{ center.subscribedUntilUtc | date: 'mediumDate' }} ·
+                        }
+                        {{ center.monthlyPrice | number: '1.0-2' }} EGP/{{ 'billing.month' | t }}
+                      </div>
+                    } @else { — }
+                  </td>
                   <td class="actions">
                     @if (center.approvalStatus === 'Pending') {
                       <button class="btn btn-sm" [disabled]="busy()" (click)="approve(center)">
@@ -105,6 +133,20 @@ export class AdminTenantsApi {
                       </button>
                     }
                     @if (center.approvalStatus === 'Approved') {
+                      <div class="billing-controls">
+                        <input type="number" #months value="1" min="1" max="24"
+                               [title]="'adminCenters.months' | t" />
+                        <button class="btn btn-sm" [disabled]="busy()"
+                                (click)="recordPayment(center, months.value)">
+                          {{ 'adminCenters.recordPayment' | t }}
+                        </button>
+                        <input type="number" #price [value]="center.monthlyPrice" min="0"
+                               [title]="'adminCenters.priceEgp' | t" />
+                        <button class="btn btn-sm btn-outline" [disabled]="busy()"
+                                (click)="setPrice(center, price.value)">
+                          {{ 'adminCenters.setPrice' | t }}
+                        </button>
+                      </div>
                       @if (center.isActive) {
                         <button class="btn btn-sm btn-outline-danger" [disabled]="busy()" (click)="deactivate(center)">
                           {{ 'adminCenters.deactivate' | t }}
@@ -128,9 +170,12 @@ export class AdminTenantsApi {
   `,
   styles: `
     .page-head select { border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; }
-    .actions { display: flex; gap: 0.4rem; }
+    .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
     .btn-sm { padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .btn-outline-danger { background: none; color: var(--danger, #c33); border: 1px solid currentColor; }
+    .billing-detail { font-size: 0.78rem; margin-top: 0.25rem; }
+    .billing-controls { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
+    .billing-controls input { width: 4.5rem; border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.4rem; }
   `,
 })
 export class CenterApprovalsPage {
@@ -168,7 +213,25 @@ export class CenterApprovalsPage {
     this.mutate(this.api.reactivate(center.id), `${this.i18n.t('adminCenters.reactivatedMsg')} — ${center.name}`);
   }
 
-  private mutate(request: ReturnType<AdminTenantsApi['approve']>, successText: string): void {
+  recordPayment(center: TenantAdminListItem, monthsRaw: string): void {
+    const months = Math.trunc(Number(monthsRaw));
+    if (!Number.isFinite(months) || months < 1 || months > 24) return;
+    this.mutate(
+      this.api.recordPayment(center.id, months, null),
+      `${this.i18n.t('adminCenters.paymentRecorded')} — ${center.name}`,
+    );
+  }
+
+  setPrice(center: TenantAdminListItem, priceRaw: string): void {
+    const price = Number(priceRaw);
+    if (!Number.isFinite(price) || price < 0) return;
+    this.mutate(
+      this.api.setPrice(center.id, price),
+      `${this.i18n.t('adminCenters.priceSaved')} — ${center.name}`,
+    );
+  }
+
+  private mutate(request: Observable<unknown>, successText: string): void {
     this.busy.set(true);
     this.message.set(null);
     request.subscribe({

@@ -281,8 +281,14 @@ public sealed class StudentImportService(
         // establish tenancy explicitly rather than relying on the ambient context.
         scope.ServiceProvider.GetRequiredService<IExecutionContextOverride>().Set(tenantId, userId, roles);
 
+        // No WhatsApp per row (see IStudentService.CreateAsync), but the password is pinned to
+        // the row's phone number so the credentials stay knowable: the teacher can tell the class
+        // "your password is your phone number" or send each student's login from their page.
+        // A row without a usable phone falls back to a random password.
         var scopedStudents = scope.ServiceProvider.GetRequiredService<IStudentService>();
-        var created = await scopedStudents.CreateAsync(ToCreateRequest(row), sendCredentials: false, ct);
+        var created = await scopedStudents.CreateAsync(
+            ToCreateRequest(row), sendCredentials: false,
+            passwordOverride: StudentService.PasswordFromPhone(row.PhoneNumber), ct);
         return created.Student.Id;
     }
 

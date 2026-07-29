@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Billing;
 using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Dashboard;
 
@@ -12,7 +15,7 @@ public sealed record TeacherDashboardDto(
     int ActiveStudents,
     int OverduePaymentsCount,
     int MissingHomeworkCount,
-    LicenseStatus License);
+    SubscriptionStateDto? Subscription); // null for callers with no tenant (platform admin)
 
 public interface ITeacherDashboardService
 {
@@ -24,8 +27,11 @@ public sealed class TeacherDashboardService(
     IRepository<Assignment> assignments,
     IRepository<AssignmentSubmission> submissions,
     IRepository<GroupStudent> enrollments,
+    IRepository<Tenant> tenants,
     IPaymentService paymentService,
-    ILicenseService licenseService) : ITeacherDashboardService
+    ICurrentUser currentUser,
+    IClock clock,
+    IOptions<PlatformBillingOptions> billingOptions) : ITeacherDashboardService
 {
     public async Task<TeacherDashboardDto> GetAsync(CancellationToken ct = default)
     {
@@ -34,7 +40,18 @@ public sealed class TeacherDashboardService(
         var overdue = (await paymentService.GetOverdueAsync(ct)).Count;
         var missingHomework = await CountMissingHomeworkAsync(ct);
 
-        return new TeacherDashboardDto(total, active, overdue, missingHomework, licenseService.GetStatus());
+        SubscriptionStateDto? subscription = null;
+        if (currentUser.TenantId is { } tenantId)
+        {
+            var subscribedUntil = await tenants.Query()
+                .Where(t => t.Id == tenantId)
+                .Select(t => t.SubscribedUntilUtc)
+                .FirstOrDefaultAsync(ct);
+            subscription = PlatformBillingService.ComputeState(
+                subscribedUntil, clock.UtcNow, billingOptions.Value.GraceDays);
+        }
+
+        return new TeacherDashboardDto(total, active, overdue, missingHomework, subscription);
     }
 
     /// <summary>Missing submissions across all published assignments (targeted students only).</summary>

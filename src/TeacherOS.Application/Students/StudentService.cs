@@ -20,14 +20,25 @@ public interface IStudentService
 
     /// <summary>
     /// As <see cref="CreateAsync(CreateStudentRequest, CancellationToken)"/>, but lets a caller
-    /// suppress the credential WhatsApp. Roster import passes false: the send is awaited inline,
-    /// so a 150-row import would otherwise make 150 blocking gateway calls inside one request,
-    /// and any phone number the sheet mangled would receive a working login. The teacher sends
-    /// credentials afterwards from the student page, one student at a time.
+    /// suppress the credential WhatsApp and pin the initial password. Roster import passes
+    /// sendCredentials: false — the send is awaited inline, so a 150-row import would otherwise
+    /// make 150 blocking gateway calls inside one request, and any phone number the sheet mangled
+    /// would receive a working login — and passes the student's phone number as the password, so
+    /// the credentials stay knowable without any message having gone out. The teacher sends them
+    /// afterwards from the student page, one student at a time.
     /// </summary>
-    Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, bool sendCredentials, CancellationToken ct = default);
+    Task<StudentCreatedDto> CreateAsync(
+        CreateStudentRequest request, bool sendCredentials, string? passwordOverride = null, CancellationToken ct = default);
     Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default);
     Task DeleteAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Resets the student's portal password to their phone number (digits only) and sends the
+    /// email + password to that phone over WhatsApp. Hashes are one-way, so a "resend" must set
+    /// a known password first; the phone number keeps it predictable for the teacher, and
+    /// MustChangePassword stays on so the student picks their own at first login.
+    /// </summary>
+    Task<StudentCredentialsDto> SendCredentialsAsync(Guid id, CancellationToken ct = default);
 }
 
 public sealed class StudentService(
@@ -38,6 +49,7 @@ public sealed class StudentService(
     IRepository<Parent> parents,
     IRepository<StudentParent> parentLinks,
     IRepository<Tenant> tenants,
+    IRepository<RefreshToken> refreshTokens,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
@@ -82,10 +94,10 @@ public sealed class StudentService(
     }
 
     public Task<StudentCreatedDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default) =>
-        CreateAsync(request, sendCredentials: true, ct);
+        CreateAsync(request, sendCredentials: true, passwordOverride: null, ct);
 
     public async Task<StudentCreatedDto> CreateAsync(
-        CreateStudentRequest request, bool sendCredentials, CancellationToken ct = default)
+        CreateStudentRequest request, bool sendCredentials, string? passwordOverride = null, CancellationToken ct = default)
     {
         await createValidator.ValidateAndThrowAsync(request, ct);
 
@@ -112,13 +124,13 @@ public sealed class StudentService(
         await students.AddAsync(student, ct);
 
         // Auto-provision a portal login: an email derived from the English name + a running
-        // number under the center's own subdomain, and a random one-time password the student
-        // must change on first login. The plaintext password lives only in this local until it
-        // is hashed and (best-effort) messaged.
+        // number under the center's own slug, and a one-time password (random unless the caller
+        // pinned one) the student must change on first login. The plaintext password lives only
+        // in this local until it is hashed and (best-effort) messaged.
         var localBase = BuildEmailLocalPart(request.FirstName, request.LastName);
-        var domain = $"{tenant.Slug}.teacheros.app";
+        var domain = $"{tenant.Slug}.app";
         var email = await GenerateUniqueEmailAsync(localBase, domain, ct);
-        var tempPassword = GenerateTempPassword();
+        var tempPassword = passwordOverride ?? GenerateTempPassword();
 
         var user = new User
         {
@@ -196,6 +208,45 @@ public sealed class StudentService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
+    public async Task<StudentCredentialsDto> SendCredentialsAsync(Guid id, CancellationToken ct = default)
+    {
+        var tenantId = RequireTenant();
+        var tenant = await tenants.GetByIdAsync(tenantId, ct)
+            ?? throw new ForbiddenAccessException(ValidationMessages.L(
+                "A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+
+        var student = await students.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(nameof(Student), id);
+
+        var user = student.UserId is { } userId ? await users.GetByIdAsync(userId, ct) : null;
+        if (user?.Email is not { } email)
+            throw new ConflictException(ValidationMessages.L(
+                "This student has no portal login yet.", "لا يوجد حساب بوابة لهذا الطالب بعد."));
+
+        var password = PasswordFromPhone(student.PhoneNumber)
+            ?? throw new ConflictException(ValidationMessages.L(
+                "Add a valid phone number to this student first — it becomes the password and the WhatsApp destination.",
+                "أضف رقم هاتف صحيحًا للطالب أولًا — فهو كلمة المرور ووجهة رسالة واتساب."));
+
+        user.PasswordHash = passwordHasher.Hash(password);
+        user.MustChangePassword = true;
+
+        // A reset that leaves old sessions alive hasn't reset anything: mirror
+        // AuthService.ChangePasswordAsync and sign every existing device out.
+        var activeTokens = await refreshTokens.Query()
+            .Where(t => t.UserId == user.Id && t.RevokedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var token in activeTokens)
+            token.RevokedAtUtc = clock.UtcNow;
+
+        await unitOfWork.SaveChangesAsync(ct);
+
+        // Reset first, send second: if the gateway is down the teacher still sees the (now
+        // valid) credentials in the response and can share them manually.
+        var sent = await SendCredentialsWhatsAppAsync(tenant, student, email, password, ct);
+        return new StudentCredentialsDto(email, password, sent);
+    }
+
     private async Task AttachParentsAsync(
         Student student, Guid tenantId, IReadOnlyList<CreateStudentParentLink>? links, CancellationToken ct)
     {
@@ -267,6 +318,21 @@ public sealed class StudentService(
         }
     }
 
+    /// <summary>
+    /// The phone number as a password: digits only (Arabic-Indic digits folded to ASCII), so
+    /// "0101 234-5678", "01012345678" and "٠١٠١٢٣٤٥٦٧٨" all yield what the student would
+    /// naturally type. Anything under 8 digits is refused — that is not a phone number, and it
+    /// would make a trivially guessable login.
+    /// </summary>
+    public static string? PasswordFromPhone(string? phone)
+    {
+        var digits = new string((phone ?? string.Empty)
+            .Select(WhatsAppLink.FoldDigit)
+            .Where(char.IsAsciiDigit)
+            .ToArray());
+        return digits.Length >= 8 ? digits : null;
+    }
+
     /// <summary>ASCII local-part from the English names (letters/digits only, lowercased);
     /// falls back to "student" if the names carry no Latin characters.</summary>
     private static string BuildEmailLocalPart(string first, string last)
@@ -293,7 +359,7 @@ public sealed class StudentService(
         var highest = 0;
         foreach (var email in taken)
         {
-            // "mohamedali12@center.teacheros.app" -> "12". A near-miss such as
+            // "mohamedali12@center.app" -> "12". A near-miss such as
             // "mohamedalix1@…" also passes the SQL filter and simply fails to parse.
             var middle = email[localBase.Length..^suffix.Length];
             if (int.TryParse(middle, out var n) && n > highest) highest = n;

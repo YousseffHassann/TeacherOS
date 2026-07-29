@@ -7,6 +7,7 @@ using TeacherOS.Application.Ai.Assistant;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
+using TeacherOS.Application.Billing;
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
@@ -61,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
+        services.AddScoped<IPlatformBillingService, PlatformBillingService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
         services.AddScoped<IStudentImportService, StudentImportService>();
         services.AddScoped<INameTransliterator, NameTransliterator>();
