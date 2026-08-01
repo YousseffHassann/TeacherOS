@@ -106,7 +106,7 @@ export interface QrCheckinResult {
   gradeLevel: string | null;
 }
 
-/** Where the center stands with its monthly TeacherOS subscription. */
+/** Where the center stands with its monthly Muthabr subscription. */
 export interface SubscriptionState {
   state: 'Active' | 'Grace' | 'Expired';
   paidUntilUtc: string | null;

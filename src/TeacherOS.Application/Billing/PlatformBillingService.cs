@@ -68,14 +68,14 @@ public sealed class PlatformBillingService(
 
         var creds = BuildPlatformCredentials(options.Value)
             ?? throw new ConflictException(ValidationMessages.L(
-                "Online payment is not available right now — contact TeacherOS to renew.",
-                "الدفع الإلكتروني غير متاح حاليًا — تواصل مع TeacherOS للتجديد."));
+                "Online payment is not available right now — contact Muthabr to renew.",
+                "الدفع الإلكتروني غير متاح حاليًا — تواصل مع مثابر للتجديد."));
 
         var price = ResolvePrice(tenant);
         if (price <= 0)
             throw new ConflictException(ValidationMessages.L(
-                "No subscription price is set for this center — contact TeacherOS.",
-                "لا يوجد سعر اشتراك محدد لهذا السنتر — تواصل مع TeacherOS."));
+                "No subscription price is set for this center — contact Muthabr.",
+                "لا يوجد سعر اشتراك محدد لهذا السنتر — تواصل مع مثابر."));
 
         var reference = Guid.NewGuid().ToString("N");
         var amountCents = (long)decimal.Round(price * 100, MidpointRounding.AwayFromZero);
@@ -85,9 +85,9 @@ public sealed class PlatformBillingService(
             AmountCents: amountCents,
             CurrencyCode: "EGP",
             SpecialReference: reference,
-            ItemName: $"TeacherOS monthly subscription — {tenant.Name}",
+            ItemName: $"Muthabr monthly subscription — {tenant.Name}",
             Billing: new PaymentBillingData(
-                "TeacherOS", tenant.Name,
+                "Muthabr", tenant.Name,
                 Email: "billing@teacheros.app",  // billing metadata only; not a login identity
                 PhoneNumber: "NA"),
             PaymentMethodIntegrationIds: creds.IntegrationIds,

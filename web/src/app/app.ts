@@ -9,5 +9,5 @@ import { DialogHost } from './core/dialog';
   styleUrl: './app.scss'
 })
 export class App {
-  protected readonly title = signal('teacheros-web');
+  protected readonly title = signal('Muthabr | مثابر');
 }
