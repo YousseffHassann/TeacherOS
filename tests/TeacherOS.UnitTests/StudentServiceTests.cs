@@ -31,7 +31,7 @@ public class StudentServiceTests : IDisposable
 
         _service = new StudentService(
             _db.Repo<Student>(), _db.Repo<User>(), _db.Repo<Role>(), _db.Repo<UserRole>(),
-            _db.Repo<Parent>(), _db.Repo<StudentParent>(), _db.Repo<Tenant>(),
+            _db.Repo<Parent>(), _db.Repo<StudentParent>(), _db.Repo<Tenant>(), _db.Repo<RefreshToken>(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
             new PasswordHasherService(), _whatsApp,
             Options.Create(new AppOptions { PublicWebUrl = "https://app.test", DefaultPhoneCountryCode = "20" }),
@@ -49,7 +49,7 @@ public class StudentServiceTests : IDisposable
     {
         var result = await _service.CreateAsync(Payload());
 
-        Assert.Equal("youssefhassan1@nour-center.teacheros.app", result.LoginEmail);
+        Assert.Equal("youssefhassan1@nour-center.app", result.LoginEmail);
         Assert.False(string.IsNullOrWhiteSpace(result.TemporaryPassword));
         Assert.True(result.CredentialsSentWhatsApp);
 
@@ -81,8 +81,8 @@ public class StudentServiceTests : IDisposable
         var first = await _service.CreateAsync(Payload());
         var second = await _service.CreateAsync(Payload());
 
-        Assert.Equal("youssefhassan1@nour-center.teacheros.app", first.LoginEmail);
-        Assert.Equal("youssefhassan2@nour-center.teacheros.app", second.LoginEmail);
+        Assert.Equal("youssefhassan1@nour-center.app", first.LoginEmail);
+        Assert.Equal("youssefhassan2@nour-center.app", second.LoginEmail);
     }
 
     [Fact]
@@ -137,6 +137,73 @@ public class StudentServiceTests : IDisposable
         var result = await _service.CreateAsync(request);
         Assert.NotNull(result.Student);
     }
+
+    [Fact]
+    public async Task Create_WithPasswordOverride_UsesIt_InsteadOfRandom()
+    {
+        var result = await _service.CreateAsync(Payload(), sendCredentials: false, passwordOverride: "01012345678");
+
+        Assert.Equal("01012345678", result.TemporaryPassword);
+        var user = await _db.Context.Users.SingleAsync();
+        Assert.True(new PasswordHasherService().Verify(user.PasswordHash, "01012345678"));
+        Assert.True(user.MustChangePassword);
+        Assert.Empty(_whatsApp.Sent);
+    }
+
+    [Fact]
+    public async Task SendCredentials_ResetsPasswordToPhoneDigits_AndSendsWhatsApp()
+    {
+        var created = await _service.CreateAsync(Payload(phone: "0101 234-5678"), sendCredentials: false);
+        _whatsApp.Sent.Clear();
+
+        // An existing session that must be cut off by the reset.
+        var user = await _db.Context.Users.SingleAsync();
+        _db.Context.Set<RefreshToken>().Add(new RefreshToken
+        {
+            UserId = user.Id,
+            TokenHash = "stale-session",
+            ExpiresAtUtc = _clock.UtcNow.AddDays(14),
+            CreatedAtUtc = _clock.UtcNow,
+        });
+        await _db.Context.SaveChangesAsync();
+
+        var result = await _service.SendCredentialsAsync(created.Student.Id);
+
+        Assert.Equal(created.LoginEmail, result.Email);
+        Assert.Equal("01012345678", result.Password);
+        Assert.True(result.SentWhatsApp);
+
+        Assert.True(new PasswordHasherService().Verify(user.PasswordHash, "01012345678"));
+        Assert.True(user.MustChangePassword);
+
+        // The reset signs existing devices out, like every other password-change path.
+        var token = await _db.Context.Set<RefreshToken>().SingleAsync();
+        Assert.NotNull(token.RevokedAtUtc);
+
+        var msg = Assert.Single(_whatsApp.Sent);
+        Assert.Contains(result.Email, msg.Text);
+        Assert.Contains("01012345678", msg.Text);
+    }
+
+    [Fact]
+    public async Task SendCredentials_WithoutUsablePhone_Throws()
+    {
+        var created = await _service.CreateAsync(Payload(phone: null), sendCredentials: false);
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.SendCredentialsAsync(created.Student.Id));
+        var user = await _db.Context.Users.SingleAsync();
+        Assert.True(new PasswordHasherService().Verify(user.PasswordHash, created.TemporaryPassword!));
+    }
+
+    [Theory]
+    [InlineData("01012345678", "01012345678")]
+    [InlineData("0101 234-5678", "01012345678")]
+    [InlineData("+201012345678", "201012345678")]
+    [InlineData("٠١٠١٢٣٤٥٦٧٨", "01012345678")] // Arabic-Indic digits fold to ASCII
+    [InlineData("1234567", null)] // too short to be a phone — refuse, keep the random password
+    [InlineData(null, null)]
+    public void PasswordFromPhone_KeepsDigitsOnly(string? phone, string? expected) =>
+        Assert.Equal(expected, StudentService.PasswordFromPhone(phone));
 
     [Fact]
     public async Task Create_IgnoresDuplicateParentLinkInSameRequest()

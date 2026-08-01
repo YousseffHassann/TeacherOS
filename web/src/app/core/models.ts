@@ -106,13 +106,40 @@ export interface QrCheckinResult {
   gradeLevel: string | null;
 }
 
-export interface LicenseStatus {
-  isValid: boolean;
-  customer: string | null;
-  issuedAtUtc: string | null;
-  expiresAtUtc: string | null;
-  failureReason: string | null;
+/** Where the center stands with its monthly TeacherOS subscription. */
+export interface SubscriptionState {
+  state: 'Active' | 'Grace' | 'Expired';
+  paidUntilUtc: string | null;
+  graceEndsUtc: string | null;
   daysRemaining: number;
+}
+
+export interface PlatformPayment {
+  id: string;
+  method: 'Manual' | 'Paymob';
+  status: 'Pending' | 'Paid' | 'Failed';
+  amount: number;
+  currencyCode: string;
+  months: number;
+  note: string | null;
+  createdAtUtc: string;
+  paidAtUtc: string | null;
+  paidUntilUtc: string | null;
+}
+
+export interface TenantSubscription {
+  subscription: SubscriptionState;
+  monthlyPrice: number;
+  currencyCode: string;
+  canPayOnline: boolean;
+  payments: PlatformPayment[];
+}
+
+export interface PlatformCheckout {
+  reference: string;
+  checkoutUrl: string;
+  amount: number;
+  currencyCode: string;
 }
 
 export interface TeacherDashboard {
@@ -120,7 +147,7 @@ export interface TeacherDashboard {
   activeStudents: number;
   overduePaymentsCount: number;
   missingHomeworkCount: number;
-  license: LicenseStatus;
+  subscription: SubscriptionState | null; // null for platform admins
 }
 
 export interface ConversationSummary {

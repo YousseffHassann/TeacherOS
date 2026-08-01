@@ -63,6 +63,12 @@ export const routes: Routes = [
     loadComponent: () => import('./portal/pay-return').then((m) => m.PayReturnPage),
   },
   {
+    // Students/parents whose center's subscription expired (the API answers 402).
+    path: 'blocked',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/billing/blocked-page').then((m) => m.BlockedPage),
+  },
+  {
     path: '',
     canActivate: [authGuard, roleGuard],
     data: { roles: TEACHING_STAFF },
@@ -216,6 +222,14 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: ['Teacher', 'CenterAdmin'] },
         loadComponent: () => import('./features/payments/paymob-settings').then((m) => m.PaymobSettingsPage),
+      },
+      {
+        // The center's own TeacherOS subscription. PlatformAdmin manages centers in
+        // /admin/centers instead; it has no subscription of its own.
+        path: 'billing',
+        canActivate: [roleGuard],
+        data: { roles: ['Teacher', 'CenterAdmin'] },
+        loadComponent: () => import('./features/billing/billing-page').then((m) => m.BillingPage),
       },
       {
         path: 'reports',

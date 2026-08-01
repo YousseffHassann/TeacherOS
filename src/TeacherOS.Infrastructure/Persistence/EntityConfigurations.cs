@@ -28,7 +28,32 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.WhatsAppIdInstance).HasMaxLength(50);
         b.Property(x => x.WhatsAppApiToken).HasMaxLength(100);
+        b.Property(x => x.MonthlyPriceEgp).HasPrecision(12, 2);
         b.HasIndex(x => x.Slug).IsUnique();
+    }
+}
+
+public class PlatformPaymentConfiguration : IEntityTypeConfiguration<PlatformPayment>
+{
+    public void Configure(EntityTypeBuilder<PlatformPayment> b)
+    {
+        b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Note).HasMaxLength(500);
+        b.Property(x => x.SpecialReference).HasMaxLength(64);
+        b.Property(x => x.GatewayIntentionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
+        b.Property(x => x.FailureReason).HasMaxLength(300);
+        b.HasIndex(x => x.TenantId);
+        // Correlation + dedupe, mirroring the tenant-payment trust model: the reference locates
+        // the row, the unique transaction id makes a retried callback collide instead of
+        // crediting months twice.
+        b.HasIndex(x => x.SpecialReference).IsUnique().HasFilter("[SpecialReference] IS NOT NULL");
+        b.HasIndex(x => x.GatewayTransactionId).IsUnique().HasFilter("[GatewayTransactionId] IS NOT NULL");
+        b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

@@ -24,8 +24,13 @@ public static class ProductionGuards
         if (connectionString.Contains(DevSqlPassword, StringComparison.Ordinal))
             problems.Add("The SQL connection string uses the development SA password. Set ConnectionStrings__Default with production credentials.");
 
-        if (string.IsNullOrWhiteSpace(configuration["License:SerialNumber"]))
-            problems.Add("License:SerialNumber is empty. Issue a serial with TeacherOS.LicenseGen and set License__SerialNumber.");
+        // Platform billing: an enabled online checkout with missing merchant secrets would
+        // 500 at the first renewal attempt — refuse to boot instead.
+        if (configuration.GetValue<bool>("PlatformBilling:PaymobEnabled")
+            && (string.IsNullOrWhiteSpace(configuration["PlatformBilling:PaymobSecretKey"])
+                || string.IsNullOrWhiteSpace(configuration["PlatformBilling:PaymobHmacSecret"])
+                || string.IsNullOrWhiteSpace(configuration["PlatformBilling:PaymobPublicKey"])))
+            problems.Add("PlatformBilling:PaymobEnabled is true but the platform Paymob credentials are incomplete. Set PlatformBilling__PaymobSecretKey, PlatformBilling__PaymobPublicKey and PlatformBilling__PaymobHmacSecret (and PlatformBilling__PaymobIntegrationIds__0).");
 
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")

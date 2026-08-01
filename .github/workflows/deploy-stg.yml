@@ -139,10 +139,14 @@ jobs:
       # curl instead of FtpWebRequest: the latter's FTPS support is flaky
       # ("protocol violation"), and a failure here MUST fail the run —
       # otherwise the site silently stays behind the maintenance page.
+      # --insecure: the host presents a certificate chain Windows curl does not
+      # trust (SEC_E_UNTRUSTED_ROOT), which left the site stuck offline. The
+      # transfer stays TLS-encrypted; only chain verification is skipped — the
+      # same trust level as the FTP-Deploy-Action uploads above.
       - name: Remove app_offline.htm from server to restart IIS
         run: |
           $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}"
-          curl.exe -sS --ssl-reqd --retry 3 --retry-delay 5 `
+          curl.exe -sS --ssl-reqd --insecure --retry 3 --retry-delay 5 `
             --user "${{ secrets.FTP_USERNAME }}:${{ secrets.FTP_PASSWORD }}" `
             "ftp://${{ secrets.FTP_SERVER }}$serverDir" `
             -Q "DELE ${serverDir}app_offline.htm" -o NUL
