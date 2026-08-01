@@ -16,12 +16,15 @@ public class StudentImportMapperTests
     [InlineData("Grade Level", StudentColumn.GradeLevel)]
     [InlineData("Phone #", StudentColumn.PhoneNumber)]
     [InlineData("Mobile Number", StudentColumn.PhoneNumber)]
+    [InlineData("Student Code", StudentColumn.ExternalCode)]
+    [InlineData("Student ID", StudentColumn.ExternalCode)]
     // Arabic.
     [InlineData("الاسم", StudentColumn.NameFull)]
     [InlineData("اسم الطالب", StudentColumn.NameFull)]
     [InlineData("الصف", StudentColumn.GradeLevel)]
     [InlineData("رقم الهاتف", StudentColumn.PhoneNumber)]
     [InlineData("رقم الموبايل", StudentColumn.PhoneNumber)]
+    [InlineData("كود الطالب", StudentColumn.ExternalCode)]
     [InlineData("اسم العائلة", StudentColumn.LastNameAr)]
     public void Recognises_Common_Headers(string header, StudentColumn expected)
     {

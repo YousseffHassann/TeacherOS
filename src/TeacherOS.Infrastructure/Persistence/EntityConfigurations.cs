@@ -686,6 +686,7 @@ public class StudentImportRowConfiguration : IEntityTypeConfiguration<StudentImp
         b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.GradeLevel).HasMaxLength(50);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.ExternalCode).HasMaxLength(50);
         b.Property(x => x.ErrorMessage).HasMaxLength(1000);
         b.HasIndex(x => new { x.BatchId, x.RowNumber }).IsUnique();
     }

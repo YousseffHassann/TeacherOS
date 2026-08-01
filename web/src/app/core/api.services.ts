@@ -869,6 +869,7 @@ export class StudentImportApi {
       lastNameAr: row.lastNameAr,
       gradeLevel: row.gradeLevel,
       phoneNumber: row.phoneNumber,
+      externalCode: row.externalCode,
     });
   }
 

@@ -161,6 +161,7 @@ public sealed class StudentImportService(
         row.LastNameAr = Trimmed(request.LastNameAr);
         row.GradeLevel = GradeLevels.Normalize(request.GradeLevel);
         row.PhoneNumber = Trimmed(request.PhoneNumber);
+        row.ExternalCode = Trimmed(request.ExternalCode);
         // The teacher has taken ownership of these values, so drop the "we generated this" flags.
         row.NameEnTransliterated = false;
         row.NameArTransliterated = false;
@@ -345,6 +346,9 @@ public sealed class StudentImportService(
             staged.PhoneRepaired = wasRepaired;
         }
 
+        if (map.IndexOf(StudentColumn.ExternalCode) is { } externalCode)
+            staged.ExternalCode = Trimmed(row.Cell(externalCode));
+
         return staged;
     }
 
@@ -521,7 +525,7 @@ public sealed class StudentImportService(
         (row.LastNameAr ?? string.Empty).Trim(),
         row.GradeLevel,
         row.PhoneNumber,
-        null, null, null, null);
+        null, null, null, row.ExternalCode);
 
     /// <summary>Turn an exception into something a teacher can act on, without leaking internals.</summary>
     private static string DescribeFailure(Exception ex) => ex switch
@@ -548,7 +552,7 @@ public sealed class StudentImportService(
         var rows = batch.Rows.OrderBy(r => r.RowNumber).Select(r => new StudentImportRowDto(
             r.Id, r.RowNumber, r.Status.ToString(),
             r.FirstName, r.LastName, r.FirstNameAr, r.LastNameAr,
-            r.GradeLevel, r.PhoneNumber,
+            r.GradeLevel, r.PhoneNumber, r.ExternalCode,
             r.NameEnTransliterated, r.NameArTransliterated, r.PhoneRepaired,
             r.ErrorMessage, r.CreatedStudentId)).ToList();
 
