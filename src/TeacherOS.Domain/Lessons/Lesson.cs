@@ -20,6 +20,20 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     public Course? Course { get; set; }
     public Group? Group { get; set; }
     public ICollection<LessonResource> Resources { get; set; } = new List<LessonResource>();
+    /// <summary>Dates on which this same material is delivered to individual groups.</summary>
+    public ICollection<LessonSession> Sessions { get; set; } = new List<LessonSession>();
+}
+
+/// <summary>A delivery of a lesson to one group. The lesson owns the shared material.</summary>
+public class LessonSession : AuditableEntity, ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid LessonId { get; set; }
+    public Guid GroupId { get; set; }
+    public DateTime? SessionDateUtc { get; set; }
+
+    public Lesson? Lesson { get; set; }
+    public Group? Group { get; set; }
 }
 
 public enum LessonResourceType

@@ -1277,6 +1277,28 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.ToTable("LessonComments");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("CreatedBy").HasColumnType("nvarchar(max)");
+                    b.Property<Guid>("GroupId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("LessonId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTime?>("SessionDateUtc").HasColumnType("datetime2");
+                    b.Property<Guid>("TenantId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("UpdatedBy").HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+                    b.HasIndex("LessonId");
+                    b.HasIndex("TenantId");
+                    b.HasIndex("LessonId", "GroupId").IsUnique();
+                    b.ToTable("LessonSessions");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonCommentReaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2598,6 +2620,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("ExternalCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("FirstName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -3172,6 +3198,24 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Navigation("ParentComment");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonSession", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Academics.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany("Sessions")
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Group");
+                    b.Navigation("Lesson");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonCommentReaction", b =>
                 {
                     b.HasOne("TeacherOS.Domain.Lessons.LessonComment", "Comment")
@@ -3507,6 +3551,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("TeacherOS.Domain.Lessons.Lesson", b =>
                 {
                     b.Navigation("Resources");
+
+                    b.Navigation("Sessions");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonComment", b =>

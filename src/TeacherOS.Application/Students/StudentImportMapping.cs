@@ -16,6 +16,7 @@ public enum StudentColumn
     LastNameAr = 7,
     GradeLevel = 8,
     PhoneNumber = 9,
+    ExternalCode = 10,
 }
 
 /// <summary>Which sheet column each field was found in, plus the headers we did not recognize.</summary>
@@ -80,6 +81,10 @@ public static class StudentImportMapper
             "contact", "contact number", "whatsapp", "whatsapp number",
             "الهاتف", "رقم الهاتف", "التليفون", "رقم التليفون", "الموبايل", "رقم الموبايل",
             "الجوال", "رقم الجوال", "المحمول", "رقم المحمول", "واتساب", "رقم الواتساب", "رقم التواصل");
+        Add(StudentColumn.ExternalCode,
+            "code", "student code", "student id", "student number", "student no", "id number",
+            "external code", "reference code", "reference number",
+            "الكود", "كود", "كود الطالب", "رقم الطالب", "رقم الكود", "الرقم التعريفي", "الرقم المرجعي");
 
         return map;
     }

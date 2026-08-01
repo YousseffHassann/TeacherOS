@@ -107,7 +107,9 @@ public sealed class StudentPortalQueries(
 
         var query = lessons.Query()
             .Where(l => l.IsPublished &&
-                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)));
+                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
+                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
+                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))));
 
         // Payment lapsed: only the lessons from the paid period stay accessible.
         if (paidThrough is { } limit && clock.UtcNow > limit)
@@ -117,7 +119,9 @@ public sealed class StudentPortalQueries(
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count))
+                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
+                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
             .ToListAsync(ct);
     }
 
@@ -133,13 +137,17 @@ public sealed class StudentPortalQueries(
 
         var dto = await lessons.Query()
             .Where(l => l.Id == lessonId && l.IsPublished &&
-                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)))
+                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
+                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
+                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
             .Select(l => new LessonDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList()))
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList(),
+                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
             .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException(nameof(Lesson), lessonId);
     }

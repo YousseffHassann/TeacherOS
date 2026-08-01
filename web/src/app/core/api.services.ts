@@ -380,6 +380,7 @@ export interface LessonPayload {
   topic: string | null;
   lessonDateUtc: string | null;
   isPublished: boolean;
+  sessions?: { groupId: string; sessionDateUtc: string | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -868,6 +869,7 @@ export class StudentImportApi {
       lastNameAr: row.lastNameAr,
       gradeLevel: row.gradeLevel,
       phoneNumber: row.phoneNumber,
+      externalCode: row.externalCode,
     });
   }
 

@@ -230,6 +230,7 @@ export interface StudentImportRow {
   lastNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
+  externalCode: string | null;
   /** The name was generated to fill the missing script — flagged for checking. */
   nameEnTransliterated: boolean;
   nameArTransliterated: boolean;
@@ -397,6 +398,14 @@ export interface LessonListItem {
   lessonDateUtc: string | null;
   isPublished: boolean;
   resourceCount: number;
+  sessions?: LessonSession[];
+}
+
+export interface LessonSession {
+  id: string;
+  groupId: string;
+  groupName: string;
+  sessionDateUtc: string | null;
 }
 
 export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {

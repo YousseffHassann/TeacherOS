@@ -66,6 +66,8 @@ public class StudentImportRow : BaseEntity
     public string? LastNameAr { get; set; }
     public string? GradeLevel { get; set; }
     public string? PhoneNumber { get; set; }
+    /// <summary>Optional student code read from the roster and passed to <see cref="Student.ExternalCode"/>.</summary>
+    public string? ExternalCode { get; set; }
 
     /// <summary>Which name fields were filled in by transliteration rather than read from the
     /// sheet — the review table flags these so the teacher checks them before committing.</summary>

@@ -238,6 +238,18 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Resources).WithOne(r => r.Lesson).HasForeignKey(r => r.LessonId);
+        b.HasMany(x => x.Sessions).WithOne(s => s.Lesson).HasForeignKey(s => s.LessonId);
+    }
+}
+
+public class LessonSessionConfiguration : IEntityTypeConfiguration<LessonSession>
+{
+    public void Configure(EntityTypeBuilder<LessonSession> b)
+    {
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.LessonId);
+        b.HasIndex(x => new { x.LessonId, x.GroupId }).IsUnique();
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -674,6 +686,7 @@ public class StudentImportRowConfiguration : IEntityTypeConfiguration<StudentImp
         b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.GradeLevel).HasMaxLength(50);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.ExternalCode).HasMaxLength(50);
         b.Property(x => x.ErrorMessage).HasMaxLength(1000);
         b.HasIndex(x => new { x.BatchId, x.RowNumber }).IsUnique();
     }

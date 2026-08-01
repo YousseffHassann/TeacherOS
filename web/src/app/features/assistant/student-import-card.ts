@@ -128,6 +128,12 @@ type Tab = 'ready' | 'problems' | 'duplicates';
                     <em class="flag">{{ 'import.phoneFixed' | t }}</em>
                   }
                 </label>
+
+                <label class="field narrow">
+                  <span class="muted">{{ 'students.externalCode' | t }}</span>
+                  <input [ngModel]="row.externalCode" (ngModelChange)="edit(row, 'externalCode', $event)"
+                         [disabled]="saving()" dir="ltr" />
+                </label>
               </div>
 
               @if (row.errorMessage) {

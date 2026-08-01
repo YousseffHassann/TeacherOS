@@ -207,7 +207,7 @@ public sealed class LessonCommentService(
     /// lesson's group (or course when group-less) — the same rules the resource grants enforce.</summary>
     private async Task<Lesson> RequireLessonAccessAsync(Guid lessonId, CancellationToken ct)
     {
-        var lesson = await lessons.Query().FirstOrDefaultAsync(l => l.Id == lessonId, ct)
+        var lesson = await lessons.Query().Include(l => l.Sessions).FirstOrDefaultAsync(l => l.Id == lessonId, ct)
             ?? throw new NotFoundException(nameof(Lesson), lessonId);
 
         if (IsStaff) return lesson;
@@ -237,9 +237,9 @@ public sealed class LessonCommentService(
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&
             e.Status == GroupStudentStatus.Active &&
-            (lesson.GroupId == null
-                ? e.Group!.CourseId == lesson.CourseId
-                : e.GroupId == lesson.GroupId), ct);
+            (lesson.Sessions.Any(s => s.GroupId == e.GroupId) ||
+             (lesson.GroupId == null && !lesson.Sessions.Any() && e.Group!.CourseId == lesson.CourseId) ||
+             (lesson.GroupId != null && !lesson.Sessions.Any() && e.GroupId == lesson.GroupId)), ct);
         if (!enrolled)
             throw new ForbiddenAccessException(ValidationMessages.L(
                 "You are not enrolled in this lesson's group.",
