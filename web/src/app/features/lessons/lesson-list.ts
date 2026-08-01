@@ -32,8 +32,24 @@ import { LessonListItem, PagedResult } from '../../core/models';
               <tr>
                 <td><a [routerLink]="['/lessons', lesson.id]">{{ lesson.title }}</a></td>
                 <td>{{ lesson.courseTitle }}</td>
-                <td>{{ lesson.groupName ?? ('lessons.wholeCourse' | t) }}</td>
-                <td>{{ lesson.lessonDateUtc ? (lesson.lessonDateUtc | date: 'mediumDate') : '—' }}</td>
+                <td>
+                  @if (lesson.sessions?.length) {
+                    @for (session of lesson.sessions; track session.id) {
+                      <div>{{ session.groupName }}</div>
+                    }
+                  } @else {
+                    {{ lesson.groupName ?? ('lessons.wholeCourse' | t) }}
+                  }
+                </td>
+                <td>
+                  @if (lesson.sessions?.length) {
+                    @for (session of lesson.sessions; track session.id) {
+                      <div>{{ session.sessionDateUtc ? (session.sessionDateUtc | date: 'mediumDate') : '—' }}</div>
+                    }
+                  } @else {
+                    {{ lesson.lessonDateUtc ? (lesson.lessonDateUtc | date: 'mediumDate') : '—' }}
+                  }
+                </td>
                 <td>
                   <span class="badge" [class.badge-ok]="lesson.isPublished" [class.badge-off]="!lesson.isPublished">
                     {{ (lesson.isPublished ? 'lessons.published' : 'lessons.draft') | t }}
