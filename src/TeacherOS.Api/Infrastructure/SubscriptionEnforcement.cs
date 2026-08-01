@@ -84,8 +84,8 @@ public sealed class SubscriptionEnforcementMiddleware(RequestDelegate next)
                 Status = StatusCodes.Status402PaymentRequired,
                 Title = "Subscription expired.",
                 Detail = ValidationMessages.L(
-                    "This center's TeacherOS subscription has expired. Renew it to continue.",
-                    "انتهى اشتراك هذا السنتر في TeacherOS. جدّد الاشتراك للمتابعة."),
+                    "This center's Muthabr subscription has expired. Renew it to continue.",
+                    "انتهى اشتراك هذا السنتر في مثابر. جدّد الاشتراك للمتابعة."),
                 Type = "https://teacheros.dev/errors/subscription-expired"
             };
             context.Response.StatusCode = StatusCodes.Status402PaymentRequired;

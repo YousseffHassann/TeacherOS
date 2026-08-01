@@ -3,7 +3,7 @@ import { AuthService } from '../../core/auth.service';
 import { TPipe } from '../../core/i18n';
 
 /**
- * Where students and parents land when their center's TeacherOS subscription has expired
+ * Where students and parents land when their center's Muthabr subscription has expired
  * (the API answers 402 for everything). Teachers are sent to /billing instead — they can fix it.
  */
 @Component({

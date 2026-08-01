@@ -5,7 +5,7 @@ export type Lang = 'en' | 'ar';
 const LANG_KEY = 'teacheros.lang';
 
 const EN: Record<string, string> = {
-  'app.name': 'TeacherOS',
+  'app.name': 'Muthabr',
   // nav
   'nav.dashboard': 'Dashboard',
   'nav.students': 'Students',
@@ -139,7 +139,7 @@ const EN: Record<string, string> = {
   'account.waSave': 'Save & show QR',
   'account.waScan': 'Open WhatsApp on your phone → Settings → Linked devices → Link a device, and scan this code. It refreshes automatically.',
   'account.waLinked': '✅ WhatsApp is linked. Notifications are sent from your number.',
-  'account.waUnlink': 'Remove from TeacherOS',
+  'account.waUnlink': 'Remove from Muthabr',
   'account.waState': 'Instance state:',
   'notif.waTitle': 'Send via WhatsApp',
   'notif.waHint': 'Tap a contact to open WhatsApp with the message prefilled, then press send.',
@@ -153,7 +153,7 @@ const EN: Record<string, string> = {
   'dash.activeStudents': 'Active students',
   'dash.overduePayments': 'Overdue payments',
   'dash.missingHomework': 'Missing homework',
-  'dash.subscription': 'TeacherOS subscription',
+  'dash.subscription': 'Muthabr subscription',
   'dash.until': 'until',
   'dash.daysRemaining': 'days remaining',
   'dash.revenueToday': 'Revenue today',
@@ -175,7 +175,7 @@ const EN: Record<string, string> = {
   'dash.showChart': 'Show as chart',
   // platform subscription (billing)
   'nav.billing': 'Subscription',
-  'billing.title': 'TeacherOS subscription',
+  'billing.title': 'Muthabr subscription',
   'billing.stateActive': 'Active',
   'billing.stateGrace': 'Grace period',
   'billing.stateExpired': 'Expired',
@@ -184,7 +184,7 @@ const EN: Record<string, string> = {
   'billing.month': 'month',
   'billing.payMonth': 'Pay one month',
   'billing.redirecting': 'Redirecting…',
-  'billing.manualOnly': 'To renew, pay via InstaPay/bank transfer and contact TeacherOS to record it.',
+  'billing.manualOnly': 'To renew, pay via InstaPay/bank transfer and contact Muthabr to record it.',
   'billing.history': 'Payments',
   'billing.noPayments': 'No payments yet.',
   'billing.date': 'Date',
@@ -197,13 +197,13 @@ const EN: Record<string, string> = {
   'billing.statusPending': 'Pending',
   'billing.statusFailed': 'Failed',
   'billing.processing': 'Payment made? Confirmation can take a minute — refresh shortly.',
-  'billing.expiredBanner': 'Your TeacherOS subscription needs renewal.',
+  'billing.expiredBanner': 'Your Muthabr subscription needs renewal.',
   'billing.expiresBanner': 'Subscription paid until',
   'billing.daysLeft': 'days left',
   'billing.renewNow': 'Renew now',
   'billing.manage': 'Manage',
   'billing.blockedTitle': 'Center subscription expired',
-  'billing.blockedBody': 'Your center’s TeacherOS subscription has expired. Please contact your teacher or the center administration.',
+  'billing.blockedBody': 'Your center’s Muthabr subscription has expired. Please contact your teacher or the center administration.',
   // students
   'students.title': 'Students',
   'students.add': '+ Add student',
@@ -832,7 +832,7 @@ const EN: Record<string, string> = {
   'opay.back': 'Back',
   // Paymob onboarding (center admin)
   'paymob.title': 'Online payments (Paymob)',
-  'paymob.subtitle': "Connect your center's own Paymob account so parents and students pay tuition directly into it. TeacherOS never holds the money.",
+  'paymob.subtitle': "Connect your center's own Paymob account so parents and students pay tuition directly into it. Muthabr never holds the money.",
   'paymob.dashboardHint': 'Create an account and get your API keys and integration IDs from the Paymob dashboard:',
   'paymob.webhookTitle': 'Transaction webhook',
   'paymob.webhookHint': 'In your Paymob dashboard, set this URL as both the Transaction Processed callback and the Transaction Response callback so payments are confirmed automatically.',
@@ -935,7 +935,7 @@ const EN: Record<string, string> = {
 };
 
 const AR: Record<string, string> = {
-  'app.name': 'TeacherOS',
+  'app.name': 'مثابر',
   // nav
   'nav.dashboard': 'لوحة التحكم',
   'nav.students': 'الطلاب',
@@ -1069,7 +1069,7 @@ const AR: Record<string, string> = {
   'account.waSave': 'حفظ وعرض الكود',
   'account.waScan': 'افتح واتساب على هاتفك ← الإعدادات ← الأجهزة المرتبطة ← ربط جهاز، وامسح هذا الكود. يتحدّث تلقائيًا.',
   'account.waLinked': '✅ تم ربط الواتساب. تُرسل الإشعارات من رقمك.',
-  'account.waUnlink': 'إزالة من TeacherOS',
+  'account.waUnlink': 'إزالة من مثابر',
   'account.waState': 'حالة النسخة:',
   'notif.waTitle': 'الإرسال عبر واتساب',
   'notif.waHint': 'اضغط على جهة الاتصال ليفتح واتساب والرسالة جاهزة، ثم اضغط إرسال.',
@@ -1083,7 +1083,7 @@ const AR: Record<string, string> = {
   'dash.activeStudents': 'الطلاب النشطون',
   'dash.overduePayments': 'مدفوعات متأخرة',
   'dash.missingHomework': 'واجبات ناقصة',
-  'dash.subscription': 'اشتراك TeacherOS',
+  'dash.subscription': 'اشتراك مثابر',
   'dash.until': 'حتى',
   'dash.daysRemaining': 'يوم متبقٍ',
   'dash.revenueToday': 'إيراد اليوم',
@@ -1105,7 +1105,7 @@ const AR: Record<string, string> = {
   'dash.showChart': 'عرض كرسم بياني',
   // platform subscription (billing)
   'nav.billing': 'الاشتراك',
-  'billing.title': 'اشتراك TeacherOS',
+  'billing.title': 'اشتراك مثابر',
   'billing.stateActive': 'فعّال',
   'billing.stateGrace': 'فترة سماح',
   'billing.stateExpired': 'منتهي',
@@ -1114,7 +1114,7 @@ const AR: Record<string, string> = {
   'billing.month': 'شهر',
   'billing.payMonth': 'ادفع شهرًا',
   'billing.redirecting': 'جارٍ التحويل…',
-  'billing.manualOnly': 'للتجديد، ادفع عبر إنستاباي/تحويل بنكي ثم تواصل مع TeacherOS لتسجيل الدفعة.',
+  'billing.manualOnly': 'للتجديد، ادفع عبر إنستاباي/تحويل بنكي ثم تواصل مع مثابر لتسجيل الدفعة.',
   'billing.history': 'المدفوعات',
   'billing.noPayments': 'لا توجد مدفوعات بعد.',
   'billing.date': 'التاريخ',
@@ -1127,13 +1127,13 @@ const AR: Record<string, string> = {
   'billing.statusPending': 'قيد التأكيد',
   'billing.statusFailed': 'فشل',
   'billing.processing': 'تم الدفع؟ قد يستغرق التأكيد دقيقة — حدّث الصفحة بعد قليل.',
-  'billing.expiredBanner': 'اشتراكك في TeacherOS يحتاج إلى تجديد.',
+  'billing.expiredBanner': 'اشتراكك في مثابر يحتاج إلى تجديد.',
   'billing.expiresBanner': 'الاشتراك مدفوع حتى',
   'billing.daysLeft': 'يوم متبقٍ',
   'billing.renewNow': 'جدّد الآن',
   'billing.manage': 'إدارة',
   'billing.blockedTitle': 'انتهى اشتراك السنتر',
-  'billing.blockedBody': 'انتهى اشتراك السنتر في TeacherOS. يرجى التواصل مع المدرس أو إدارة السنتر.',
+  'billing.blockedBody': 'انتهى اشتراك السنتر في مثابر. يرجى التواصل مع المدرس أو إدارة السنتر.',
   // students
   'students.title': 'الطلاب',
   'students.add': '+ إضافة طالب',
@@ -1762,7 +1762,7 @@ const AR: Record<string, string> = {
   'opay.back': 'رجوع',
   // Paymob onboarding (center admin)
   'paymob.title': 'الدفع الإلكتروني (Paymob)',
-  'paymob.subtitle': 'اربط حساب Paymob الخاص بسنترك ليدفع أولياء الأمور والطلاب المصاريف مباشرةً إليه. TeacherOS لا يحتفظ بالأموال إطلاقًا.',
+  'paymob.subtitle': 'اربط حساب Paymob الخاص بسنترك ليدفع أولياء الأمور والطلاب المصاريف مباشرةً إليه. مثابر لا يحتفظ بالأموال إطلاقًا.',
   'paymob.dashboardHint': 'أنشئ حسابًا واحصل على مفاتيح الـ API ومعرّفات التكامل من لوحة تحكم Paymob:',
   'paymob.webhookTitle': 'رابط إشعار المعاملات (Webhook)',
   'paymob.webhookHint': 'في لوحة تحكم Paymob، اضبط هذا الرابط كـ Transaction Processed callback و Transaction Response callback ليتم تأكيد المدفوعات تلقائيًا.',

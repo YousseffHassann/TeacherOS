@@ -7,7 +7,7 @@ import { TPipe } from '../../core/i18n';
 import { ApiProblem, TenantSubscription } from '../../core/models';
 
 /**
- * The center's TeacherOS subscription: current state, renewal (Paymob hosted checkout when the
+ * The center's Muthabr subscription: current state, renewal (Paymob hosted checkout when the
  * platform offers it, otherwise "contact us"), and payment history. Paymob redirects back here
  * with ?reference=… — the webhook is what actually credits, so that arrival only means
  * "refresh and show a processing note until the state moves".
