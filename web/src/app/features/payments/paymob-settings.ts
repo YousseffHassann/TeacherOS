@@ -8,7 +8,7 @@ import { PasswordField } from '../../core/password-field';
 
 /**
  * Center-admin onboarding for Paymob. A center connects its OWN merchant account here so parents
- * and students pay tuition directly into it — TeacherOS never holds the money. Secrets are stored
+ * and students pay tuition directly into it — Muthabr never holds the money. Secrets are stored
  * encrypted and are never read back (only the last 4 digits are shown), so updating means re-entering
  * the keys. Backed by GET/PUT/DELETE /api/v1/settings/paymob (Teacher/CenterAdmin only).
  */

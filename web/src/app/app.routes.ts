@@ -224,7 +224,7 @@ export const routes: Routes = [
         loadComponent: () => import('./features/payments/paymob-settings').then((m) => m.PaymobSettingsPage),
       },
       {
-        // The center's own TeacherOS subscription. PlatformAdmin manages centers in
+        // The center's own Muthabr subscription. PlatformAdmin manages centers in
         // /admin/centers instead; it has no subscription of its own.
         path: 'billing',
         canActivate: [roleGuard],

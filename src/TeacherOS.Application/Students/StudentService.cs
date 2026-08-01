@@ -298,7 +298,7 @@ public sealed class StudentService(
 
         var url = appOptions.Value.PublicWebUrl.TrimEnd('/');
         var text =
-            $"TeacherOS — {student.FullName}\n\n" +
+            $"Muthabr | مثابر — {student.FullName}\n\n" +
             "Your student account is ready / تم إنشاء حساب الطالب\n\n" +
             $"Login / تسجيل الدخول: {url}/login\n" +
             $"Email / البريد الإلكتروني: {email}\n" +

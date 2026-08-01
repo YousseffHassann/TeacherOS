@@ -111,7 +111,7 @@ public sealed class ParentPortalService(
                 return;
             }
 
-            var centerName = string.IsNullOrWhiteSpace(tenant?.Name) ? "TeacherOS" : tenant!.Name;
+            var centerName = string.IsNullOrWhiteSpace(tenant?.Name) ? "مثابر" : tenant!.Name;
             var loginUrl = appOptions.Value.PublicWebUrl;
             var text =
                 $"مرحبًا {parent.FirstName}، تم إنشاء حساب ولي الأمر الخاص بك في {centerName}.\n" +

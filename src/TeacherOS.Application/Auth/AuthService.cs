@@ -239,11 +239,11 @@ public sealed class AuthService(
         {
             delivered |= await emailSender.SendAsync(
                 user.Email,
-                "TeacherOS password reset / إعادة تعيين كلمة المرور",
+                "Muthabr password reset / إعادة تعيين كلمة المرور في مثابر",
                 $"""
                  Hello {user.FullName},
 
-                 Use this link to reset your TeacherOS password (valid for {ResetTokenMinutes} minutes):
+                 Use this link to reset your Muthabr password (valid for {ResetTokenMinutes} minutes):
                  {link}
 
                  Or enter this code on the reset page: {code}
@@ -267,7 +267,7 @@ public sealed class AuthService(
         if (user.TelegramChatId is { } chatId && telegramSender.IsConfigured)
         {
             delivered |= await telegramSender.SendAsync(chatId,
-                $"TeacherOS password reset code / رمز إعادة تعيين كلمة المرور:\n\n{code}\n\n" +
+                $"Muthabr password reset code / رمز إعادة تعيين كلمة المرور في مثابر:\n\n{code}\n\n" +
                 $"Valid for {ResetTokenMinutes} minutes. If you did not request this, ignore it.\n" +
                 $"صالح لمدة {ResetTokenMinutes} دقيقة. إذا لم تطلب ذلك، تجاهل الرسالة.",
                 ct);

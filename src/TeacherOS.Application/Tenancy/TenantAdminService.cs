@@ -91,7 +91,7 @@ public sealed class TenantAdminService(
             var loginUrl = appOptions.Value.PublicWebUrl.TrimEnd('/') + "/login";
             foreach (var owner in owners)
                 await emailSender.SendAsync(owner.Email,
-                    "TeacherOS — your center is approved / تم قبول السنتر",
+                    "Muthabr — your center is approved / تم قبول السنتر في مثابر",
                     $"""
                      Hello {owner.FullName},
 

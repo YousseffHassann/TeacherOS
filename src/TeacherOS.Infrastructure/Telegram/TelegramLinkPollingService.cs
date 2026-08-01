@@ -17,9 +17,9 @@ public sealed class TelegramLinkPollingService(
     ILogger<TelegramLinkPollingService> logger) : BackgroundService
 {
     private const string Help =
-        "To link your TeacherOS account, open Account settings in the app and tap " +
+        "To link your Muthabr account, open Account settings in the app and tap " +
         "\"Link Telegram\" — it opens this chat with your one-time code.\n" +
-        "لربط حسابك في TeacherOS افتح إعدادات الحساب في التطبيق واضغط \"ربط تيليجرام\".";
+        "لربط حسابك في مثابر افتح إعدادات الحساب في التطبيق واضغط \"ربط تيليجرام\".";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -92,7 +92,7 @@ public sealed class TelegramLinkPollingService(
         logger.LogInformation("Telegram chat linked for user {UserId}", user.Id);
 
         await bot.SendAsync(chatId,
-            $"✅ Linked to TeacherOS ({user.Email}). Notifications will arrive here.\n" +
-            "تم الربط بحساب TeacherOS بنجاح. ستصلك الإشعارات هنا.", ct);
+            $"✅ Linked to Muthabr ({user.Email}). Notifications will arrive here.\n" +
+            "تم الربط بحساب مثابر بنجاح. ستصلك الإشعارات هنا.", ct);
     }
 }
