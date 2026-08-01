@@ -1,0 +1,158 @@
+name: Deploy to Production via FTPS
+
+on:
+  push:
+    branches:
+      - production # Trigger when a pull request is merged to production
+  workflow_dispatch: # Manual runs — e.g. after changing only a deploy secret
+
+jobs:
+  build_and_deploy:
+    runs-on: windows-latest
+    environment: production
+    # A hung build step should fail in minutes, not burn the 6-hour default
+    # (ng build once completed but never exited and sat for 5 hours).
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Frontend: production build points at the same origin (/api/v1)
+      - name: Build Angular frontend
+        working-directory: web
+        run: |
+          npm ci
+          npx ng build --configuration production
+
+      - name: Restore
+        run: dotnet restore src/TeacherOS.Api
+
+      # Framework-dependent publish (~10 MB uploads): MonsterASP ships the
+      # .NET 10 runtime (panel: Scripting → Version) and the site's app pool is
+      # set to 64-bit (panel: Scripting → Bitness — in-process hosting must
+      # match the runtime's bitness). If a host lacks the runtime, switch back
+      # to a self-contained publish: --runtime win-x64 --self-contained true
+      - name: Publish API
+        run: dotnet publish src/TeacherOS.Api -c Release -o ./publish
+
+      - name: Bundle frontend into wwwroot
+        run: |
+          New-Item -ItemType Directory -Force -Path ./publish/wwwroot | Out-Null
+          Copy-Item -Recurse -Force web/dist/teacheros-web/browser/* ./publish/wwwroot/
+        shell: pwsh
+
+      # NOTE: no `dotnet ef database update` step — the app applies migrations
+      # itself on startup (DbSeeder.SeedAsync), so the first request after a
+      # deploy migrates the host's SQL database. Demo seed data is skipped
+      # because the environment defaults to Production.
+
+      # Server-only settings (connection string, JWT key, public URL, SMTP,
+      # Telegram token) come from one environment secret holding the full JSON.
+      - name: Write appsettings.Production.json
+        run: |
+          $json = @'
+          ${{ secrets.APPSETTINGS_PRODUCTION }}
+          '@
+          Set-Content -Path ./publish/appsettings.Production.json -Value $json -Encoding UTF8
+        shell: pwsh
+
+      # Merge the CloudConvert key (its own small secret) into the config, so it can be set
+      # without touching the big APPSETTINGS_PRODUCTION JSON. No-ops when the secret is unset.
+      - name: Inject CloudConvert API key
+        env:
+          CC_KEY: ${{ secrets.CLOUDCONVERT_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CC_KEY)) { Write-Host 'No CLOUDCONVERT_API_KEY set; skipping.'; exit 0 }
+          $path = './publish/appsettings.Production.json'
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          if (-not ($json.PSObject.Properties.Name -contains 'DocumentConversion')) {
+            $json | Add-Member -NotePropertyName 'DocumentConversion' -NotePropertyValue ([pscustomobject]@{})
+          }
+          $json.DocumentConversion | Add-Member -NotePropertyName 'Enabled' -NotePropertyValue $true -Force
+          $json.DocumentConversion | Add-Member -NotePropertyName 'CloudConvertApiKey' -NotePropertyValue $env:CC_KEY -Force
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding UTF8
+          Write-Host 'CloudConvert key injected into appsettings.Production.json.'
+        shell: pwsh
+
+      # Step 1: Upload ONLY app_offline.htm so IIS stops the app and releases file locks
+      - name: Create app_offline.htm to stop IIS
+        run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
+
+      - name: Upload app_offline.htm to stop IIS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
+          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
+          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
+          local-dir: ./publish/
+          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
+          # handshake fails on your host.
+          protocol: ftps
+          port: 21
+          include: |
+            app_offline.htm
+          exclude: |
+            **/*
+            !app_offline.htm
+
+      # Step 2: Wait for IIS to fully stop
+      - name: Wait for IIS to stop
+        run: Start-Sleep -Seconds 10
+        shell: pwsh
+
+      # Step 3: Deploy the full application (excluding app_offline.htm)
+      - name: Deploy app via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
+          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
+          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
+          local-dir: ./publish/
+          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
+          # handshake fails on your host.
+          protocol: ftps
+          port: 21
+          exclude: |
+            **/.git*
+            **/.github*
+            app_offline.htm
+
+      # Step 4: Remove app_offline.htm so IIS restarts the app.
+      # curl instead of FtpWebRequest: the latter's FTPS support is flaky
+      # ("protocol violation"), and a failure here MUST fail the run —
+      # otherwise the site silently stays behind the maintenance page.
+      # --insecure: the host presents a certificate chain Windows curl does not
+      # trust (SEC_E_UNTRUSTED_ROOT), which left the site stuck offline. The
+      # transfer stays TLS-encrypted; only chain verification is skipped — the
+      # same trust level as the FTP-Deploy-Action uploads above.
+      - name: Remove app_offline.htm from server to restart IIS
+        run: |
+          $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}"
+          curl.exe -sS --ssl-reqd --insecure --retry 3 --retry-delay 5 `
+            --user "${{ secrets.FTP_USERNAME }}:${{ secrets.FTP_PASSWORD }}" `
+            "ftp://${{ secrets.FTP_SERVER }}$serverDir" `
+            -Q "DELE ${serverDir}app_offline.htm" -o NUL
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to delete app_offline.htm — the site is still offline! Delete it via the host's file manager."
+            exit 1
+          }
+          Write-Host "app_offline.htm removed; IIS will restart the app."
+        shell: pwsh
