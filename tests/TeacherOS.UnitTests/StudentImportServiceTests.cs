@@ -226,6 +226,20 @@ public class StudentImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_Preserves_Student_Code_From_The_Roster()
+    {
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "Grade", "Student Code"],
+            ["Ahmed Hassan", "Grade 10", "STU-0042"]));
+
+        Assert.Equal("STU-0042", Assert.Single(batch.Rows).ExternalCode);
+
+        await _service.CommitAsync(batch.Id, new CommitStudentImportRequest());
+
+        Assert.Equal("STU-0042", Assert.Single(await _context.Students.ToListAsync()).ExternalCode);
+    }
+
+    [Fact]
     public async Task Restores_A_Leading_Zero_Excel_Removed_And_Flags_The_Row()
     {
         // The phone column was General, so Excel stored a number and ate the zero.
@@ -381,7 +395,7 @@ public class StudentImportServiceTests : IDisposable
         Assert.Equal("Invalid", row.Status);
 
         var updated = await _service.UpdateRowAsync(batch.Id, row.Id, new UpdateStudentImportRowRequest(
-            "Ahmed", "Hassan", "أحمد", "حسن", "Grade 10", "01012345678"));
+            "Ahmed", "Hassan", "أحمد", "حسن", "Grade 10", "01012345678", null));
 
         var fixedRow = Assert.Single(updated.Rows);
         Assert.Equal("Ready", fixedRow.Status);
