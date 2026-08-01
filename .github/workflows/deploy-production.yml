@@ -88,7 +88,11 @@ jobs:
 
       # Step 1: Upload ONLY app_offline.htm so IIS stops the app and releases file locks
       - name: Create app_offline.htm to stop IIS
-        run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
+        run: |
+          $offlineDir = './offline'
+          New-Item -ItemType Directory -Force -Path $offlineDir | Out-Null
+          Set-Content -Path "$offlineDir/app_offline.htm" -Value '<html><body>Site is updating...</body></html>' -Encoding UTF8
+        shell: pwsh
 
       - name: Upload app_offline.htm to stop IIS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -99,16 +103,13 @@ jobs:
           # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
           # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
           server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
-          local-dir: ./publish/
+          # FTP-Deploy-Action has no `include` input. Using this dedicated
+          # directory ensures this first transfer contains only app_offline.htm.
+          local-dir: ./offline/
           # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
           # handshake fails on your host.
           protocol: ftps
           port: 21
-          include: |
-            app_offline.htm
-          exclude: |
-            **/*
-            !app_offline.htm
 
       # Step 2: Wait for IIS to fully stop
       - name: Wait for IIS to stop
