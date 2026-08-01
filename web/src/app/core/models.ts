@@ -397,6 +397,14 @@ export interface LessonListItem {
   lessonDateUtc: string | null;
   isPublished: boolean;
   resourceCount: number;
+  sessions?: LessonSession[];
+}
+
+export interface LessonSession {
+  id: string;
+  groupId: string;
+  groupName: string;
+  sessionDateUtc: string | null;
 }
 
 export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {

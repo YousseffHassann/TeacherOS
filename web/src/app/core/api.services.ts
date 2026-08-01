@@ -380,6 +380,7 @@ export interface LessonPayload {
   topic: string | null;
   lessonDateUtc: string | null;
   isPublished: boolean;
+  sessions?: { groupId: string; sessionDateUtc: string | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
