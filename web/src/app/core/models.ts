@@ -229,6 +229,7 @@ export interface StudentImportRow {
   firstNameAr: string | null;
   lastNameAr: string | null;
   gradeLevel: string | null;
+  gender: string | null;
   phoneNumber: string | null;
   externalCode: string | null;
   /** The name was generated to fill the missing script — flagged for checking. */

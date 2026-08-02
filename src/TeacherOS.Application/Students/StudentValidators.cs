@@ -33,6 +33,7 @@ public sealed class CreateStudentRequestValidator : AbstractValidator<CreateStud
         RuleFor(x => x.FirstNameAr).ArabicName();
         RuleFor(x => x.LastNameAr).ArabicName();
         RuleFor(x => x.GradeLevel).MaximumLength(50);
+        RuleFor(x => x.Gender).MaximumLength(20);
         RuleFor(x => x.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Notes).MaximumLength(2000);
         RuleFor(x => x.ExternalCode).MaximumLength(50);
@@ -49,6 +50,7 @@ public sealed class UpdateStudentRequestValidator : AbstractValidator<UpdateStud
         RuleFor(x => x.FirstNameAr).ArabicName();
         RuleFor(x => x.LastNameAr).ArabicName();
         RuleFor(x => x.GradeLevel).MaximumLength(50);
+        RuleFor(x => x.Gender).MaximumLength(20);
         RuleFor(x => x.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Notes).MaximumLength(2000);
         RuleFor(x => x.ExternalCode).MaximumLength(50);

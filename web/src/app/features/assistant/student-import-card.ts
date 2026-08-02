@@ -121,6 +121,19 @@ type Tab = 'ready' | 'problems' | 'duplicates';
                 </label>
 
                 <label class="field narrow">
+                  <span class="muted">{{ 'students.gender' | t }}</span>
+                  <select [ngModel]="row.gender ?? ''" (ngModelChange)="edit(row, 'gender', $event)"
+                          [disabled]="saving()">
+                    <option value="">—</option>
+                    @if (customGender(row.gender); as custom) {
+                      <option [value]="custom">{{ custom }}</option>
+                    }
+                    <option value="Male">{{ 'students.male' | t }}</option>
+                    <option value="Female">{{ 'students.female' | t }}</option>
+                  </select>
+                </label>
+
+                <label class="field narrow">
                   <span class="muted">{{ 'common.phone' | t }}</span>
                   <input [ngModel]="row.phoneNumber" (ngModelChange)="edit(row, 'phoneNumber', $event)"
                          [disabled]="saving()" dir="ltr" />
@@ -299,6 +312,11 @@ export class StudentImportCard {
   protected customGrade(value: string | null): string | null {
     const trimmed = value?.trim();
     return trimmed && !isKnownGradeLevel(trimmed) ? trimmed : null;
+  }
+
+  protected customGender(value: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed && trimmed !== 'Male' && trimmed !== 'Female' ? trimmed : null;
   }
 
   protected isExcluded(row: StudentImportRow): boolean {

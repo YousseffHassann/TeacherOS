@@ -160,6 +160,7 @@ public sealed class StudentImportService(
         row.FirstNameAr = Trimmed(request.FirstNameAr);
         row.LastNameAr = Trimmed(request.LastNameAr);
         row.GradeLevel = GradeLevels.Normalize(request.GradeLevel);
+        row.Gender = StudentImportMapper.NormalizeGender(request.Gender ?? string.Empty);
         row.PhoneNumber = Trimmed(request.PhoneNumber);
         row.ExternalCode = Trimmed(request.ExternalCode);
         // The teacher has taken ownership of these values, so drop the "we generated this" flags.
@@ -339,9 +340,21 @@ public sealed class StudentImportService(
         if (map.IndexOf(StudentColumn.GradeLevel) is { } grade)
             staged.GradeLevel = GradeLevels.Normalize(row.Cell(grade));
 
-        if (map.IndexOf(StudentColumn.PhoneNumber) is { } phone)
+        if (map.IndexOf(StudentColumn.Gender) is { } gender)
+            staged.Gender = StudentImportMapper.NormalizeGender(row.Cell(gender));
+
+        // Prefer the student's own number. The guardian number is a fallback only when the
+        // primary column is absent or blank for this particular row.
+        var phoneValue = map.IndexOf(StudentColumn.PhoneNumber) is { } phone
+            ? row.Cell(phone)
+            : string.Empty;
+        if (string.IsNullOrWhiteSpace(phoneValue)
+            && map.IndexOf(StudentColumn.ParentPhoneNumber) is { } parentPhone)
+            phoneValue = row.Cell(parentPhone);
+
+        if (!string.IsNullOrWhiteSpace(phoneValue))
         {
-            var (repaired, wasRepaired) = StudentImportMapper.RepairPhone(row.Cell(phone));
+            var (repaired, wasRepaired) = StudentImportMapper.RepairPhone(phoneValue);
             staged.PhoneNumber = repaired;
             staged.PhoneRepaired = wasRepaired;
         }
@@ -525,7 +538,7 @@ public sealed class StudentImportService(
         (row.LastNameAr ?? string.Empty).Trim(),
         row.GradeLevel,
         row.PhoneNumber,
-        null, null, null, row.ExternalCode);
+        null, row.Gender, null, row.ExternalCode);
 
     /// <summary>Turn an exception into something a teacher can act on, without leaking internals.</summary>
     private static string DescribeFailure(Exception ex) => ex switch
@@ -552,7 +565,7 @@ public sealed class StudentImportService(
         var rows = batch.Rows.OrderBy(r => r.RowNumber).Select(r => new StudentImportRowDto(
             r.Id, r.RowNumber, r.Status.ToString(),
             r.FirstName, r.LastName, r.FirstNameAr, r.LastNameAr,
-            r.GradeLevel, r.PhoneNumber, r.ExternalCode,
+            r.GradeLevel, r.Gender, r.PhoneNumber, r.ExternalCode,
             r.NameEnTransliterated, r.NameArTransliterated, r.PhoneRepaired,
             r.ErrorMessage, r.CreatedStudentId)).ToList();
 

@@ -17,6 +17,8 @@ public enum StudentColumn
     GradeLevel = 8,
     PhoneNumber = 9,
     ExternalCode = 10,
+    Gender = 11,
+    ParentPhoneNumber = 12,
 }
 
 /// <summary>Which sheet column each field was found in, plus the headers we did not recognize.</summary>
@@ -81,6 +83,11 @@ public static class StudentImportMapper
             "contact", "contact number", "whatsapp", "whatsapp number",
             "الهاتف", "رقم الهاتف", "التليفون", "رقم التليفون", "الموبايل", "رقم الموبايل",
             "الجوال", "رقم الجوال", "المحمول", "رقم المحمول", "واتساب", "رقم الواتساب", "رقم التواصل");
+        Add(StudentColumn.ParentPhoneNumber,
+            "parent phone", "parent phone number", "guardian phone", "guardian phone number", "guardian number",
+            "رقم ولي الامر", "هاتف ولي الامر", "رقم هاتف ولي الامر", "موبايل ولي الامر", "رقم موبايل ولي الامر");
+        Add(StudentColumn.Gender,
+            "gender", "sex", "student gender", "النوع", "الجنس", "نوع الطالب", "جنس الطالب");
         Add(StudentColumn.ExternalCode,
             "code", "student code", "student id", "student number", "student no", "id number",
             "external code", "reference code", "reference number",
@@ -175,6 +182,20 @@ public static class StudentImportMapper
 
     /// <summary>True when the text is predominantly Latin letters.</summary>
     public static bool IsLatin(string value) => ScriptShare(value, char.IsAsciiLetter) > 0.5;
+
+    /// <summary>Canonicalize the common English and Arabic roster values used by the student UI.</summary>
+    public static string? NormalizeGender(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.Length == 0) return null;
+
+        return NormalizeHeader(trimmed) switch
+        {
+            "male" or "m" or "boy" or "ذكر" or "ولد" => "Male",
+            "female" or "f" or "girl" or "انثي" or "بنت" => "Female",
+            _ => trimmed,
+        };
+    }
 
     private static bool IsArabicLetter(char ch) => ch is >= (char)0x0620 and <= (char)0x064A;
 

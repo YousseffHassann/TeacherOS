@@ -65,6 +65,7 @@ public class StudentImportRow : BaseEntity
     public string? FirstNameAr { get; set; }
     public string? LastNameAr { get; set; }
     public string? GradeLevel { get; set; }
+    public string? Gender { get; set; }
     public string? PhoneNumber { get; set; }
     /// <summary>Optional student code read from the roster and passed to <see cref="Student.ExternalCode"/>.</summary>
     public string? ExternalCode { get; set; }

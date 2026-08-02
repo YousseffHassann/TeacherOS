@@ -24,6 +24,10 @@ public class StudentImportMapperTests
     [InlineData("الصف", StudentColumn.GradeLevel)]
     [InlineData("رقم الهاتف", StudentColumn.PhoneNumber)]
     [InlineData("رقم الموبايل", StudentColumn.PhoneNumber)]
+    [InlineData("رقم ولي الأمر", StudentColumn.ParentPhoneNumber)]
+    [InlineData("رقم هاتف ولي الامر", StudentColumn.ParentPhoneNumber)]
+    [InlineData("Gender", StudentColumn.Gender)]
+    [InlineData("النوع", StudentColumn.Gender)]
     [InlineData("كود الطالب", StudentColumn.ExternalCode)]
     [InlineData("كود خارجي", StudentColumn.ExternalCode)]
     [InlineData("الكود الخارجي", StudentColumn.ExternalCode)]
@@ -45,6 +49,18 @@ public class StudentImportMapperTests
         Assert.Equal(
             StudentImportMapper.NormalizeHeader(canonical),
             StudentImportMapper.NormalizeHeader(written));
+    }
+
+    [Theory]
+    [InlineData("Male", "Male")]
+    [InlineData("ذكر", "Male")]
+    [InlineData("Female", "Female")]
+    [InlineData("أنثى", "Female")]
+    [InlineData("بنت", "Female")]
+    [InlineData("", null)]
+    public void Normalizes_Common_Gender_Values(string value, string? expected)
+    {
+        Assert.Equal(expected, StudentImportMapper.NormalizeGender(value));
     }
 
     [Fact]
