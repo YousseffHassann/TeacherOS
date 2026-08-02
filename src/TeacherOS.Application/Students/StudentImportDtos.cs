@@ -10,6 +10,7 @@ public sealed record StudentImportRowDto(
     string? FirstNameAr,
     string? LastNameAr,
     string? GradeLevel,
+    string? Gender,
     string? PhoneNumber,
     string? ExternalCode,
     /// <summary>The English name was generated, not read from the sheet — the UI flags it so the
@@ -53,7 +54,8 @@ public sealed record UpdateStudentImportRowRequest(
     string? LastNameAr,
     string? GradeLevel,
     string? PhoneNumber,
-    string? ExternalCode);
+    string? ExternalCode,
+    string? Gender = null);
 
 /// <summary>
 /// Commit arguments. Carries row NUMBERS, never student data — the assistant tool that exposes

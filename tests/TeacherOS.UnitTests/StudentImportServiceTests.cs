@@ -276,6 +276,44 @@ public class StudentImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_Uses_Guardian_Phone_Only_When_Student_Phone_Is_Blank()
+    {
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "Phone", "رقم ولي الأمر"],
+            ["Ahmed Hassan", "01011111111", "01099999999"],
+            ["Mona Ali", "", "01022222222"]));
+
+        Assert.Empty(batch.UnmappedHeaders);
+        Assert.Equal("01011111111", batch.Rows.Single(r => r.FirstName == "Ahmed").PhoneNumber);
+        Assert.Equal("01022222222", batch.Rows.Single(r => r.FirstName == "Mona").PhoneNumber);
+    }
+
+    [Fact]
+    public async Task Import_Uses_Guardian_Phone_When_Student_Phone_Column_Is_Absent()
+    {
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "رقم ولي الأمر"],
+            ["Ahmed Hassan", "01033333333"]));
+
+        Assert.Empty(batch.UnmappedHeaders);
+        Assert.Equal("01033333333", Assert.Single(batch.Rows).PhoneNumber);
+    }
+
+    [Fact]
+    public async Task Commit_Normalizes_And_Preserves_Arabic_Gender()
+    {
+        var batch = await _service.UploadAsync(Sheet(
+            ["Name", "النوع"],
+            ["Mona Ali", "أنثى"]));
+
+        Assert.Equal("Female", Assert.Single(batch.Rows).Gender);
+
+        await _service.CommitAsync(batch.Id, new CommitStudentImportRequest());
+
+        Assert.Equal("Female", Assert.Single(await _context.Students.ToListAsync()).Gender);
+    }
+
+    [Fact]
     public async Task Restores_A_Leading_Zero_Excel_Removed_And_Flags_The_Row()
     {
         // The phone column was General, so Excel stored a number and ate the zero.
