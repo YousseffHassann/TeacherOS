@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "teacheros-web": {
+    "muthabr-web": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -86,10 +86,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "teacheros-web:build:production"
+              "buildTarget": "muthabr-web:build:production"
             },
             "development": {
-              "buildTarget": "teacheros-web:build:development"
+              "buildTarget": "muthabr-web:build:development"
             }
           },
           "defaultConfiguration": "development"

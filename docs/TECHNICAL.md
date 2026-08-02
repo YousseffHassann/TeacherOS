@@ -1,4 +1,4 @@
-# TeacherOS — Technical Documentation
+# Muthabr — Technical Documentation
 
 **Audience:** developers and operators.
 **Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · Entity Framework Core.
@@ -9,15 +9,15 @@
 ## 1. Solution layout
 
 ```
-TeacherOS/
+Muthabr/
 ├── src/
-│   ├── TeacherOS.Domain/          Entities and enums only. Zero dependencies.
-│   ├── TeacherOS.Application/     Use cases, DTOs, FluentValidation, port interfaces.
-│   ├── TeacherOS.Infrastructure/  EF Core/SQL Server, JWT, licensing, storage, AI, SMTP.
-│   └── TeacherOS.Api/             Controllers, middleware, composition root.
+│   ├── Muthabr.Domain/          Entities and enums only. Zero dependencies.
+│   ├── Muthabr.Application/     Use cases, DTOs, FluentValidation, port interfaces.
+│   ├── Muthabr.Infrastructure/  EF Core/SQL Server, JWT, licensing, storage, AI, SMTP.
+│   └── Muthabr.Api/             Controllers, middleware, composition root.
 ├── web/                           Angular 21 SPA (standalone components, signals, zoneless).
-├── tools/TeacherOS.LicenseGen/    Vendor-side serial-number generator (holds private key).
-├── tests/TeacherOS.UnitTests/     73 xUnit tests over the critical business rules.
+├── tools/Muthabr.LicenseGen/    Vendor-side serial-number generator (holds private key).
+├── tests/Muthabr.UnitTests/     73 xUnit tests over the critical business rules.
 ├── docs/                          This documentation, user manuals, promotion.
 └── docker-compose.yml             SQL Server 2022 for local development.
 ```
@@ -100,7 +100,7 @@ filters always apply.
 
 ### Platform billing — monthly per-center subscription
 
-Every center pays TeacherOS monthly (this replaced the serial-number license). The
+Every center pays Muthabr monthly (this replaced the serial-number license). The
 tenant carries `SubscribedUntilUtc` (+ optional `MonthlyPriceEgp`); each payment is a
 `PlatformPayment` row. Approval grants a 30-day trial; `SubscriptionEnforcementMiddleware`
 (after authentication — the paying unit is the tenant from the caller's claims) answers
@@ -237,7 +237,7 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
 | `Seed` | `AdminEmail`, `AdminPassword` | First-boot platform admin |
 | `Cors` | `AllowedOrigins` | SPA origins |
-| `Serilog` | standard | Console + rolling files `logs/teacheros-*.log`, 14-day retention, UserId/TenantId on request lines |
+| `Serilog` | standard | Console + rolling files `logs/muthabr-*.log`, 14-day retention, UserId/TenantId on request lines |
 
 ---
 
@@ -247,20 +247,20 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 
 ```bash
 docker compose up -d                                # SQL Server 2022
-dotnet run --project src/TeacherOS.Api              # http://localhost:5080 (+ /swagger)
+dotnet run --project src/Muthabr.Api              # http://localhost:5080 (+ /swagger)
 cd web && npm start                                 # http://localhost:4200
 dotnet test                                         # 73 tests
 ```
 
 Migrations + seeding run at API startup. Seeded logins:
-`admin@teacheros.local/Admin123!`, `teacher@demo.local/Teacher123!`, and demo portal
+`admin@muthabr.local/Admin123!`, `teacher@demo.local/Teacher123!`, and demo portal
 accounts `ali@student.local/Student123`, `mona@parent.local/Parent123`.
 
 **Health & logs** — `GET /health` includes SQL connectivity. Logs: console + `logs/`
 (daily rolling, 14 files). Failed logins, revoked-token replays, and email dispatch
 failures are logged explicitly.
 
-**Backups** — snapshot the Docker volume `teacheros-sql-data` and the `storage/`
+**Backups** — snapshot the Docker volume `muthabr-sql-data` and the `storage/`
 directory **together** (resource rows reference stored paths).
 
 **Production deployment** — see the checklist in the repository README (env vars the
