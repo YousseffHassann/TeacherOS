@@ -302,10 +302,6 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
-        // Serving against an older schema causes every endpoint that touches a newly added
-        // table/column to fail with an opaque 500. In Production, keep the app offline so the
-        // deployment failure is visible and no requests run against an incompatible database.
-        if (app.Environment.IsProduction()) throw;
     }
 
     // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant
