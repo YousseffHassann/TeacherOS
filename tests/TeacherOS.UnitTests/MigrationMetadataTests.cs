@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using TeacherOS.Infrastructure.Persistence;
@@ -23,5 +24,16 @@ public sealed class MigrationMetadataTests
                 typeof(AppDbContext),
                 migrationType.GetCustomAttribute<DbContextAttribute>()?.ContextType);
         }
+    }
+
+    [Fact]
+    public void ModelMatchesLatestMigrationSnapshot()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer("Server=localhost;Database=MigrationMetadataTests;Integrated Security=true;TrustServerCertificate=true")
+            .Options;
+        using var context = new AppDbContext(options, new FakeTenantProvider());
+
+        Assert.False(context.Database.HasPendingModelChanges());
     }
 }
