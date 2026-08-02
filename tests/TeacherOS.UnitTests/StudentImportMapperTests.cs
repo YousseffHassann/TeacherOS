@@ -25,6 +25,8 @@ public class StudentImportMapperTests
     [InlineData("رقم الهاتف", StudentColumn.PhoneNumber)]
     [InlineData("رقم الموبايل", StudentColumn.PhoneNumber)]
     [InlineData("كود الطالب", StudentColumn.ExternalCode)]
+    [InlineData("كود خارجي", StudentColumn.ExternalCode)]
+    [InlineData("الكود الخارجي", StudentColumn.ExternalCode)]
     [InlineData("اسم العائلة", StudentColumn.LastNameAr)]
     public void Recognises_Common_Headers(string header, StudentColumn expected)
     {

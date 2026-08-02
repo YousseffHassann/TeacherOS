@@ -253,6 +253,29 @@ public class StudentImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_Preserves_Numeric_Code_From_Arabic_External_Code_Header()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Roster");
+        sheet.Cell("A1").Value = "Name";
+        sheet.Cell("B1").Value = "كود خارجي";
+        sheet.Cell("A2").Value = "Ahmed Hassan";
+        sheet.Cell("B2").Value = 1890;
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var batch = await _service.UploadAsync(new FileUpload(stream, "roster.xlsx", null, stream.Length));
+
+        Assert.Empty(batch.UnmappedHeaders);
+        Assert.Equal("1890", Assert.Single(batch.Rows).ExternalCode);
+
+        await _service.CommitAsync(batch.Id, new CommitStudentImportRequest());
+
+        Assert.Equal("1890", Assert.Single(await _context.Students.ToListAsync()).ExternalCode);
+    }
+
+    [Fact]
     public async Task Restores_A_Leading_Zero_Excel_Removed_And_Flags_The_Row()
     {
         // The phone column was General, so Excel stored a number and ate the zero.
