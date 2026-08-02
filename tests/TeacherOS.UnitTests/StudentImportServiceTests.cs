@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -407,6 +408,29 @@ public class StudentImportServiceTests : IDisposable
         Assert.Equal(first.Id, second.Id);
         Assert.True(second.AlreadyUploaded);
         Assert.Equal(1, await _context.Set<StudentImportBatch>().CountAsync());
+    }
+
+    [Fact]
+    public async Task Re_Uploading_A_Batch_From_An_Older_Mapping_Version_Reparses_It()
+    {
+        var upload = Sheet(["Name", "النوع"], ["Ahmed Hassan", "ذكر"]);
+        var bytes = ((MemoryStream)upload.Content).ToArray();
+        var oldBatch = new StudentImportBatch
+        {
+            TenantId = _tenantId,
+            UploadedByUserId = _userId,
+            FileName = "roster.xlsx",
+            ContentHash = Convert.ToHexString(SHA256.HashData(bytes)),
+        };
+        _context.Set<StudentImportBatch>().Add(oldBatch);
+        await _context.SaveChangesAsync();
+
+        var reparsed = await _service.UploadAsync(
+            new FileUpload(new MemoryStream(bytes), "roster.xlsx", null, bytes.Length));
+
+        Assert.NotEqual(oldBatch.Id, reparsed.Id);
+        Assert.False(reparsed.AlreadyUploaded);
+        Assert.Equal("Male", Assert.Single(reparsed.Rows).Gender);
     }
 
     [Fact]

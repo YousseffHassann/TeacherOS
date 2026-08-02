@@ -37,8 +37,8 @@ public class StudentImportBatch : AuditableEntity, ITenantOwned
     /// <summary>Who uploaded it. A batch is only ever visible to its own uploader.</summary>
     public Guid UploadedByUserId { get; set; }
     public required string FileName { get; set; }
-    /// <summary>SHA-256 of the uploaded bytes. Re-dropping a file that already committed returns
-    /// the original batch instead of creating everyone a second time.</summary>
+    /// <summary>Versioned SHA-256 fingerprint of the uploaded bytes. Re-dropping a file under the
+    /// same mapping rules returns the original batch, while a mapping upgrade reparses it.</summary>
     public required string ContentHash { get; set; }
     public StudentImportStatus Status { get; set; } = StudentImportStatus.Draft;
     /// <summary>Headers we could not map, so the teacher can see what was NOT imported rather
