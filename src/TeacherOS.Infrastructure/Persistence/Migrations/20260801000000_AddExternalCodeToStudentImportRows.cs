@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -5,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace TeacherOS.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
+[DbContext(typeof(AppDbContext))]
 [Migration("20260801000000_AddExternalCodeToStudentImportRows")]
 public partial class AddExternalCodeToStudentImportRows : Migration
 {
