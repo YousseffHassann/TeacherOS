@@ -1,4 +1,4 @@
-# TeacherOS
+# Muthabr
 
 Multi-tenant SaaS for private teachers and small education centers.
 **Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · EF Core.
@@ -13,12 +13,12 @@ Multi-tenant SaaS for private teachers and small education centers.
 
 ```
 ├── src/
-│   ├── TeacherOS.Domain/           # Entities, enums, domain rules (no dependencies)
-│   ├── TeacherOS.Application/      # Use cases, DTOs, FluentValidation, abstractions (ports)
-│   ├── TeacherOS.Infrastructure/   # EF Core/SQL Server, JWT, QR codes (adapters)
-│   └── TeacherOS.Api/              # Controllers, middleware, composition root
+│   ├── Muthabr.Domain/           # Entities, enums, domain rules (no dependencies)
+│   ├── Muthabr.Application/      # Use cases, DTOs, FluentValidation, abstractions (ports)
+│   ├── Muthabr.Infrastructure/   # EF Core/SQL Server, JWT, QR codes (adapters)
+│   └── Muthabr.Api/              # Controllers, middleware, composition root
 ├── web/                            # Angular 21 SPA (standalone components, signals, zoneless)
-├── tests/TeacherOS.UnitTests/      # xUnit: billing, auth, QR rotation
+├── tests/Muthabr.UnitTests/      # xUnit: billing, auth, QR rotation
 └── docker-compose.yml              # SQL Server 2022
 ```
 
@@ -29,7 +29,7 @@ Multi-tenant SaaS for private teachers and small education centers.
 docker compose up -d
 
 # 2. API (http://localhost:5080, Swagger UI at /swagger)
-dotnet run --project src/TeacherOS.Api
+dotnet run --project src/Muthabr.Api
 
 # 3. SPA (http://localhost:4200)
 cd web && npm start
@@ -41,7 +41,7 @@ Migrations and seed data run automatically at API startup.
 
 | Account | Email | Password |
 |---|---|---|
-| Platform admin | `admin@teacheros.local` | `Admin123!` |
+| Platform admin | `admin@muthabr.local` | `Admin123!` |
 | Demo teacher | `teacher@demo.local` | `Teacher123!` |
 
 ## Security architecture
@@ -61,7 +61,7 @@ Migrations and seed data run automatically at API startup.
 
 ## Platform subscription (monthly, per center)
 
-Every center pays TeacherOS a monthly fee (this replaced the old serial-number license).
+Every center pays Muthabr a monthly fee (this replaced the old serial-number license).
 Approval starts a 30-day free trial; after the paid period plus a 7-day grace window,
 `SubscriptionEnforcementMiddleware` answers 402 for every request from that center's
 users (login, billing, health and the Paymob callbacks stay reachable, so the teacher can
@@ -112,7 +112,7 @@ page) switches language instantly, persists the choice, and flips the whole docu
 **Validation messages localize too.** The SPA sends `Accept-Language` with every request;
 the API's request-localization pipeline makes FluentValidation answer in Arabic (built-in
 language pack + an Arabic display-name map in
-[ValidationLocalization.cs](src/TeacherOS.Api/Infrastructure/ValidationLocalization.cs))
+[ValidationLocalization.cs](src/Muthabr.Api/Infrastructure/ValidationLocalization.cs))
 and ProblemDetails titles follow suit. Custom rules carry both languages via
 `ValidationMessages.L(en, ar)`.
 
@@ -233,5 +233,5 @@ the first four:
 | `Cors__AllowedOrigins__0` | your SPA's public origin |
 
 Also: terminate TLS at a reverse proxy (forwarded headers are already honored), back up
-the SQL volume (`teacheros-sql-data`) and the `storage/` directory together, and build
+the SQL volume (`muthabr-sql-data`) and the `storage/` directory together, and build
 the SPA with `npm run build` pointing `environment.apiUrl` at the public API origin.

@@ -1,4 +1,4 @@
-# Deploying TeacherOS to shared Windows hosting (FTP)
+# Deploying Muthabr to shared Windows hosting (FTP)
 
 The staging pipeline (`.github/workflows/deploy-stg.yml`) builds the API and the
 Angular frontend into **one IIS site** — the SPA is served from the API's
@@ -119,7 +119,7 @@ only what changed.
 
 - `https://yoursite/health` → `Healthy` proves app + DB.
 - The site root serves the login page; register the first tenant from `/login`.
-- Check the panel's log/`logs/teacheros-*.log` if anything 500s — Serilog
+- Check the panel's log/`logs/muthabr-*.log` if anything 500s — Serilog
   writes rolling files next to the app.
 
 ## Caveats
@@ -162,17 +162,17 @@ SQL Server — your MonsterASP MSSQL database works, or a managed one.
 ### Build & run
 
 ```bash
-docker build -t teacheros .
+docker build -t muthabr .
 
-docker run -d --name teacheros -p 8080:8080 \
+docker run -d --name muthabr -p 8080:8080 \
   -e ConnectionStrings__Default="Server=SQL_HOST,1433;Database=DB;User Id=U;Password=P;TrustServerCertificate=True;Encrypt=True" \
   -e Jwt__SigningKey="GENERATE-A-RANDOM-64-CHAR-SECRET" \
   -e Seed__AdminEmail="you@yourdomain.com" \
   -e Seed__AdminPassword="A-STRONG-UNIQUE-PASSWORD" \
   -e App__PublicWebUrl="https://yoursite.example.com" \
   -e Cors__AllowedOrigins__0="https://yoursite.example.com" \
-  -v teacheros-storage:/app/storage \
-  teacheros
+  -v muthabr-storage:/app/storage \
+  muthabr
 ```
 
 - Config is supplied as environment variables (ASP.NET Core maps `Section__Key`);
@@ -206,7 +206,7 @@ privilege. Uploads are staff-only, but the host is multi-tenant, so this matters
 The image is built to shape Arabic correctly; to confirm on your host:
 
 ```bash
-docker run --rm teacheros sh -c 'fc-list :lang=ar family | sort -u'   # lists Noto Arabic faces
+docker run --rm muthabr sh -c 'fc-list :lang=ar family | sort -u'   # lists Noto Arabic faces
 ```
 
 Then upload an Arabic `.docx`/`.pptx` to a lesson and open it — the pages should
@@ -215,7 +215,7 @@ works everywhere and needs none of this.
 
 ## 6. Office→PDF on shared hosting via an external Gotenberg service (recommended for MonsterASP)
 
-You don't have to move the whole app to get `.pptx`/`.docx` viewing. Keep TeacherOS
+You don't have to move the whole app to get `.pptx`/`.docx` viewing. Keep Muthabr
 (and its database and uploaded files) on MonsterASP, and run only a small **stateless**
 conversion service elsewhere. The app POSTs the file to it and stores the returned PDF;
 the pdf.js viewer shows it. Because the service holds no data, a free host is a perfect

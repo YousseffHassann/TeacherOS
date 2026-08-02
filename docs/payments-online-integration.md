@@ -24,10 +24,10 @@ The platform must **never receive, hold, pool, or route** tuition funds, and mus
 
 ## 2. How it fits the existing architecture
 
-TeacherOS is .NET 10 Clean Architecture (`Domain` → `Application` → `Infrastructure` → `Api`). The integration follows the existing **port/adapter** convention exactly:
+Muthabr is .NET 10 Clean Architecture (`Domain` → `Application` → `Infrastructure` → `Api`). The integration follows the existing **port/adapter** convention exactly:
 
-- **Ports** (interfaces) live in `src/TeacherOS.Application/Abstractions/` — like `IEmailSender`, `IWhatsAppSender`.
-- **Adapters** (HTTP/crypto) live in `src/TeacherOS.Infrastructure/` and are wired in `DependencyInjection.cs`.
+- **Ports** (interfaces) live in `src/Muthabr.Application/Abstractions/` — like `IEmailSender`, `IWhatsAppSender`.
+- **Adapters** (HTTP/crypto) live in `src/Muthabr.Infrastructure/` and are wired in `DependencyInjection.cs`.
 - **Per-tenant credentials** mirror the existing WhatsApp settings pattern (`WhatsAppSettingsController` + `IWhatsAppSettingsService`), **but encrypted at rest** (WhatsApp stores its token in plaintext; a charge-creating Paymob secret must not).
 - **HMAC verification** reuses the repo precedent `HmacStreamTokenService` (HMAC + `CryptographicOperations.FixedTimeEquals`).
 - **Background reconciliation** uses **Hangfire** (already referenced) with the `IExecutionContextOverride` tenant-scoping pattern from `DocumentIngestionJob`.

@@ -1,6 +1,6 @@
 # AI Question Bank & Exam Extraction — Operator's Guide
 
-**Audience:** whoever configures, runs, and monitors TeacherOS.
+**Audience:** whoever configures, runs, and monitors Muthabr.
 **What it does:** a teacher uploads a document (Word, text, PDF, or scanned image); a
 background job OCRs it (for scans), extracts questions with an LLM, classifies and
 de-duplicates them, and saves them to a searchable bank pending teacher review. Approved
@@ -65,8 +65,8 @@ are retried automatically, honoring `Retry-After`.
 ```bash
 docker compose up -d                     # SQL Server on localhost:1433
 dotnet ef database update \              # apply migrations (the API also auto-migrates on boot)
-  --project src/TeacherOS.Infrastructure --startup-project src/TeacherOS.Api
-dotnet run --project src/TeacherOS.Api   # starts API + Hangfire server + SignalR hub
+  --project src/Muthabr.Infrastructure --startup-project src/Muthabr.Api
+dotnet run --project src/Muthabr.Api   # starts API + Hangfire server + SignalR hub
 ```
 
 - **Hangfire** creates its own `HangFire` schema on first run — no separate migration.

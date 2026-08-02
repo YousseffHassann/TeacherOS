@@ -1,4 +1,4 @@
-# TeacherOS — Parent Manual · دليل ولي الأمر
+# Muthabr — Parent Manual · دليل ولي الأمر
 
 *English first, العربية بالأسفل.*
 
