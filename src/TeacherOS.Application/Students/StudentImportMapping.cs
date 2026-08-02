@@ -84,7 +84,8 @@ public static class StudentImportMapper
         Add(StudentColumn.ExternalCode,
             "code", "student code", "student id", "student number", "student no", "id number",
             "external code", "reference code", "reference number",
-            "الكود", "كود", "كود الطالب", "رقم الطالب", "رقم الكود", "الرقم التعريفي", "الرقم المرجعي");
+            "الكود", "كود", "كود الطالب", "رقم الطالب", "رقم الكود", "الرقم التعريفي", "الرقم المرجعي",
+            "كود خارجي", "الكود الخارجي", "رقم خارجي", "الرقم الخارجي");
 
         return map;
     }
