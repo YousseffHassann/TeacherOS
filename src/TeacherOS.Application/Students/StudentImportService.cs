@@ -53,6 +53,12 @@ public sealed class StudentImportService(
     /// <summary>Upload cap. A roster is tiny; anything larger is a mistake or an attack.</summary>
     public const long MaxUploadBytes = 5L * 1024 * 1024;
 
+    /// <summary>
+    /// Part of the deduplication fingerprint. Bump whenever mapping rules change so a workbook
+    /// staged by an older parser is reparsed instead of returning stale mapped rows forever.
+    /// </summary>
+    private const string MappingVersion = "2";
+
     public async Task<StudentImportBatchDto> UploadAsync(FileUpload upload, CancellationToken ct = default)
     {
         var tenantId = RequireTenant();
@@ -74,7 +80,10 @@ public sealed class StudentImportService(
         var buffer = new MemoryStream();
         await upload.Content.CopyToAsync(buffer, ct);
         buffer.Position = 0;
-        var contentHash = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hasher.AppendData(Encoding.UTF8.GetBytes($"student-import-mapping:{MappingVersion}:"));
+        hasher.AppendData(buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length)));
+        var contentHash = Convert.ToHexString(hasher.GetHashAndReset());
         buffer.Position = 0;
 
         // Re-dropping the same file — the reflex after a timeout or a lost tab — must not create
