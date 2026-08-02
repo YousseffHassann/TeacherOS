@@ -16,7 +16,7 @@ RUN npx ng build --configuration production
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
-RUN dotnet publish src/Muthabr.Api/Muthabr.Api.csproj -c Release -o /publish
+RUN dotnet publish src/TeacherOS.Api/TeacherOS.Api.csproj -c Release -o /publish
 # Bundle the SPA into wwwroot (same single-site layout as the IIS deploy).
 COPY --from=web /web/dist/muthabr-web/browser/ /publish/wwwroot/
 
@@ -50,4 +50,4 @@ EXPOSE 8080
 # Uploaded files live here; mount a persistent volume at /app/storage so they survive redeploys.
 VOLUME ["/app/storage"]
 
-ENTRYPOINT ["dotnet", "Muthabr.Api.dll"]
+ENTRYPOINT ["dotnet", "TeacherOS.Api.dll"]
