@@ -30,6 +30,7 @@ public sealed record SessionDetailDto(
     IReadOnlyList<WhatsAppContactDto>? WhatsAppContacts = null);
 
 public sealed record QrSessionCheckinRequest(string Token);
+public sealed record ExternalCodeCheckinRequest(string ExternalCode);
 public sealed record QrSessionCheckinResult(bool IsValid, string? Reason, Guid? StudentId, string? StudentName, string? StudentNameAr, bool Marked);
 
 public sealed record StudentAttendanceSummaryDto(
@@ -42,6 +43,7 @@ public interface IAttendanceService
     Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default);
     Task<SessionDetailDto> MarkRecordsAsync(Guid sessionId, MarkRecordsRequest request, CancellationToken ct = default);
     Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default);
+    Task<QrSessionCheckinResult> ExternalCodeCheckinAsync(Guid sessionId, string externalCode, CancellationToken ct = default);
     Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default);
 }
 
@@ -219,39 +221,95 @@ public sealed class AttendanceService(
         if (!enrolled)
             return new QrSessionCheckinResult(false, "Student is not enrolled in this group.", scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
 
+        return await MarkPresentAsync(
+            session, scan.StudentId.Value, scan.StudentName, scan.StudentNameAr, CheckinMethod.Qr, ct);
+    }
+
+    /// <summary>Use the student's center-issued external code when their QR pass is unavailable.</summary>
+    public async Task<QrSessionCheckinResult> ExternalCodeCheckinAsync(
+        Guid sessionId, string externalCode, CancellationToken ct = default)
+    {
+        var session = await sessions.GetByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+
+        var code = (externalCode ?? string.Empty).Trim();
+        if (code.Length == 0)
+            return new QrSessionCheckinResult(false,
+                ValidationMessages.L("Enter the student's external code.", "أدخل الكود الخارجي للطالب."),
+                null, null, null, false);
+
+        // Resolve through this session's active roster. This prevents a valid code from
+        // another group being used to bypass the same enrollment rule as QR check-in.
+        var matches = await enrollments.Query()
+            .Where(e => e.GroupId == session.GroupId &&
+                        e.Status == GroupStudentStatus.Active &&
+                        e.Student!.ExternalCode == code)
+            .Select(e => new
+            {
+                e.StudentId,
+                StudentName = e.Student!.FirstName + " " + e.Student.LastName,
+                StudentNameAr = e.Student.FirstNameAr + " " + e.Student.LastNameAr
+            })
+            .Take(2)
+            .ToListAsync(ct);
+
+        if (matches.Count == 0)
+            return new QrSessionCheckinResult(false,
+                ValidationMessages.L("No student in this group has that external code.", "لا يوجد طالب في هذه المجموعة يحمل هذا الكود الخارجي."),
+                null, null, null, false);
+
+        if (matches.Count > 1)
+            return new QrSessionCheckinResult(false,
+                ValidationMessages.L("This external code belongs to more than one student. Update the duplicate codes first.", "هذا الكود الخارجي مسجل لأكثر من طالب. عدّل الأكواد المكررة أولاً."),
+                null, null, null, false);
+
+        var student = matches[0];
+        return await MarkPresentAsync(
+            session, student.StudentId, student.StudentName, student.StudentNameAr,
+            CheckinMethod.ExternalCode, ct);
+    }
+
+    private async Task<QrSessionCheckinResult> MarkPresentAsync(
+        AttendanceSession session,
+        Guid studentId,
+        string? studentName,
+        string? studentNameAr,
+        CheckinMethod method,
+        CancellationToken ct)
+    {
         var record = await records.Query()
-            .FirstOrDefaultAsync(r => r.AttendanceSessionId == sessionId && r.StudentId == scan.StudentId, ct);
+            .FirstOrDefaultAsync(r => r.AttendanceSessionId == session.Id && r.StudentId == studentId, ct);
 
         // Per-session plans are charged for the session being entered: a student who has
         // used up their paid sessions is refused now (not one session later), unless this
         // is a re-scan of a session they're already marked present for.
         var alreadyAttended = record is { Status: AttendanceStatus.Present or AttendanceStatus.Late };
-        if (!await payments.CanAttendSessionAsync(scan.StudentId.Value, session.GroupId, alreadyAttended, ct))
+        if (!await payments.CanAttendSessionAsync(studentId, session.GroupId, alreadyAttended, ct))
             return new QrSessionCheckinResult(false, ValidationMessages.L(
-                "This session isn't paid for yet — settle the per-session fee, then scan again.",
-                "لم يتم دفع رسوم هذه الحصة — سدّد رسوم الحصة ثم أعد المسح."),
-                scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
+                "This session isn't paid for yet — settle the per-session fee, then try again.",
+                "لم يتم دفع رسوم هذه الحصة — سدّد رسوم الحصة ثم حاول مرة أخرى."),
+                studentId, studentName, studentNameAr, false);
 
         if (record is null)
         {
             await records.AddAsync(new AttendanceRecord
             {
-                AttendanceSessionId = sessionId,
-                StudentId = scan.StudentId.Value,
+                AttendanceSessionId = session.Id,
+                StudentId = studentId,
                 Status = AttendanceStatus.Present,
-                Method = CheckinMethod.Qr,
+                Method = method,
                 RecordedAtUtc = clock.UtcNow
             }, ct);
         }
         else
         {
             record.Status = AttendanceStatus.Present;
-            record.Method = CheckinMethod.Qr;
+            record.Method = method;
             record.RecordedAtUtc = clock.UtcNow;
         }
 
         await unitOfWork.SaveChangesAsync(ct);
-        return new QrSessionCheckinResult(true, null, scan.StudentId, scan.StudentName, scan.StudentNameAr, true);
+        return new QrSessionCheckinResult(true, null, studentId, studentName, studentNameAr, true);
     }
 
     public async Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default)
