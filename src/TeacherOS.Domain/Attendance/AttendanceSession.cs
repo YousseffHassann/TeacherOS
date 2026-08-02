@@ -28,7 +28,8 @@ public enum AttendanceStatus
 public enum CheckinMethod
 {
     Manual = 1,
-    Qr = 2
+    Qr = 2,
+    ExternalCode = 3
 }
 
 public class AttendanceRecord : BaseEntity

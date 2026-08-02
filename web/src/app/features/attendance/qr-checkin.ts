@@ -72,6 +72,23 @@ interface BarcodeDetectorLike {
         </button>
       </form>
 
+      @if (sessionId) {
+        <div class="divider"><span>{{ 'checkin.forgotQr' | t }}</span></div>
+        <form (ngSubmit)="checkExternalCode()" class="row external-code-row">
+          <input
+            type="text"
+            name="externalCode"
+            dir="ltr"
+            [(ngModel)]="externalCode"
+            [placeholder]="'checkin.externalCodePlaceholder' | t"
+            autocomplete="off"
+          />
+          <button class="btn btn-outline" type="submit" [disabled]="!externalCode.trim() || busy()">
+            {{ (busy() ? 'checkin.checking' : 'checkin.useExternalCode') | t }}
+          </button>
+        </form>
+      }
+
       @if (result(); as r) {
         @if (r.isValid) {
           <div class="alert alert-ok result">
@@ -101,6 +118,9 @@ interface BarcodeDetectorLike {
     }
     .row { display: flex; gap: 0.6rem; margin: 0.6rem 0 0.9rem; }
     .row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; font-size: 0.95rem; }
+    .divider { display: flex; align-items: center; gap: 0.7rem; color: var(--ink-soft); font-size: 0.85rem; }
+    .divider::before, .divider::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+    .external-code-row { margin-bottom: 0.9rem; }
     .result { margin-top: 0.5rem; }
   `,
 })
@@ -111,6 +131,7 @@ export class QrCheckinPage implements OnDestroy {
   private readonly videoEl = viewChild<ElementRef<HTMLVideoElement>>('cam');
 
   protected token = '';
+  protected externalCode = '';
   protected sessionId = '';
   protected readonly busy = signal(false);
   protected readonly scanning = signal(false);
@@ -253,6 +274,25 @@ export class QrCheckinPage implements OnDestroy {
         this.result.set(response.error ?? { isValid: false, reason: 'Check-in failed.' });
         this.busy.set(false);
         this.token = '';
+      },
+    });
+  }
+
+  checkExternalCode(): void {
+    const externalCode = this.externalCode.trim();
+    if (!externalCode || !this.sessionId) return;
+    this.busy.set(true);
+
+    this.api.externalCodeCheckin(this.sessionId, externalCode).subscribe({
+      next: (result) => {
+        this.result.set(result);
+        this.busy.set(false);
+        this.externalCode = '';
+      },
+      error: (response) => {
+        this.result.set(response.error ?? { isValid: false, reason: this.i18n.t('checkin.failed') });
+        this.busy.set(false);
+        this.externalCode = '';
       },
     });
   }

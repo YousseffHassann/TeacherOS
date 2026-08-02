@@ -366,6 +366,12 @@ export class AttendanceApi {
     return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
   }
 
+  externalCodeCheckin(sessionId: string, externalCode: string): Observable<QrSessionCheckinResult> {
+    return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/external-code-checkin`, {
+      externalCode,
+    });
+  }
+
   studentSummary(studentId: string): Observable<StudentAttendanceSummary> {
     return this.http.get<StudentAttendanceSummary>(`${this.base}/student/${studentId}`);
   }

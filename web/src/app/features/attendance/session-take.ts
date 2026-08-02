@@ -48,6 +48,11 @@ interface RosterRow {
           <input dir="ltr" [placeholder]="'attendance.scanPlaceholder' | t" [(ngModel)]="scanToken" name="scanToken" autocomplete="off" />
           <button class="btn" type="submit" [disabled]="!scanToken.trim()">{{ 'attendance.mark' | t }}</button>
         </form>
+        <p class="muted fallback-label">{{ 'attendance.externalCodeHint' | t }}</p>
+        <form class="scan-row" (ngSubmit)="checkExternalCode()">
+          <input dir="ltr" [placeholder]="'checkin.externalCodePlaceholder' | t" [(ngModel)]="externalCode" name="externalCode" autocomplete="off" />
+          <button class="btn btn-outline" type="submit" [disabled]="!externalCode.trim()">{{ 'checkin.useExternalCode' | t }}</button>
+        </form>
       </div>
 
       <div class="card">
@@ -65,6 +70,7 @@ interface RosterRow {
                 <td>
                   {{ i18n.name(row.fullName, row.fullNameAr) }}
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
+                  @if (row.method === 'ExternalCode') { <span class="badge">{{ 'checkin.studentCode' | t }}</span> }
                 </td>
                 <td>{{ row.gradeLevel | gradeLevel }}</td>
                 <td class="status-cell">
@@ -104,6 +110,7 @@ interface RosterRow {
     .scan-card { margin-bottom: 1rem; }
     .scan-row { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
     .scan-row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .fallback-label { margin: 0.8rem 0 0; }
     .status-cell { display: flex; gap: 0.35rem; flex-wrap: wrap; }
     .status-btn {
       border: 1px solid var(--line); background: var(--card); border-radius: 999px;
@@ -129,6 +136,7 @@ export class SessionTakePage {
   protected readonly isError = signal(false);
   protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected scanToken = '';
+  protected externalCode = '';
 
   protected readonly statuses: AttendanceStatus[] = ['Present', 'Absent', 'Late', 'Excused'];
 
@@ -176,6 +184,26 @@ export class SessionTakePage {
       error: (response) => {
         this.scanToken = '';
         this.notifyRaw(response.error?.reason ?? 'Check-in failed.', true);
+      },
+    });
+  }
+
+  checkExternalCode(): void {
+    const code = this.externalCode.trim();
+    if (!code) return;
+    this.api.externalCodeCheckin(this.id(), code).subscribe({
+      next: (result) => {
+        this.externalCode = '';
+        if (result.isValid) {
+          this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
+          this.reload(this.id());
+        } else {
+          this.notifyRaw(`✗ ${result.reason ?? ''}`, true);
+        }
+      },
+      error: (response) => {
+        this.externalCode = '';
+        this.notifyRaw(response.error?.reason ?? this.i18n.t('checkin.failed'), true);
       },
     });
   }

@@ -422,7 +422,7 @@ export interface ResourceAccess {
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
-export type CheckinMethod = 'Manual' | 'Qr';
+export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode';
 
 export interface AttendanceSession {
   id: string;
