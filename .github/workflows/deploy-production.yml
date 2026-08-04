@@ -50,7 +50,7 @@ jobs:
       - name: Bundle frontend into wwwroot
         run: |
           New-Item -ItemType Directory -Force -Path ./publish/wwwroot | Out-Null
-          Copy-Item -Recurse -Force web/dist/teacheros-web/browser/* ./publish/wwwroot/
+          Copy-Item -Recurse -Force web/dist/muthabr-web/browser/* ./publish/wwwroot/
         shell: pwsh
 
       # NOTE: no `dotnet ef database update` step — the app applies migrations
