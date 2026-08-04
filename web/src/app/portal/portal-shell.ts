@@ -13,7 +13,7 @@ import { ThemeService } from '../core/theme';
   template: `
     <div class="pshell">
       <header class="topbar no-print">
-        <div class="logo">Teacher<span>OS</span></div>
+        <div class="logo">{{ 'app.name' | t }}</div>
         <nav>
           <a routerLink="/portal" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active">{{ 'sportal.home' | t }}</a>
           <a routerLink="/portal/lessons" routerLinkActive="active">{{ 'sportal.myLessons' | t }}</a>
@@ -54,7 +54,6 @@ import { ThemeService } from '../core/theme';
       flex-wrap: wrap;
     }
     .logo { font-size: 1.15rem; font-weight: 800; color: var(--side-ink-strong); }
-    .logo span { color: var(--side-accent); }
     nav { display: flex; gap: 0.3rem; flex: 1; flex-wrap: wrap; }
     nav a { color: var(--side-ink); padding: 0.4rem 0.8rem; border-radius: var(--radius-sm); font-weight: 550; font-size: 0.93rem; }
     nav a:hover { background: var(--side-hover); }
