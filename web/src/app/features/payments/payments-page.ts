@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PaymentsApi, StudentsApi } from '../../core/api.services';
+import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -51,7 +52,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
                 @for (entry of list; track entry.studentId) {
                   <tr>
                     <td>
-                      <a [routerLink]="['/students', entry.studentId, 'edit']">{{ entry.studentName }}</a>
+                      <a [routerLink]="['/students', entry.studentId, 'edit']">{{ i18n.name(entry.studentName, entry.studentNameAr) }}</a>
                       @if (perSessionDue(entry); as due) {
                         <span class="badge badge-warn perses">{{ 'pay.perSessionDue' | t }} · {{ due }}</span>
                       }
@@ -81,7 +82,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             @for (student of students(); track student.id) {
               <label class="pick-row">
                 <input type="checkbox" [checked]="selected().has(student.id)" (change)="toggle(student.id)" />
-                {{ student.fullName }}
+                {{ i18n.name(student.fullName, student.fullNameAr) }}
               </label>
             }
           </div>
@@ -141,7 +142,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
           <tbody>
             @for (tx of r.items; track tx.id) {
               <tr>
-                <td>{{ tx.studentName }}</td>
+                <td>{{ i18n.name(tx.studentName, tx.studentNameAr) }}</td>
                 <td>{{ tx.amount }} {{ tx.currencyCode }}</td>
                 <td>{{ tx.paymentDateUtc | date: 'medium' }}</td>
                 <td>{{ tx.paymentMethod ?? '—' }}</td>
@@ -176,8 +177,9 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
 })
 export class PaymentsPage {
   private readonly api = inject(PaymentsApi);
+  private readonly dialog = inject(DialogService);
   private readonly studentsApi = inject(StudentsApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly overdue = signal<StudentPaymentStatus[] | null>(null);
   protected readonly plans = signal<PaymentPlan[]>([]);
@@ -254,8 +256,13 @@ export class PaymentsPage {
     });
   }
 
-  assignAll(plan: PaymentPlan): void {
-    if (!confirm(this.i18n.t('pay.assignAllConfirm').replace('{plan}', plan.name))) return;
+  async assignAll(plan: PaymentPlan): Promise<void> {
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('pay.assignAll'),
+      message: this.i18n.t('pay.assignAllConfirm').replace('{plan}', plan.name),
+      confirmText: this.i18n.t('pay.assignAll'),
+    });
+    if (!confirmed) return;
     this.busy.set(true);
     this.api.subscribeAll(plan.id).subscribe({
       next: (result) => {

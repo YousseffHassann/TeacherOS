@@ -1,4 +1,4 @@
-# TeacherOS — Student Manual · دليل الطالب
+# Muthabr — Student Manual · دليل الطالب
 
 *English first, العربية بالأسفل.*
 

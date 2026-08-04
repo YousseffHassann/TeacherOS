@@ -1,4 +1,4 @@
-# Deploying TeacherOS to shared Windows hosting (FTP)
+# Deploying Muthabr to shared Windows hosting (FTP)
 
 The staging pipeline (`.github/workflows/deploy-stg.yml`) builds the API and the
 Angular frontend into **one IIS site** — the SPA is served from the API's
@@ -119,16 +119,183 @@ only what changed.
 
 - `https://yoursite/health` → `Healthy` proves app + DB.
 - The site root serves the login page; register the first tenant from `/login`.
-- Check the panel's log/`logs/teacheros-*.log` if anything 500s — Serilog
+- Check the panel's log/`logs/muthabr-*.log` if anything 500s — Serilog
   writes rolling files next to the app.
 
 ## Caveats
 
-- The dev **license serial** in `appsettings.json` expires 2026-10-05; issue a
-  production serial before then (License section can also be overridden via the
-  `APPSETTINGS_PRODUCTION` secret).
+- Centers pay a **monthly platform subscription** (30-day trial at approval, 7-day
+  grace, then 402s). Record manual payments in **Admin → Centers**, or configure the
+  platform's own Paymob account under `PlatformBilling` (overridable via the
+  `APPSETTINGS_PRODUCTION` secret) to let teachers renew in-app.
 - Uploaded lesson files live in `storage/` next to the app. The `app_offline`
   deploy flow does not delete server-side files, so they survive deploys — but
   they are **not** in your backups unless the host backs up the site folder.
 - FTP on port 21 is plaintext; if the host offers FTPS, change `protocol: ftp`
   to `protocol: ftps` in both deploy steps.
+- **Office → PDF viewing is not available on shared hosting.** Rendering uploaded
+  Word/PowerPoint into a viewable PDF needs LibreOffice installed on the host and
+  the ability to spawn processes — neither is possible on MonsterASP/SmartASP
+  shared plans. The feature is best-effort and fails safe: those uploads still
+  succeed and the viewer falls back to the download/iframe behaviour. Set
+  `DocumentConversion__Enabled=false` (App Settings / `APPSETTINGS_PRODUCTION`)
+  to skip the doomed conversion attempt and its log noise. To actually enable it,
+  deploy the Docker image instead (see §5) — a host where LibreOffice + Arabic
+  fonts are installed, run with no network egress / least privilege (it parses
+  untrusted documents — SSRF risk). PDFs uploaded directly are unaffected and view
+  normally everywhere.
+
+## 5. Deploying with Docker (Word/PowerPoint viewing supported)
+
+Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —
+viewing uploaded Word/PowerPoint in-app needs headless LibreOffice, which needs a
+host you control. The repo's `Dockerfile` builds one self-contained image that
+bundles the API, the Angular SPA, **and** LibreOffice with Arabic fonts, so
+`.docx/.pptx` render to PDF with correctly shaped, right-to-left Arabic. (Missing
+Arabic fonts on the conversion host are exactly what produce the "disconnected /
+reversed letters" symptom; `fonts-noto-core` in the image fixes it.)
+
+Any Docker-capable host works: a small VPS (Hetzner/DigitalOcean), or a container
+platform (Render, Railway, Fly.io, Azure Container Apps). You still need a reachable
+SQL Server — your MonsterASP MSSQL database works, or a managed one.
+
+### Build & run
+
+```bash
+docker build -t muthabr .
+
+docker run -d --name muthabr -p 8080:8080 \
+  -e ConnectionStrings__Default="Server=SQL_HOST,1433;Database=DB;User Id=U;Password=P;TrustServerCertificate=True;Encrypt=True" \
+  -e Jwt__SigningKey="GENERATE-A-RANDOM-64-CHAR-SECRET" \
+  -e Seed__AdminEmail="you@yourdomain.com" \
+  -e Seed__AdminPassword="A-STRONG-UNIQUE-PASSWORD" \
+  -e App__PublicWebUrl="https://yoursite.example.com" \
+  -e Cors__AllowedOrigins__0="https://yoursite.example.com" \
+  -v muthabr-storage:/app/storage \
+  muthabr
+```
+
+- Config is supplied as environment variables (ASP.NET Core maps `Section__Key`);
+  no `appsettings.Production.json` needed. The same production guards apply — the
+  app refuses to boot with the development JWT key / SQL / seed password.
+- **Mount a volume at `/app/storage`** (as above). Uploaded lesson files — and the
+  rendered PDFs — live there; without a volume they vanish on every redeploy.
+- The app applies EF migrations on startup, so the first request migrates the DB.
+- `https://yourhost:8080/health` should report `Healthy`. Put TLS (the platform's
+  edge, or a reverse proxy) in front of port 8080.
+
+### Office→PDF conversion knobs (optional)
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `DocumentConversion__Enabled` | `true` | Master switch for Office→PDF. |
+| `DocumentConversion__MaxConcurrentConversions` | `2` | Simultaneous LibreOffice processes. Raise only with spare RAM. |
+| `DocumentConversion__QueueTimeoutSeconds` | `30` | How long an upload waits for a slot before falling back to storing the original. |
+| `DocumentConversion__MaxSourceBytes` | `41943040` | Documents above this (40 MB) skip conversion. |
+| `DocumentConversion__TimeoutSeconds` | `120` | Kill a single conversion after this long. |
+
+### Security note
+
+LibreOffice parses untrusted uploaded documents and resolves external references,
+so the conversion is an SSRF / untrusted-parser surface. Run the container with **no
+outbound network egress** where possible (or an egress allowlist), and behind least
+privilege. Uploads are staff-only, but the host is multi-tenant, so this matters.
+
+### Verifying Arabic conversion
+
+The image is built to shape Arabic correctly; to confirm on your host:
+
+```bash
+docker run --rm muthabr sh -c 'fc-list :lang=ar family | sort -u'   # lists Noto Arabic faces
+```
+
+Then upload an Arabic `.docx`/`.pptx` to a lesson and open it — the pages should
+render in-app with joined, right-to-left Arabic. A PDF exported from Word also
+works everywhere and needs none of this.
+
+## 6. Office→PDF on shared hosting via an external Gotenberg service (recommended for MonsterASP)
+
+You don't have to move the whole app to get `.pptx`/`.docx` viewing. Keep Muthabr
+(and its database and uploaded files) on MonsterASP, and run only a small **stateless**
+conversion service elsewhere. The app POSTs the file to it and stores the returned PDF;
+the pdf.js viewer shows it. Because the service holds no data, a free host is a perfect
+fit — no persistent disk, no database, scale-to-zero is fine.
+
+The service is [Gotenberg](https://gotenberg.dev) — it wraps LibreOffice and shapes
+Arabic correctly out of the box (verified: an Arabic `.pptx` converts to joined,
+right-to-left Arabic).
+
+### 1. Deploy Gotenberg to a free host
+
+Deploy the public image **`gotenberg/gotenberg:8`** (port `3000`). It's a plain Docker
+image, so any container platform works — e.g. Render (New → Web Service → Deploy an
+existing image), Koyeb, Fly.io, or Google Cloud Run. No build step, no volume.
+
+Because Gotenberg has no auth by default, don't leave it wide open:
+- Prefer a platform where you can enable basic auth / an access rule, **or**
+- run Gotenberg with basic auth and give the app the credentials (below).
+
+Note free tiers spin down when idle, so the **first** conversion after a quiet period
+may take ~30–60s (cold start); subsequent ones are fast.
+
+### 2. Point MonsterASP at it
+
+Add to the site's config (App Settings, or the `APPSETTINGS_PRODUCTION` secret):
+
+```json
+{
+  "DocumentConversion": {
+    "Enabled": true,
+    "ServiceUrl": "https://your-gotenberg.onrender.com",
+    "ServiceUsername": "",
+    "ServicePassword": ""
+  }
+}
+```
+
+Set `ServiceUsername`/`ServicePassword` only if your Gotenberg requires basic auth. When
+`ServiceUrl` is set the app converts over HTTP (no local LibreOffice needed); when it's
+blank the app falls back to spawning local LibreOffice (the Docker path in §5). Either way,
+conversion is best-effort — if the service is unreachable, the upload still succeeds and the
+viewer falls back to the download.
+
+### 3. Test
+
+Upload an Arabic `.pptx`/`.docx` to a lesson and open it — it should render in-app as a PDF
+with correct Arabic. `MaxSourceBytes` (40 MB) and `TimeoutSeconds` still apply.
+
+## 7. Office→PDF with no server at all — CloudConvert (works on MonsterASP, no card)
+
+If you can't (or won't) run any container — e.g. free container hosts want a card — use
+CloudConvert's hosted API instead. There's nothing to deploy: the app makes an outbound
+call to convert each Office file. CloudConvert renders with a full font set, so Arabic is
+correct. Trade-off: documents are sent to a third party (and deleted after conversion), and
+the free plan is limited (~25 conversions/day — plenty for a tutoring centre).
+
+### 1. Get a free API key
+
+1. Sign up at [cloudconvert.com](https://cloudconvert.com) (free account — no card for the
+   free plan; if signup ever asks for one, tell me and we'll switch providers).
+2. Dashboard → **Authorizations / API Keys** → **Create API Key** with the scopes
+   `task.read` and `task.write`. Copy the key.
+
+### 2. Tell MonsterASP the key
+
+Add to the `APPSETTINGS_PRODUCTION` secret (GitHub → repo → Settings → Secrets → Actions):
+
+```json
+"DocumentConversion": {
+  "Enabled": true,
+  "CloudConvertApiKey": "YOUR_CLOUDCONVERT_API_KEY"
+}
+```
+
+`CloudConvertApiKey` takes precedence over `ServiceUrl` (Gotenberg) and local LibreOffice, so
+this is all you set. Conversion stays best-effort — if CloudConvert is unreachable or the
+daily limit is hit, the upload still succeeds and the file falls back to download.
+
+### 3. Redeploy, then re-upload
+
+Trigger **Actions → "Deploy to MonsterASP.NET via FTPS" → Run workflow** to push the new
+config. Then **upload a fresh `.pptx`/`.docx`** — conversion runs at upload time, so files
+uploaded before this was configured won't have a PDF and will still download.

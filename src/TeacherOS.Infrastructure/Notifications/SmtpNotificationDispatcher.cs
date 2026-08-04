@@ -22,7 +22,7 @@ public sealed class SmtpOptions
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public string FromAddress { get; set; } = "no-reply@teacheros.local";
-    public string FromName { get; set; } = "TeacherOS";
+    public string FromName { get; set; } = "Muthabr | مثابر";
 }
 
 /// <summary>

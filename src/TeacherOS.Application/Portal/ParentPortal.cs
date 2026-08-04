@@ -1,5 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
@@ -11,6 +13,7 @@ using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Portal;
 
@@ -27,8 +30,12 @@ public sealed class ParentPortalService(
     IRepository<User> users,
     IRepository<Role> roles,
     IRepository<UserRole> userRoles,
+    IRepository<Tenant> tenants,
     IUnitOfWork unitOfWork,
     IPasswordHasherService passwordHasher,
+    IWhatsAppSender whatsApp,
+    IOptions<AppOptions> appOptions,
+    ILogger<ParentPortalService> logger,
     IValidator<CreatePortalAccountRequest> validator) : IParentPortalService
 {
     public async Task<PortalAccountDto> CreateAccountAsync(
@@ -60,7 +67,83 @@ public sealed class ParentPortalService(
 
         parent.UserId = user.Id;
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Best-effort: WhatsApp the parent their login. The plaintext password is only
+        // available here (never stored), so this is the one chance to send it. A failed
+        // or unconfigured send must never fail the account creation.
+        await SendCredentialsViaWhatsAppAsync(parent, email, request.Password, ct);
+
         return new PortalAccountDto(parent.Id, email, true);
+    }
+
+    /// <summary>
+    /// Sends the just-created parent their portal login (username + password) over WhatsApp.
+    /// Recipient number comes from the parent profile; the center's own Green-API instance
+    /// wins, with the server-level instance as a fallback (mirrors the notification dispatcher).
+    /// The actual send is detached so a slow gateway never delays the HTTP response.
+    /// </summary>
+    private async Task SendCredentialsViaWhatsAppAsync(
+        Parent parent, string email, string password, CancellationToken ct)
+    {
+        try
+        {
+            var countryCode = appOptions.Value.DefaultPhoneCountryCode;
+            var digits = WhatsAppLink.TryNormalize(parent.PhoneNumber, countryCode);
+            if (digits is null)
+            {
+                logger.LogInformation(
+                    "Parent {ParentId} has no usable phone number; skipping WhatsApp portal credentials", parent.Id);
+                return;
+            }
+
+            var tenant = await tenants.Query()
+                .Where(t => t.Id == parent.TenantId)
+                .Select(t => new { t.Name, t.WhatsAppIdInstance, t.WhatsAppApiToken })
+                .FirstOrDefaultAsync(ct);
+
+            var hasTenantInstance = !string.IsNullOrWhiteSpace(tenant?.WhatsAppIdInstance)
+                && !string.IsNullOrWhiteSpace(tenant?.WhatsAppApiToken);
+            if (!hasTenantInstance && !whatsApp.IsConfigured)
+            {
+                logger.LogInformation(
+                    "WhatsApp is not configured for tenant {TenantId}; skipping portal credentials for parent {ParentId}",
+                    parent.TenantId, parent.Id);
+                return;
+            }
+
+            var centerName = string.IsNullOrWhiteSpace(tenant?.Name) ? "مثابر" : tenant!.Name;
+            var loginUrl = appOptions.Value.PublicWebUrl;
+            var text =
+                $"مرحبًا {parent.FirstName}، تم إنشاء حساب ولي الأمر الخاص بك في {centerName}.\n" +
+                $"رابط الدخول: {loginUrl}\n" +
+                $"اسم المستخدم: {email}\n" +
+                $"كلمة المرور: {password}\n\n" +
+                $"Hello {parent.FirstName}, your parent portal account at {centerName} is ready.\n" +
+                $"Login: {loginUrl}\n" +
+                $"Username: {email}\n" +
+                $"Password: {password}";
+
+            var idInstance = hasTenantInstance ? tenant!.WhatsAppIdInstance : null;
+            var apiToken = hasTenantInstance ? tenant!.WhatsAppApiToken : null;
+            var parentId = parent.Id;
+
+            // Detached from the request: only captured values (and the singleton sender) cross
+            // the boundary, and the request's token must not cancel a send that outlives it.
+            _ = Task.Run(async () =>
+            {
+                var ok = idInstance is not null
+                    ? await whatsApp.SendAsync(idInstance, apiToken!, digits, text, CancellationToken.None)
+                    : await whatsApp.SendAsync(digits, text, CancellationToken.None);
+                logger.LogInformation(
+                    "Portal credentials WhatsApp to parent {ParentId}: {Result}", parentId, ok ? "sent" : "failed");
+            }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "Failed to dispatch portal-credentials WhatsApp for parent {ParentId}; account creation is unaffected",
+                parent.Id);
+        }
     }
 
     public async Task<PortalAccountDto> GetAccountStatusAsync(Guid parentId, CancellationToken ct = default)
@@ -83,12 +166,15 @@ public sealed class ParentPortalService(
 public sealed record ChildOverviewDto(
     Guid StudentId,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     StudentAttendanceSummaryDto Attendance,
     int MissingAssignments,
     decimal? AverageGradePercent,
     IReadOnlyList<GradeEntryDto> LatestGrades,
-    int OverduePayments); // payments land in Phase 6; shape is stable already
+    int OverduePayments,
+    decimal OutstandingBalance,
+    bool CanPayOnline);
 
 public sealed record ParentDashboardDto(string ParentName, IReadOnlyList<ChildOverviewDto> Children);
 
@@ -111,10 +197,12 @@ public sealed class ParentPortalQueries(
     IAttendanceService attendanceService,
     IGradeService gradeService,
     IPaymentService paymentService,
+    IPaymobConfigService paymobConfig,
     ICurrentUser currentUser) : IParentPortalQueries
 {
     public async Task<ParentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
     {
+        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
         var parent = await parents.Query()
             .FirstOrDefaultAsync(p => p.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No parent profile is linked to this account.", "لا يوجد ملف ولي أمر مرتبط بهذا الحساب."));
@@ -136,10 +224,12 @@ public sealed class ParentPortalQueries(
             var payments = await paymentService.GetStudentStatusAsync(studentId, ct);
 
             children.Add(new ChildOverviewDto(
-                student.Id, student.FullName, student.GradeLevel,
+                student.Id, student.FullName, student.FullNameAr, student.GradeLevel,
                 attendance, missing, grades.AveragePercent,
                 grades.Entries.Take(5).ToList(),
-                OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0)));
+                OverduePayments: payments.Subscriptions.Count(s => s.Balance > 0),
+                OutstandingBalance: payments.Balance,
+                CanPayOnline: canPayOnline));
         }
 
         return new ParentDashboardDto(parent.FullName, children);

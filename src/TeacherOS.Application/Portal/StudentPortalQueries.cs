@@ -16,11 +16,15 @@ namespace TeacherOS.Application.Portal;
 
 public sealed record StudentDashboardDto(
     string StudentName,
+    string? StudentNameAr,
     int PendingAssignments,
     int UpcomingExams,
     int PublishedLessons,
     decimal? AverageGradePercent,
-    StudentAttendanceSummaryDto Attendance);
+    StudentAttendanceSummaryDto Attendance,
+    decimal OutstandingBalance,
+    string CurrencyCode,
+    bool CanPayOnline);
 
 public sealed record MyAssignmentDto(
     Guid Id, string Title, string CourseTitle, string? Instructions,
@@ -65,6 +69,7 @@ public sealed class StudentPortalQueries(
     ICurrentUser currentUser,
     IStudentQrCodeService qrCodes,
     IPaymentService payments,
+    IPaymobConfigService paymobConfig,
     IClock clock) : IStudentPortalQueries
 {
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
@@ -75,15 +80,21 @@ public sealed class StudentPortalQueries(
         var lessonsCount = (await GetMyLessonsAsync(ct)).Count;
         var grades = await gradeService.GetStudentSummaryAsync(student.Id, ct);
         var attendance = await attendanceService.GetStudentSummaryAsync(student.Id, ct);
+        var status = await payments.GetStudentStatusAsync(student.Id, ct);
+        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
         var now = clock.UtcNow;
 
         return new StudentDashboardDto(
             student.FullName,
+            student.FullNameAr,
             myAssignments.Count(a => a.MyStatus == "Missing"),
             myExams.Count(e => e.MyStatus == "NotStarted" && (e.AvailableToUtc is null || e.AvailableToUtc > now)),
             lessonsCount,
             grades.AveragePercent,
-            attendance);
+            attendance,
+            status.Balance,
+            "EGP",
+            canPayOnline);
     }
 
     public async Task<IReadOnlyList<LessonListItemDto>> GetMyLessonsAsync(CancellationToken ct = default)
@@ -96,7 +107,9 @@ public sealed class StudentPortalQueries(
 
         var query = lessons.Query()
             .Where(l => l.IsPublished &&
-                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)));
+                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
+                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
+                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))));
 
         // Payment lapsed: only the lessons from the paid period stay accessible.
         if (paidThrough is { } limit && clock.UtcNow > limit)
@@ -106,7 +119,9 @@ public sealed class StudentPortalQueries(
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count))
+                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
+                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
             .ToListAsync(ct);
     }
 
@@ -122,13 +137,17 @@ public sealed class StudentPortalQueries(
 
         var dto = await lessons.Query()
             .Where(l => l.Id == lessonId && l.IsPublished &&
-                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)))
+                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
+                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
+                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
             .Select(l => new LessonDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder)).ToList()))
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList(),
+                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
             .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException(nameof(Lesson), lessonId);
     }

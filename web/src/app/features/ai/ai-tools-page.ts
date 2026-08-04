@@ -211,7 +211,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
             <label>{{ 'ai.student' | t }}</label>
             <select [(ngModel)]="pm.studentId">
               <option value="" disabled>{{ 'pay.selectStudent' | t }}</option>
-              @for (s of students(); track s.id) { <option [value]="s.id">{{ s.fullName }}</option> }
+              @for (s of students(); track s.id) { <option [value]="s.id">{{ i18n.name(s.fullName, s.fullNameAr) }}</option> }
             </select>
           </div>
           <div class="field">
@@ -339,7 +339,7 @@ export class AiToolsPage {
   private readonly groupsApi = inject(GroupsApi);
   private readonly studentsApi = inject(StudentsApi);
   private readonly router = inject(Router);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly tabs: AiTab[] = ['exam', 'homework', 'summary', 'parent', 'history'];
   protected readonly allQuestionTypes = ['Mcq', 'TrueFalse', 'ShortAnswer', 'Essay'];

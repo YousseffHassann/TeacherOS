@@ -137,6 +137,44 @@ public class AttendanceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExternalCodeCheckin_MarksPresent_WithExternalCodeMethod()
+    {
+        var student = _students[0];
+        student.ExternalCode = "STU-1042";
+        _db.Context.SaveChanges();
+        var session = await NewSession();
+
+        var result = await _service.ExternalCodeCheckinAsync(session.Id, "  STU-1042  ");
+
+        Assert.True(result.IsValid);
+        Assert.True(result.Marked);
+        Assert.Equal(student.Id, result.StudentId);
+
+        var entry = (await _service.GetSessionAsync(session.Id)).Roster
+            .Single(r => r.StudentId == student.Id);
+        Assert.Equal(AttendanceStatus.Present, entry.Status);
+        Assert.Equal(CheckinMethod.ExternalCode, entry.Method);
+    }
+
+    [Fact]
+    public async Task ExternalCodeCheckin_UnknownOrDuplicateCode_WritesNothing()
+    {
+        var session = await NewSession();
+
+        var unknown = await _service.ExternalCodeCheckinAsync(session.Id, "MISSING");
+        Assert.False(unknown.IsValid);
+
+        _students[0].ExternalCode = "DUPLICATE";
+        _students[1].ExternalCode = "DUPLICATE";
+        _db.Context.SaveChanges();
+
+        var duplicate = await _service.ExternalCodeCheckinAsync(session.Id, "DUPLICATE");
+        Assert.False(duplicate.IsValid);
+        Assert.Contains("more than one student", duplicate.Reason);
+        Assert.Empty(_db.Context.AttendanceRecords);
+    }
+
+    [Fact]
     public async Task QrCheckin_StudentNotEnrolled_IsRejected()
     {
         var outsider = new Student

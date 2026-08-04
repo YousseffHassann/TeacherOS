@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { TPipe } from '../core/i18n';
 import { Lesson, LessonListItem, LessonResource } from '../core/models';
+import { LessonComments } from '../features/lessons/lesson-comments';
 import { ProtectedPlayer } from '../features/lessons/protected-player';
 
 @Component({
@@ -52,7 +53,7 @@ export class PortalLessonsPage {
 
 @Component({
   selector: 'app-portal-lesson-view',
-  imports: [RouterLink, TPipe, ProtectedPlayer],
+  imports: [RouterLink, TPipe, ProtectedPlayer, LessonComments],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -97,11 +98,14 @@ export class PortalLessonsPage {
             <app-protected-player
               [resourceId]="resource.id"
               [resourceType]="resource.resourceType"
+              [pdfPreview]="resource.pdfPreview"
               [fileName]="resource.fileName"
             />
           </div>
         }
       </div>
+
+      <app-lesson-comments [lessonId]="l.id" />
     } @else {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }

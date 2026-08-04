@@ -32,7 +32,7 @@ public sealed record GradeSubmissionRequest(decimal Score, string? Feedback);
 
 /// <summary>One roster row on the grading screen: every targeted student, submitted or not.</summary>
 public sealed record SubmissionRosterEntry(
-    Guid StudentId, string StudentName, Guid? SubmissionId,
+    Guid StudentId, string StudentName, string? StudentNameAr, Guid? SubmissionId,
     DateTime? SubmittedAtUtc, SubmissionStatus? Status, string? TextAnswer,
     decimal? Score, string? Feedback);
 
@@ -140,7 +140,7 @@ public sealed class AssignmentService(
             ?? throw new NotFoundException(nameof(Assignment), assignmentId);
 
         var targeted = await TargetedStudentsQuery(assignment)
-            .Select(s => new { s.Id, Name = s.FirstName + " " + s.LastName })
+            .Select(s => new { s.Id, Name = s.FirstName + " " + s.LastName, NameAr = s.FirstNameAr + " " + s.LastNameAr })
             .OrderBy(s => s.Name)
             .ToListAsync(ct);
 
@@ -149,9 +149,9 @@ public sealed class AssignmentService(
             .ToDictionaryAsync(s => s.StudentId, ct);
 
         return targeted.Select(s => submitted.TryGetValue(s.Id, out var sub)
-                ? new SubmissionRosterEntry(s.Id, s.Name, sub.Id, sub.SubmittedAtUtc, sub.Status,
+                ? new SubmissionRosterEntry(s.Id, s.Name, s.NameAr, sub.Id, sub.SubmittedAtUtc, sub.Status,
                     sub.TextAnswer, sub.Score, sub.Feedback)
-                : new SubmissionRosterEntry(s.Id, s.Name, null, null, null, null, null, null))
+                : new SubmissionRosterEntry(s.Id, s.Name, s.NameAr, null, null, null, null, null, null))
             .ToList();
     }
 

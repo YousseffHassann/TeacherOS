@@ -1,11 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { LicenseApi } from '../core/api.services';
+import { BillingApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { ThemeService } from '../core/theme';
-import { LicenseStatus } from '../core/models';
+import { SubscriptionState } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
 
 @Component({
@@ -42,9 +43,21 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/attendance" routerLinkActive="active">{{ 'nav.attendance' | t }}</a>
           <a routerLink="/checkin" routerLinkActive="active">{{ 'nav.checkin' | t }}</a>
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
+          @if (auth.hasRole('Teacher', 'CenterAdmin')) {
+            <a routerLink="/settings/payments" routerLinkActive="active">{{ 'nav.onlinePayments' | t }}</a>
+            <a routerLink="/billing" routerLinkActive="active">{{ 'nav.billing' | t }}</a>
+          }
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
-          <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }} ✨</a>
+          <a routerLink="/messages" routerLinkActive="active">
+            {{ 'nav.messages' | t }}
+            @if (chatUnread.count() > 0) {
+              <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
+          <a routerLink="/assistant" routerLinkActive="active">{{ 'nav.assistant' | t }} ✨</a>
+          <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }}</a>
+          <a routerLink="/knowledge" routerLinkActive="active">{{ 'nav.knowledge' | t }}</a>
           <a routerLink="/question-bank" routerLinkActive="active">{{ 'nav.questionBank' | t }}</a>
           <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
           @if (auth.hasRole('PlatformAdmin')) {
@@ -61,22 +74,24 @@ import { NotificationBell } from '../core/notification-bell';
             </button>
             <app-notification-bell />
           </div>
-          <div class="user-name">{{ auth.user()?.fullName }}</div>
+          <div class="user-name">{{ auth.displayName() }}</div>
           <div class="user-roles muted">{{ auth.user()?.roles?.join(', ') }}</div>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>
       </aside>
 
       <main class="content">
-        @if (license(); as lic) {
-          @if (!lic.isValid) {
+        @if (subscription(); as sub) {
+          @if (sub.state !== 'Active') {
             <div class="alert alert-danger no-print">
-              {{ 'license.problem' | t }} {{ lic.failureReason }} {{ 'license.rejecting' | t }}
+              {{ 'billing.expiredBanner' | t }}
+              <a routerLink="/billing">{{ 'billing.renewNow' | t }}</a>
             </div>
-          } @else if (lic.daysRemaining <= 14) {
+          } @else if (sub.daysRemaining <= 14) {
             <div class="alert alert-warn no-print">
-              {{ 'license.expires' | t }} {{ lic.expiresAtUtc | date: 'mediumDate' }}
-              ({{ lic.daysRemaining }} {{ 'license.daysLeft' | t }}
+              {{ 'billing.expiresBanner' | t }} {{ sub.paidUntilUtc | date: 'mediumDate' }}
+              ({{ sub.daysRemaining }} {{ 'billing.daysLeft' | t }})
+              <a routerLink="/billing">{{ 'billing.renewNow' | t }}</a>
             </div>
           }
         }
@@ -111,6 +126,11 @@ import { NotificationBell } from '../core/notification-bell';
       background: linear-gradient(135deg, var(--brand), var(--brand-2));
       color: #fff;
       box-shadow: var(--shadow-1);
+    }
+    .nav-dot {
+      background: var(--danger); color: #fff; border-radius: 999px;
+      font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.4rem;
+      margin-inline-start: 0.35rem; vertical-align: middle;
     }
     .sidebar-footer { border-top: 1px solid var(--side-line); padding-top: 1rem; display: grid; gap: 0.35rem; }
     .footer-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
@@ -165,12 +185,19 @@ export class ShellLayout {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
-  private readonly licenseApi = inject(LicenseApi);
+  protected readonly chatUnread = inject(ChatUnread);
+  private readonly billingApi = inject(BillingApi);
 
-  protected readonly license = signal<LicenseStatus | null>(null);
+  protected readonly subscription = signal<SubscriptionState | null>(null);
   protected readonly menuOpen = signal(false);
 
   constructor() {
-    this.licenseApi.status().subscribe((status) => this.license.set(status));
+    // The banner concerns the center's subscription; platform admins have no center.
+    if (this.auth.hasRole('Teacher', 'CenterAdmin')) {
+      this.billingApi
+        .subscription()
+        .subscribe((status) => this.subscription.set(status.subscription));
+    }
+    this.chatUnread.init();
   }
 }

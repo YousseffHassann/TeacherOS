@@ -1,12 +1,17 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Academics;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Ai.Assistant;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
+using TeacherOS.Application.Billing;
 using TeacherOS.Application.Dashboard;
+using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Messaging;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Parents;
 using TeacherOS.Application.Payments;
@@ -29,11 +34,16 @@ public static class DependencyInjection
         services.AddScoped<IStudentQrCodeService, StudentQrCodeService>();
         services.AddScoped<IParentService, ParentService>();
         services.AddScoped<ITeacherDashboardService, TeacherDashboardService>();
+        services.AddScoped<ITeacherStatisticsService, TeacherStatisticsService>();
         services.AddScoped<ISubjectService, SubjectService>();
         services.AddScoped<ICourseService, CourseService>();
         services.AddScoped<IGroupService, GroupService>();
         services.AddScoped<ILessonService, LessonService>();
         services.AddScoped<ILessonResourceService, LessonResourceService>();
+        services.AddScoped<ILessonCommentService, LessonCommentService>();
+        services.AddScoped<IChatService, ChatService>();
+        // Replaced by the SignalR implementation in the API host; no-op elsewhere.
+        services.AddScoped<IChatRealtimeNotifier, NullChatRealtimeNotifier>();
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IAssignmentService, AssignmentService>();
         services.AddScoped<IExamService, ExamService>();
@@ -44,20 +54,53 @@ public static class DependencyInjection
         services.AddScoped<IParentPortalService, ParentPortalService>();
         services.AddScoped<IParentPortalQueries, ParentPortalQueries>();
         services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IPaymobConfigService, PaymobConfigService>();
+        services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<WhatsAppContactsBuilder>();
         services.AddScoped<IWhatsAppSettingsService, WhatsAppSettingsService>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
+        services.AddScoped<IPlatformBillingService, PlatformBillingService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
-        // Extraction uses the keyed question-bank completion provider (e.g. Gemini),
-        // registered in Infrastructure; it falls back to the shared provider when the
-        // dedicated section is absent.
+        services.AddScoped<IStudentImportService, StudentImportService>();
+        services.AddScoped<INameTransliterator, NameTransliterator>();
+        services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
+        services.AddScoped<IKnowledgeAskService, KnowledgeAskService>();
+        services.AddScoped<IAssistantService, AssistantService>();
+        // Replaced by the SignalR implementation in the API host; no-op elsewhere.
+        services.AddScoped<IAssistantProgressNotifier, NullAssistantProgressNotifier>();
+        // Assistant tool catalog — every IAssistantTool here becomes callable from the chat.
+        services.AddScoped<IAssistantTool, ListSubjectsTool>();
+        services.AddScoped<IAssistantTool, CreateSubjectTool>();
+        services.AddScoped<IAssistantTool, ListCoursesTool>();
+        services.AddScoped<IAssistantTool, CreateCourseTool>();
+        services.AddScoped<IAssistantTool, ListGroupsTool>();
+        services.AddScoped<IAssistantTool, CreateGroupTool>();
+        services.AddScoped<IAssistantTool, CreateLessonTool>();
+        services.AddScoped<IAssistantTool, SearchStudentsTool>();
+        services.AddScoped<IAssistantTool, CreateStudentTool>();
+        services.AddScoped<IAssistantTool, EnrollStudentsTool>();
+        services.AddScoped<IAssistantTool, GetStudentImportTool>();
+        services.AddScoped<IAssistantTool, CommitStudentImportTool>();
+        services.AddScoped<IAssistantTool, GenerateExamDraftTool>();
+        services.AddScoped<IAssistantTool, CreateAssignmentDraftTool>();
+        services.AddScoped<IAssistantTool, SendAnnouncementTool>();
+        services.AddScoped<IAssistantTool, RecordPaymentTool>();
+        services.AddScoped<IAssistantTool, GetStudentPaymentStatusTool>();
+        services.AddScoped<IAssistantTool, ListOverduePaymentsTool>();
+        services.AddScoped<IAssistantTool, GetDashboardStatisticsTool>();
+        // Extraction and classification both use the keyed question-bank completion provider
+        // (e.g. Gemini), registered in Infrastructure; it falls back to the shared provider when
+        // the dedicated section is absent. Keeping the whole document pipeline on one dedicated
+        // provider is what stops a large upload from draining the chat/voice/RAG token budget.
         services.AddScoped<IQuestionExtractionService>(sp =>
             new QuestionExtractionService(
                 sp.GetRequiredKeyedService<IAiCompletionProvider>(AiProviderKeys.QuestionBank)));
-        services.AddScoped<IQuestionClassificationService, QuestionClassificationService>();
+        services.AddScoped<IQuestionClassificationService>(sp =>
+            new QuestionClassificationService(
+                sp.GetRequiredKeyedService<IAiCompletionProvider>(AiProviderKeys.QuestionBank)));
         services.AddScoped<IQuestionValidationService, QuestionValidationService>();
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();

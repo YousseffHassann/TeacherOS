@@ -1,5 +1,5 @@
-import { Component, input } from '@angular/core';
-import { TPipe } from '../../core/i18n';
+import { Component, inject, input } from '@angular/core';
+import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppContact } from '../../core/models';
 
 /** Tap-to-send list shown after an announcement/reminder: each row opens
@@ -15,7 +15,7 @@ import { WhatsAppContact } from '../../core/models';
         <ul class="wa-list">
           @for (contact of contacts(); track contact.link) {
             <li>
-              <span>{{ contact.name }} <span class="muted" dir="ltr">{{ contact.phone }}</span></span>
+              <span>{{ i18n.name(contact.name, contact.nameAr) }} <span class="muted" dir="ltr">{{ contact.phone }}</span></span>
               <a class="btn wa-btn" [href]="contact.link" target="_blank" rel="noopener">
                 {{ 'notif.waSend' | t }}
               </a>
@@ -38,5 +38,6 @@ import { WhatsAppContact } from '../../core/models';
   `,
 })
 export class WhatsAppShareList {
+  protected readonly i18n = inject(I18n);
   readonly contacts = input.required<WhatsAppContact[]>();
 }

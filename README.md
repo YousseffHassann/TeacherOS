@@ -1,4 +1,4 @@
-# TeacherOS
+# Muthabr
 
 Multi-tenant SaaS for private teachers and small education centers.
 **Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · EF Core.
@@ -13,13 +13,12 @@ Multi-tenant SaaS for private teachers and small education centers.
 
 ```
 ├── src/
-│   ├── TeacherOS.Domain/           # Entities, enums, domain rules (no dependencies)
-│   ├── TeacherOS.Application/      # Use cases, DTOs, FluentValidation, abstractions (ports)
-│   ├── TeacherOS.Infrastructure/   # EF Core/SQL Server, JWT, ECDSA licensing, QR codes (adapters)
-│   └── TeacherOS.Api/              # Controllers, middleware, composition root
+│   ├── Muthabr.Domain/           # Entities, enums, domain rules (no dependencies)
+│   ├── Muthabr.Application/      # Use cases, DTOs, FluentValidation, abstractions (ports)
+│   ├── Muthabr.Infrastructure/   # EF Core/SQL Server, JWT, QR codes (adapters)
+│   └── Muthabr.Api/              # Controllers, middleware, composition root
 ├── web/                            # Angular 21 SPA (standalone components, signals, zoneless)
-├── tools/TeacherOS.LicenseGen/     # Vendor tool: signs 3-month serial numbers
-├── tests/TeacherOS.UnitTests/      # xUnit: licensing, auth, QR rotation
+├── tests/Muthabr.UnitTests/      # xUnit: billing, auth, QR rotation
 └── docker-compose.yml              # SQL Server 2022
 ```
 
@@ -30,7 +29,7 @@ Multi-tenant SaaS for private teachers and small education centers.
 docker compose up -d
 
 # 2. API (http://localhost:5080, Swagger UI at /swagger)
-dotnet run --project src/TeacherOS.Api
+dotnet run --project src/Muthabr.Api
 
 # 3. SPA (http://localhost:4200)
 cd web && npm start
@@ -42,7 +41,7 @@ Migrations and seed data run automatically at API startup.
 
 | Account | Email | Password |
 |---|---|---|
-| Platform admin | `admin@teacheros.local` | `Admin123!` |
+| Platform admin | `admin@muthabr.local` | `Admin123!` |
 | Demo teacher | `teacher@demo.local` | `Teacher123!` |
 
 ## Security architecture
@@ -60,26 +59,17 @@ Migrations and seed data run automatically at API startup.
   (validation → 400 with field errors, not-found → 404, conflicts → 409); internals never
   leak in 500s.
 
-## Serial-number licensing (3-month renewal)
+## Platform subscription (monthly, per center)
 
-Serials are ECDSA-P256-signed: `TOS1.<payload>.<signature>` where the payload embeds
-customer, issue date and expiry (issue + 3 months). The API ships only the **public key**
-(`License:PublicKey`); serials are minted by the vendor tool holding the private key, so
-customers cannot forge or extend them. `LicenseEnforcementMiddleware` rejects all API
-traffic with a ProblemDetails 403 once the serial expires (health/docs/license-status
-stay reachable), and the SPA shows a renewal banner in the last 14 days.
-
-```bash
-# one-time: create a key pair
-dotnet run --project tools/TeacherOS.LicenseGen -- keygen
-
-# issue a serial valid for 3 months, then paste into appsettings License:SerialNumber
-dotnet run --project tools/TeacherOS.LicenseGen -- issue --private-key <base64> --customer "Center name"
-```
-
-A dev key pair is checked in under `tools/keys/` (gitignored) and a dev serial is wired
-into `appsettings.json`. **Production:** keep the private key offline, ship serials per
-customer, and prefer environment variables / user-secrets for the serial.
+Every center pays Muthabr a monthly fee (this replaced the old serial-number license).
+Approval starts a 30-day free trial; after the paid period plus a 7-day grace window,
+`SubscriptionEnforcementMiddleware` answers 402 for every request from that center's
+users (login, billing, health and the Paymob callbacks stay reachable, so the teacher can
+still sign in and renew). Renewal is either **online** — Paymob hosted checkout on the
+platform's own merchant account (`PlatformBilling:Paymob*` in configuration) — or
+**manual**: the platform admin records an InstaPay/bank payment in **Admin → Centers**,
+which also holds the per-center monthly price. Configuration lives under
+`PlatformBilling` (default price, trial days, grace days, Paymob credentials).
 
 ## Student QR passes (monthly renewal)
 
@@ -122,7 +112,7 @@ page) switches language instantly, persists the choice, and flips the whole docu
 **Validation messages localize too.** The SPA sends `Accept-Language` with every request;
 the API's request-localization pipeline makes FluentValidation answer in Arabic (built-in
 language pack + an Arabic display-name map in
-[ValidationLocalization.cs](src/TeacherOS.Api/Infrastructure/ValidationLocalization.cs))
+[ValidationLocalization.cs](src/Muthabr.Api/Infrastructure/ValidationLocalization.cs))
 and ProblemDetails titles follow suit. Custom rules carry both languages via
 `ValidationMessages.L(en, ar)`.
 
@@ -138,13 +128,13 @@ covers Latin + Arabic).
 ## Tests
 
 ```bash
-dotnet test          # 22 tests: license signature/expiry/tampering, QR rotation, auth flows
+dotnet test          # xUnit suite: billing state machine, QR rotation, auth flows, payments
 ```
 
 ## Roadmap status
 
-**Phase 1 — done:** auth + refresh rotation, tenancy, RBAC, error handling, serial-number
-licensing, monthly student QR passes, student CRUD.
+**Phase 1 — done:** auth + refresh rotation, tenancy, RBAC, error handling, monthly
+per-center platform billing, monthly student QR passes, student CRUD.
 
 **Phase 2 — done:** full parent CRUD + student↔parent linking (with relationship types),
 subjects, course CRUD, group CRUD with capacity + schedule, bulk student enrollment
@@ -210,8 +200,9 @@ guaranteed (tenant isolation, RBAC, validation, ProblemDetails, audit columns):
 
 - **Fail-fast production guards** — the app refuses to boot with
   `ASPNETCORE_ENVIRONMENT=Production` while any development secret is still in place
-  (dev JWT signing key, dev SA password, empty license serial, default admin password),
-  naming each offender. Crashing loudly beats running exposed.
+  (dev JWT signing key, dev SA password, default admin password, or platform-billing
+  checkout enabled without merchant credentials), naming each offender. Crashing loudly
+  beats running exposed.
 - **Transport & headers** — HSTS outside Development, `RequireHttpsMetadata` in
   production, forwarded-headers support for nginx/traefik, and baseline security headers
   on every response (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
@@ -236,12 +227,11 @@ the first four:
 | `Jwt__SigningKey` | random 64+ chars |
 | `ConnectionStrings__Default` | production SQL Server, non-SA login |
 | `Seed__AdminPassword` | strong initial admin password |
-| `License__SerialNumber` | serial issued by `TeacherOS.LicenseGen` |
+| `PlatformBilling__PaymobSecretKey` … | platform Paymob merchant credentials, if online renewal is on (optional) |
 | `ANTHROPIC_API_KEY` | for real AI generation (optional) |
 | `Smtp__Enabled` + `Smtp__Host` … | to turn on email notifications (optional) |
 | `Cors__AllowedOrigins__0` | your SPA's public origin |
 
 Also: terminate TLS at a reverse proxy (forwarded headers are already honored), back up
-the SQL volume (`teacheros-sql-data`) and the `storage/` directory together, keep the
-license private key offline, and build the SPA with `npm run build` pointing
-`environment.apiUrl` at the public API origin.
+the SQL volume (`muthabr-sql-data`) and the `storage/` directory together, and build
+the SPA with `npm run build` pointing `environment.apiUrl` at the public API origin.

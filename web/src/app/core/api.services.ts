@@ -23,7 +23,13 @@ import {
   MyExam,
   MyNotification,
   ParentDashboard,
+  PayableContext,
+  PaymentInitiation,
   PaymentPlan,
+  PaymentStatusInfo,
+  PaymobEnvironment,
+  PaymobSettings,
+  SavePaymobSettings,
   PaymentTransactionInfo,
   PortalAccount,
   QuestionType,
@@ -38,8 +44,9 @@ import {
   Lesson,
   LessonListItem,
   LessonResource,
-  LicenseStatus,
   PagedResult,
+  PlatformCheckout,
+  TenantSubscription,
   Parent,
   QrCheckinResult,
   QrSessionCheckinResult,
@@ -52,13 +59,26 @@ import {
   StudentListItem,
   StudentQrCode,
   Subject,
+  AskableCourse,
+  AskResult,
+  AssistantThread,
+  StudentImportBatch,
+  StudentImportRow,
+  ConversationSummary,
+  KnowledgeDocumentInfo,
   TeacherDashboard,
+  TeacherStatistics,
   WhatsAppSettings,
   DocumentUpload,
   QuestionSummary,
   QuestionDetail,
   QuestionSearchFilters,
+  CreateQuestionPayload,
   GenerateExamRequest,
+  Conversation,
+  ConversationListItem,
+  ChatMessage,
+  LessonComment,
 } from './models';
 
 export interface StudentParentLinkPayload {
@@ -157,6 +177,19 @@ export class StudentsApi {
   createPortalAccount(id: string, email: string, password: string): Observable<PortalAccount> {
     return this.http.post<PortalAccount>(`${this.base}/${id}/portal-account`, { email, password });
   }
+
+  /** Resets the password to the student's phone number and messages the login over WhatsApp. */
+  sendCredentials(id: string): Observable<StudentCredentials> {
+    return this.http.post<StudentCredentials>(`${this.base}/${id}/credentials/send`, {});
+  }
+}
+
+/** Result of a send-credentials call. The password appears only in this response so the
+ *  teacher can share it manually when the WhatsApp send did not land. */
+export interface StudentCredentials {
+  email: string;
+  password: string;
+  sentWhatsApp: boolean;
 }
 
 export interface ParentPayload {
@@ -333,6 +366,12 @@ export class AttendanceApi {
     return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
   }
 
+  externalCodeCheckin(sessionId: string, externalCode: string): Observable<QrSessionCheckinResult> {
+    return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/external-code-checkin`, {
+      externalCode,
+    });
+  }
+
   studentSummary(studentId: string): Observable<StudentAttendanceSummary> {
     return this.http.get<StudentAttendanceSummary>(`${this.base}/student/${studentId}`);
   }
@@ -347,6 +386,7 @@ export interface LessonPayload {
   topic: string | null;
   lessonDateUtc: string | null;
   isPublished: boolean;
+  sessions?: { groupId: string; sessionDateUtc: string | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -528,6 +568,24 @@ export class WhatsAppSettingsApi {
 }
 
 @Injectable({ providedIn: 'root' })
+export class PaymobSettingsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/paymob`;
+
+  status(): Observable<PaymobSettings> {
+    return this.http.get<PaymobSettings>(this.base);
+  }
+
+  save(request: SavePaymobSettings): Observable<PaymobSettings> {
+    return this.http.put<PaymobSettings>(this.base, request);
+  }
+
+  clear(env: PaymobEnvironment): Observable<void> {
+    return this.http.delete<void>(this.base, { params: new HttpParams().set('environment', env) });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
 export class StudentPortalApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/student-portal`;
@@ -571,6 +629,27 @@ export class ParentPortalApi {
 
   dashboard(): Observable<ParentDashboard> {
     return this.http.get<ParentDashboard>(`${environment.apiUrl}/parent-portal/dashboard`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PortalPaymentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/portal/payments`;
+
+  /** Student passes no id (resolves self); parent/teacher pass the target student. */
+  context(studentId?: string | null): Observable<PayableContext> {
+    let params = new HttpParams();
+    if (studentId) params = params.set('studentId', studentId);
+    return this.http.get<PayableContext>(`${this.base}/context`, { params });
+  }
+
+  createIntent(studentId: string | null, consentAcknowledged: boolean): Observable<PaymentInitiation> {
+    return this.http.post<PaymentInitiation>(`${this.base}/create-intent`, { studentId, consentAcknowledged });
+  }
+
+  status(reference: string): Observable<PaymentStatusInfo> {
+    return this.http.get<PaymentStatusInfo>(`${this.base}/${reference}/status`);
   }
 }
 
@@ -735,14 +814,139 @@ export class DashboardApi {
   teacher(): Observable<TeacherDashboard> {
     return this.http.get<TeacherDashboard>(`${environment.apiUrl}/dashboard/teacher`);
   }
+
+  teacherStatistics(): Observable<TeacherStatistics> {
+    return this.http.get<TeacherStatistics>(`${environment.apiUrl}/dashboard/teacher/statistics`);
+  }
 }
 
 @Injectable({ providedIn: 'root' })
-export class LicenseApi {
+export class AssistantApi {
   private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/assistant`;
 
-  status(): Observable<LicenseStatus> {
-    return this.http.get<LicenseStatus>(`${environment.apiUrl}/license/status`);
+  conversations(page = 1, pageSize = 30): Observable<PagedResult<ConversationSummary>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<ConversationSummary>>(`${this.base}/conversations`, { params });
+  }
+
+  thread(conversationId: string): Observable<AssistantThread> {
+    return this.http.get<AssistantThread>(`${this.base}/conversations/${conversationId}`);
+  }
+
+  send(conversationId: string | null, text: string): Observable<AssistantThread> {
+    return this.http.post<AssistantThread>(`${this.base}/messages`, { conversationId, text });
+  }
+
+  resolvePending(executionIds: string[], approve: boolean): Observable<AssistantThread> {
+    return this.http.post<AssistantThread>(`${this.base}/pending`, { executionIds, approve });
+  }
+
+  deleteConversation(conversationId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/conversations/${conversationId}`);
+  }
+}
+
+/**
+ * Roster (.xlsx) import. Deliberately its own endpoint rather than part of the assistant API:
+ * the assistant routes are rate-limited to 10/min per user, and uploading, reviewing and
+ * committing would spend three of those per attempt.
+ */
+@Injectable({ providedIn: 'root' })
+export class StudentImportApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/students/imports`;
+
+  upload(file: File): Observable<StudentImportBatch> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<StudentImportBatch>(this.base, form);
+  }
+
+  get(batchId: string): Observable<StudentImportBatch> {
+    return this.http.get<StudentImportBatch>(`${this.base}/${batchId}`);
+  }
+
+  updateRow(batchId: string, rowId: string, row: Partial<StudentImportRow>): Observable<StudentImportBatch> {
+    return this.http.put<StudentImportBatch>(`${this.base}/${batchId}/rows/${rowId}`, {
+      firstName: row.firstName,
+      lastName: row.lastName,
+      firstNameAr: row.firstNameAr,
+      lastNameAr: row.lastNameAr,
+      gradeLevel: row.gradeLevel,
+      gender: row.gender,
+      phoneNumber: row.phoneNumber,
+      externalCode: row.externalCode,
+    });
+  }
+
+  commit(batchId: string, skipRowNumbers: number[] = []): Observable<StudentImportBatch> {
+    return this.http.post<StudentImportBatch>(`${this.base}/${batchId}/commit`, { skipRowNumbers });
+  }
+
+  discard(batchId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${batchId}`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class KnowledgeApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/knowledge`;
+
+  upload(file: File, courseId: string): Observable<KnowledgeDocumentInfo> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('courseId', courseId);
+    return this.http.post<KnowledgeDocumentInfo>(`${this.base}/upload`, form);
+  }
+
+  list(courseId: string): Observable<KnowledgeDocumentInfo[]> {
+    const params = new HttpParams().set('courseId', courseId);
+    return this.http.get<KnowledgeDocumentInfo[]>(this.base, { params });
+  }
+
+  delete(documentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${documentId}`);
+  }
+
+  importFromLessons(courseId: string): Observable<{ imported: number; skipped: number }> {
+    return this.http.post<{ imported: number; skipped: number }>(
+      `${this.base}/import-from-lessons`, { courseId });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class PortalKnowledgeApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/portal/knowledge`;
+
+  courses(): Observable<AskableCourse[]> {
+    return this.http.get<AskableCourse[]>(`${this.base}/courses`);
+  }
+
+  ask(courseId: string, question: string): Observable<AskResult> {
+    return this.http.post<AskResult>(`${this.base}/ask`, { courseId, question });
+  }
+
+  history(take = 20): Observable<AskResult[]> {
+    const params = new HttpParams().set('take', take);
+    return this.http.get<AskResult[]>(`${this.base}/history`, { params });
+  }
+}
+
+/** The center's monthly platform subscription (status + online renewal). */
+@Injectable({ providedIn: 'root' })
+export class BillingApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/billing`;
+
+  subscription(): Observable<TenantSubscription> {
+    return this.http.get<TenantSubscription>(`${this.base}/subscription`);
+  }
+
+  checkout(): Observable<PlatformCheckout> {
+    return this.http.post<PlatformCheckout>(`${this.base}/checkout`, {});
   }
 }
 
@@ -783,6 +987,10 @@ export class QuestionBankApi {
     return this.http.get<QuestionDetail>(`${this.questions}/${id}`);
   }
 
+  createManual(payload: CreateQuestionPayload): Observable<QuestionDetail> {
+    return this.http.post<QuestionDetail>(this.questions, payload);
+  }
+
   semanticSearch(query: string, subjectId: string | null, topK = 20): Observable<PagedResult<QuestionSummary>> {
     let params = new HttpParams().set('q', query).set('topK', topK);
     if (subjectId) params = params.set('subjectId', subjectId);
@@ -791,5 +999,68 @@ export class QuestionBankApi {
 
   review(id: string, approve: boolean): Observable<void> {
     return this.http.post<void>(`${this.questions}/${id}/review`, { approve });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class ChatApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/chat`;
+
+  conversations(page = 1, pageSize = 50): Observable<PagedResult<ConversationListItem>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<ConversationListItem>>(`${this.base}/conversations`, { params });
+  }
+
+  startConversation(studentId: string | null, parentId: string | null): Observable<Conversation> {
+    return this.http.post<Conversation>(`${this.base}/conversations`, { studentId, parentId });
+  }
+
+  myConversation(): Observable<Conversation> {
+    return this.http.get<Conversation>(`${this.base}/my-conversation`);
+  }
+
+  messages(conversationId: string, beforeUtc?: string, take = 50): Observable<ChatMessage[]> {
+    let params = new HttpParams().set('take', take);
+    if (beforeUtc) params = params.set('beforeUtc', beforeUtc);
+    return this.http.get<ChatMessage[]>(`${this.base}/conversations/${conversationId}/messages`, { params });
+  }
+
+  send(conversationId: string, body: string): Observable<ChatMessage> {
+    return this.http.post<ChatMessage>(`${this.base}/conversations/${conversationId}/messages`, { body });
+  }
+
+  markRead(conversationId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/conversations/${conversationId}/read`, {});
+  }
+
+  unreadCount(): Observable<number> {
+    return this.http.get<number>(`${this.base}/unread-count`);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class LessonCommentsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/lessons`;
+
+  list(lessonId: string): Observable<LessonComment[]> {
+    return this.http.get<LessonComment[]>(`${this.base}/${lessonId}/comments`);
+  }
+
+  add(lessonId: string, body: string, parentCommentId: string | null): Observable<LessonComment> {
+    return this.http.post<LessonComment>(`${this.base}/${lessonId}/comments`, { body, parentCommentId });
+  }
+
+  delete(lessonId: string, commentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${lessonId}/comments/${commentId}`);
+  }
+
+  react(lessonId: string, commentId: string, emoji: string): Observable<LessonComment> {
+    return this.http.put<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`, { emoji });
+  }
+
+  unreact(lessonId: string, commentId: string): Observable<LessonComment> {
+    return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
   }
 }

@@ -4,11 +4,13 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { Router, RouterLink } from '@angular/router';
 import { ParentsApi } from '../../core/api.services';
 import { ApiProblem, Child, PortalAccount } from '../../core/models';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { TPipe } from '../../core/i18n';
+import { PasswordField } from '../../core/password-field';
 
 @Component({
   selector: 'app-parent-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'parents.edit' : 'parents.new') | t }}</h1>
@@ -73,7 +75,7 @@ import { TPipe } from '../../core/i18n';
                 @for (child of kids; track child.studentId) {
                   <tr>
                     <td><a [routerLink]="['/students', child.studentId, 'edit']">{{ child.fullName }}</a></td>
-                    <td>{{ child.gradeLevel ?? '—' }}</td>
+                    <td>{{ child.gradeLevel | gradeLevel }}</td>
                     <td>{{ 'rel.' + child.relationshipType | t }}</td>
                     <td>{{ child.isPrimaryContact ? ('common.yes' | t) : '' }}</td>
                   </tr>
@@ -94,8 +96,10 @@ import { TPipe } from '../../core/i18n';
             <div class="portal-row">
               <input type="email" dir="ltr" [placeholder]="'common.email' | t"
                      [(ngModel)]="portalEmail" [ngModelOptions]="{ standalone: true }" />
-              <input type="password" dir="ltr" [placeholder]="'auth.password' | t"
-                     [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              <app-password-field #pw>
+                <input [type]="pw.type()" dir="ltr" [placeholder]="'auth.password' | t"
+                       [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              </app-password-field>
               <button class="btn" [disabled]="!portalEmail.trim() || portalPassword.length < 8"
                       (click)="createPortalAccount()">
                 {{ 'portal.create' | t }}
@@ -115,6 +119,10 @@ import { TPipe } from '../../core/i18n';
     .children-card, .portal-card { margin-top: 1rem; }
     .portal-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .portal-row input { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .portal-row app-password-field { flex: 1; min-width: 160px; }
+    /* This sheet's own .portal-row input rule out-specifies the global wrapper
+       rule once encapsulated, so re-state the reveal button's clearance here. */
+    .portal-row app-password-field input { padding-inline-end: 2.5rem; }
     .field-error { color: var(--danger); font-size: 0.85rem; }
   `,
 })

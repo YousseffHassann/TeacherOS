@@ -1,0 +1,31 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TeacherOS.Application.Payments;
+
+namespace TeacherOS.Api.Controllers;
+
+/// <summary>
+/// Payer-facing online payments. [Authorize] admits any authenticated user; the per-student
+/// authorization (student → self, parent → linked child, teacher/center-admin → own tenant,
+/// platform-admin → refused) is enforced inside <see cref="IOnlinePaymentService"/>.
+/// </summary>
+[ApiController]
+[Route("api/v1/portal/payments")]
+[Authorize]
+public sealed class PortalPaymentsController(IOnlinePaymentService service) : ControllerBase
+{
+    /// <summary>Name + server-computed outstanding balance + whether the center accepts online pay.</summary>
+    [HttpGet("context")]
+    public async Task<ActionResult<PayableContextDto>> Context([FromQuery] Guid? studentId, CancellationToken ct) =>
+        Ok(await service.GetPayableContextAsync(studentId, ct));
+
+    /// <summary>Starts a checkout for the whole outstanding balance; returns the Paymob checkout URL.</summary>
+    [HttpPost("create-intent")]
+    public async Task<ActionResult<PaymentInitiationDto>> CreateIntent(CreateCheckoutRequest request, CancellationToken ct) =>
+        Ok(await service.CreateCheckoutAsync(request, ct));
+
+    /// <summary>Polls the webhook-set status of a checkout (never credits).</summary>
+    [HttpGet("{reference}/status")]
+    public async Task<ActionResult<PaymentStatusDto>> Status(string reference, CancellationToken ct) =>
+        Ok(await service.GetStatusAsync(reference, ct));
+}

@@ -1,7 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Infrastructure.Payments;
+using TeacherOS.Infrastructure.Security;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
@@ -10,7 +14,6 @@ using TeacherOS.Infrastructure.Auth;
 using TeacherOS.Infrastructure.Documents;
 using TeacherOS.Infrastructure.Execution;
 using TeacherOS.Infrastructure.Notifications;
-using TeacherOS.Infrastructure.Licensing;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
@@ -36,6 +39,25 @@ public static class DependencyInjection
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
+        // Online payments (Paymob) — each center's own merchant secrets are encrypted at rest with
+        // AES-256-GCM under a master key taken from configuration/environment
+        // (Payments:KeyProtection). The keyed envelope survives redeploys and supports master-key
+        // rotation; Production requires a non-dev key (enforced by ProductionGuards).
+        services.Configure<SecretProtectionOptions>(configuration.GetSection(SecretProtectionOptions.SectionName));
+        services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+        services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
+
+        // Gateway adapter (typed HttpClient) + per-tenant credential resolution + webhook trust
+        // boundary. Each call uses the tenant's OWN decrypted creds — never global config.
+        services.AddHttpClient<IPaymentGateway, PaymobPaymentGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddScoped<IPaymentGatewayCredentialProvider, TenantPaymobCredentialProvider>();
+        services.AddScoped<Application.Payments.IPaymobWebhookService, PaymobWebhookService>();
+
+        // Platform-subscription billing (the platform's own Paymob account, from configuration)
+        services.Configure<Application.Billing.PlatformBillingOptions>(
+            configuration.GetSection(Application.Billing.PlatformBillingOptions.SectionName));
+        services.AddScoped<Application.Billing.IPlatformBillingWebhookService, PlatformBillingWebhookService>();
+
         // Tenancy & time
         services.AddScoped<ITenantProvider, TenantProvider>();
         services.AddSingleton<IClock, SystemClock>();
@@ -45,6 +67,8 @@ public static class DependencyInjection
 
         // Document text extraction for the question-extraction pipeline (DOCX/plain text).
         services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();
+        // Stateless parser — a singleton, like the text extractor beside it.
+        services.AddSingleton<ISpreadsheetReader, ClosedXmlSpreadsheetReader>();
 
         // Security services
         services.AddOptions<JwtOptions>()
@@ -55,15 +79,24 @@ public static class DependencyInjection
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddSingleton<IPasswordHasherService, PasswordHasherService>();
 
-        // Licensing (serial number) & QR codes
-        services.Configure<LicenseOptions>(configuration.GetSection(LicenseOptions.SectionName));
-        services.AddSingleton<ILicenseService, EcdsaLicenseService>();
+        // QR codes
         services.AddSingleton<IQrCodeImageGenerator, QrCoderImageGenerator>();
 
         // Protected content storage & streaming grants
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
+        services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
+        // Pick the Office→PDF backend by what's configured, so a host that can't run LibreOffice
+        // (e.g. shared IIS) can still convert: CloudConvert's hosted API (just an outbound call),
+        // then a self-hosted Gotenberg service, else spawn local LibreOffice.
+        var conversionConfig = configuration.GetSection(DocumentConversionOptions.SectionName);
+        if (!string.IsNullOrWhiteSpace(conversionConfig[nameof(DocumentConversionOptions.CloudConvertApiKey)]))
+            services.AddSingleton<IDocumentPdfConverter, CloudConvertDocumentPdfConverter>();
+        else if (!string.IsNullOrWhiteSpace(conversionConfig[nameof(DocumentConversionOptions.ServiceUrl)]))
+            services.AddSingleton<IDocumentPdfConverter, GotenbergDocumentPdfConverter>();
+        else
+            services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
 
         // Outbound channels (each off unless configured) — replace the in-app-only
         // dispatcher; in-app rows are persisted by the notification service regardless.
@@ -74,8 +107,15 @@ public static class DependencyInjection
         services.AddSingleton<TelegramBotClient>();
         services.AddSingleton<ITelegramSender>(sp => sp.GetRequiredService<TelegramBotClient>());
         services.AddHostedService<TelegramLinkPollingService>();
+        // Linked-number WhatsApp gateway: WaPilot by default, Green-API still selectable
+        // via WhatsApp:Provider so a center linked before the switch keeps sending until
+        // it re-links (the two issue different instance ids and tokens).
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
-        services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
+        var whatsAppProvider = configuration.GetSection(WhatsAppOptions.SectionName)[nameof(WhatsAppOptions.Provider)];
+        if (string.Equals(whatsAppProvider, nameof(WhatsAppProvider.GreenApi), StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
+        else
+            services.AddSingleton<IWhatsAppSender, WaPilotWhatsAppSender>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<WhatsAppNotificationDispatcher>();
@@ -86,6 +126,25 @@ public static class DependencyInjection
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
         services.AddSingleton<IAiCompletionProvider>(sp =>
             BuildCompletion(sp, sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
+
+        // Assistant chat (multi-turn + tool calling + streaming). Every real provider is adapted
+        // onto Microsoft.Extensions.AI's IChatClient: Anthropic natively, OpenAI-compatible hosts
+        // (incl. Gemini via Google's OpenAI endpoint, Groq/OpenRouter via BaseUrl) through the
+        // OpenAI client. Logging + OpenTelemetry wrap every call; no key → offline stub.
+        services.AddSingleton<IAiChatProvider>(sp =>
+        {
+            var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            var inner = AiChatClientFactory.Build(o);
+            if (inner is null) return new StubChatProvider();
+
+            var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+            var client = inner
+                .AsBuilder()
+                .UseLogging(loggerFactory)
+                .UseOpenTelemetry(loggerFactory, "TeacherOS.Assistant")
+                .Build();
+            return new ChatClientChatProvider(client, o.Model);
+        });
 
         // The question-bank document pipeline (extraction + embeddings + OCR) can run on a
         // dedicated provider via the QuestionBankAi section — e.g. Gemini, which unlike Groq
@@ -111,7 +170,7 @@ public static class DependencyInjection
         // Gemini embeddings, genuine OpenAI key → OpenAI embeddings, everything else (incl.
         // Groq gsk_) → the deterministic offline stub. Prefers the QuestionBankAi config.
         services.AddSingleton<IEmbeddingProvider>(sp =>
-            BuildEmbedding(qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
+            BuildEmbedding(sp, qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value));
 
         return services;
     }
@@ -122,7 +181,29 @@ public static class DependencyInjection
         return section.Exists() ? section.Get<AiOptions>() : null;
     }
 
-    private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o) =>
+    private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o)
+    {
+        // Primary first, then each configured fallback (skipping unconfigured/stub ones — a stub
+        // would return canned text and mask real fallbacks behind it). With more than one real
+        // provider the calls are wrapped so a spent quota or an outage rolls over to the next
+        // key/vendor instead of failing.
+        var candidates = new List<(string, IAiCompletionProvider)>();
+        if (o.ResolveProvider() != "stub") candidates.Add(("primary", BuildSingleCompletion(sp, o)));
+        var fallbacks = o.Fallbacks ?? [];
+        for (var i = 0; i < fallbacks.Count; i++)
+            if (fallbacks[i].ResolveProvider() != "stub")
+                candidates.Add(($"fallback{i + 1}", BuildSingleCompletion(sp, fallbacks[i])));
+
+        return candidates.Count switch
+        {
+            0 => new StubCompletionProvider(),
+            1 => candidates[0].Item2,
+            _ => new FailoverCompletionProvider(candidates, sp.GetRequiredService<IClock>(),
+                     sp.GetRequiredService<ILogger<FailoverCompletionProvider>>())
+        };
+    }
+
+    private static IAiCompletionProvider BuildSingleCompletion(IServiceProvider sp, AiOptions o) =>
         o.ResolveProvider() switch
         {
             "anthropic" => ActivatorUtilities.CreateInstance<AnthropicCompletionProvider>(sp, Microsoft.Extensions.Options.Options.Create(o)),
@@ -131,7 +212,30 @@ public static class DependencyInjection
             _ => new StubCompletionProvider()
         };
 
-    private static IEmbeddingProvider BuildEmbedding(AiOptions o)
+    private static IEmbeddingProvider BuildEmbedding(IServiceProvider sp, AiOptions o)
+    {
+        // Only embedding-capable providers count — a stub can't add real coverage, and would
+        // otherwise "succeed" with offline vectors and hide a genuine fallback behind it.
+        var candidates = new List<(string, IEmbeddingProvider)>();
+        var primary = BuildSingleEmbedding(o);
+        if (primary is not StubEmbeddingProvider) candidates.Add(("primary", primary));
+        var fallbacks = o.Fallbacks ?? [];
+        for (var i = 0; i < fallbacks.Count; i++)
+        {
+            var provider = BuildSingleEmbedding(fallbacks[i]);
+            if (provider is not StubEmbeddingProvider) candidates.Add(($"fallback{i + 1}", provider));
+        }
+
+        return candidates.Count switch
+        {
+            0 => primary, // everything is stub — keep the offline stub (behavior unchanged)
+            1 => candidates[0].Item2,
+            _ => new FailoverEmbeddingProvider(candidates, sp.GetRequiredService<IClock>(),
+                     sp.GetRequiredService<ILogger<FailoverEmbeddingProvider>>())
+        };
+    }
+
+    private static IEmbeddingProvider BuildSingleEmbedding(AiOptions o)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(o);
         if (o.KeyLooksGoogle()) return new GeminiEmbeddingProvider(opts);

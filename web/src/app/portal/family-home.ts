@@ -1,8 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { ChatUnread } from '../core/chat-unread';
+import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationBell } from '../core/notification-bell';
@@ -23,7 +25,13 @@ import { ThemeService } from '../core/theme';
           <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
-          <span class="user-name">{{ auth.user()?.fullName }}</span>
+          <span class="user-name">{{ auth.displayName() }}</span>
+          <a class="lang" routerLink="/family/messages">
+            {{ 'nav.messages' | t }}
+            @if (chatUnread.count() > 0) {
+              <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
           <a class="lang" routerLink="/family/settings">{{ 'nav.account' | t }}</a>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>
@@ -44,6 +52,11 @@ import { ThemeService } from '../core/theme';
     .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }
     .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
     .lang:hover { background: var(--side-line); }
+    .nav-dot {
+      background: var(--danger); color: #fff; border-radius: 999px;
+      font-size: 0.66rem; font-weight: 700; padding: 0.05rem 0.38rem;
+      margin-inline-start: 0.25rem; vertical-align: middle;
+    }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
     @media (max-width: 900px) {
@@ -57,11 +70,16 @@ export class FamilyShell {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
+  protected readonly chatUnread = inject(ChatUnread);
+
+  constructor() {
+    this.chatUnread.init();
+  }
 }
 
 @Component({
   selector: 'app-family-home',
-  imports: [DatePipe, TPipe],
+  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe],
   template: `
     @if (data(); as d) {
       <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
@@ -73,8 +91,8 @@ export class FamilyShell {
       @for (child of d.children; track child.studentId) {
         <div class="card child">
           <div class="child-head">
-            <h2>{{ child.fullName }}</h2>
-            @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel }}</span> }
+            <h2>{{ i18n.name(child.fullName, child.fullNameAr) }}</h2>
+            @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel | gradeLevel }}</span> }
           </div>
 
           <div class="metrics">
@@ -102,6 +120,12 @@ export class FamilyShell {
               <div class="muted small">{{ 'fportal.overduePayments' | t }}</div>
             </div>
           </div>
+
+          @if (child.canPayOnline && child.outstandingBalance > 0) {
+            <a class="btn btn-primary pay-btn" [routerLink]="['/family/pay', child.studentId]">
+              {{ 'opay.now' | t }} · {{ child.outstandingBalance | number: '1.0-2' }} EGP
+            </a>
+          }
 
           @if (child.latestGrades.length > 0) {
             <h3 class="grades-title">{{ 'fportal.latestGrades' | t }}</h3>
@@ -133,10 +157,12 @@ export class FamilyShell {
     .metric-value.warn { color: var(--warn); }
     .small { font-size: 0.8rem; }
     .grades-title { margin-top: 1rem; font-size: 0.95rem; }
+    .pay-btn { display: inline-block; margin-top: 1rem; }
   `,
 })
 export class FamilyHomePage {
   private readonly api = inject(ParentPortalApi);
+  protected readonly i18n = inject(I18n);
   protected readonly data = signal<ParentDashboard | null>(null);
 
   constructor() {

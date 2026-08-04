@@ -2,12 +2,13 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { StudentsApi } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
+import { GradeLevelPipe } from '../../core/grade-levels';
+import { I18n, TPipe } from '../../core/i18n';
 import { PagedResult, StudentListItem } from '../../core/models';
 
 @Component({
   selector: 'app-student-list',
-  imports: [RouterLink, FormsModule, TPipe],
+  imports: [RouterLink, FormsModule, TPipe, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'students.title' | t }}</h1>
@@ -37,8 +38,8 @@ import { PagedResult, StudentListItem } from '../../core/models';
           <tbody>
             @for (student of r.items; track student.id) {
               <tr>
-                <td>{{ student.fullName }}</td>
-                <td>{{ student.gradeLevel ?? '—' }}</td>
+                <td>{{ i18n.name(student.fullName, student.fullNameAr) }}</td>
+                <td>{{ student.gradeLevel | gradeLevel }}</td>
                 <td>{{ student.phoneNumber ?? '—' }}</td>
                 <td>
                   <span class="badge" [class.badge-ok]="student.isActive" [class.badge-off]="!student.isActive">
@@ -81,6 +82,7 @@ import { PagedResult, StudentListItem } from '../../core/models';
 })
 export class StudentListPage {
   private readonly api = inject(StudentsApi);
+  protected readonly i18n = inject(I18n);
 
   protected readonly result = signal<PagedResult<StudentListItem> | null>(null);
   protected readonly search = signal('');

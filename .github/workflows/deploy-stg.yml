@@ -10,6 +10,9 @@ jobs:
   build_and_deploy:
     runs-on: windows-latest
     environment: staging
+    # A hung build step should fail in minutes, not burn the 6-hour default
+    # (ng build once completed but never exited and sat for 5 hours).
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +50,7 @@ jobs:
       - name: Bundle frontend into wwwroot
         run: |
           New-Item -ItemType Directory -Force -Path ./publish/wwwroot | Out-Null
-          Copy-Item -Recurse -Force web/dist/teacheros-web/browser/* ./publish/wwwroot/
+          Copy-Item -Recurse -Force web/dist/muthabr-web/browser/* ./publish/wwwroot/
         shell: pwsh
 
       # NOTE: no `dotnet ef database update` step — the app applies migrations
@@ -63,6 +66,24 @@ jobs:
           ${{ secrets.APPSETTINGS_PRODUCTION }}
           '@
           Set-Content -Path ./publish/appsettings.Production.json -Value $json -Encoding UTF8
+        shell: pwsh
+
+      # Merge the CloudConvert key (its own small secret) into the config, so it can be set
+      # without touching the big APPSETTINGS_PRODUCTION JSON. No-ops when the secret is unset.
+      - name: Inject CloudConvert API key
+        env:
+          CC_KEY: ${{ secrets.CLOUDCONVERT_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CC_KEY)) { Write-Host 'No CLOUDCONVERT_API_KEY set; skipping.'; exit 0 }
+          $path = './publish/appsettings.Production.json'
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          if (-not ($json.PSObject.Properties.Name -contains 'DocumentConversion')) {
+            $json | Add-Member -NotePropertyName 'DocumentConversion' -NotePropertyValue ([pscustomobject]@{})
+          }
+          $json.DocumentConversion | Add-Member -NotePropertyName 'Enabled' -NotePropertyValue $true -Force
+          $json.DocumentConversion | Add-Member -NotePropertyName 'CloudConvertApiKey' -NotePropertyValue $env:CC_KEY -Force
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding UTF8
+          Write-Host 'CloudConvert key injected into appsettings.Production.json.'
         shell: pwsh
 
       - name: Create app_offline.htm to stop IIS
@@ -118,10 +139,14 @@ jobs:
       # curl instead of FtpWebRequest: the latter's FTPS support is flaky
       # ("protocol violation"), and a failure here MUST fail the run —
       # otherwise the site silently stays behind the maintenance page.
+      # --insecure: the host presents a certificate chain Windows curl does not
+      # trust (SEC_E_UNTRUSTED_ROOT), which left the site stuck offline. The
+      # transfer stays TLS-encrypted; only chain verification is skipped — the
+      # same trust level as the FTP-Deploy-Action uploads above.
       - name: Remove app_offline.htm from server to restart IIS
         run: |
           $serverDir = "${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}"
-          curl.exe -sS --ssl-reqd --retry 3 --retry-delay 5 `
+          curl.exe -sS --ssl-reqd --insecure --retry 3 --retry-delay 5 `
             --user "${{ secrets.FTP_USERNAME }}:${{ secrets.FTP_PASSWORD }}" `
             "ftp://${{ secrets.FTP_SERVER }}$serverDir" `
             -Q "DELE ${serverDir}app_offline.htm" -o NUL

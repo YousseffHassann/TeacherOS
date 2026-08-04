@@ -199,6 +199,9 @@ public sealed class AiToolsService(
             generation.ErrorMessage = ex.Message;
             await generations.AddAsync(generation, ct);
             await unitOfWork.SaveChangesAsync(ct);
+            // A spent AI quota already carries a clean, localized "try later" message and its own
+            // 429 mapping — surface it as-is rather than reshaping it into a generic 409.
+            if (ex is AiQuotaExceededException) throw;
             throw new ConflictException($"AI generation failed: {ex.Message}");
         }
     }

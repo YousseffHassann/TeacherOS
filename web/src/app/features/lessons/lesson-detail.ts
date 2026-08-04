@@ -5,11 +5,12 @@ import { RouterLink } from '@angular/router';
 import { LessonsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { ApiProblem, Lesson, LessonResource } from '../../core/models';
+import { LessonComments } from './lesson-comments';
 import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [RouterLink, FormsModule, TPipe, ProtectedPlayer],
+  imports: [RouterLink, FormsModule, TPipe, ProtectedPlayer, LessonComments],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -91,11 +92,14 @@ import { ProtectedPlayer } from './protected-player';
             <app-protected-player
               [resourceId]="active.id"
               [resourceType]="active.resourceType"
+              [pdfPreview]="active.pdfPreview"
               [fileName]="active.fileName"
             />
           </div>
         }
       </div>
+
+      <app-lesson-comments [lessonId]="l.id" />
     } @else {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }

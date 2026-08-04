@@ -15,7 +15,7 @@ public sealed record UpdateParentRequest(
 
 /// <summary>A student linked to a parent, with the relationship metadata.</summary>
 public sealed record ChildDto(
-    Guid StudentId, string FullName, string? GradeLevel, RelationshipType RelationshipType, bool IsPrimaryContact);
+    Guid StudentId, string FullName, string? FullNameAr, string? GradeLevel, RelationshipType RelationshipType, bool IsPrimaryContact);
 
 public sealed record ParentDto(
     Guid Id, string FullName, string FirstName, string LastName,
@@ -146,14 +146,14 @@ public sealed class ParentService(
         return await links.Query()
             .Where(l => l.ParentId == parentId)
             .Join(students.Query(), l => l.StudentId, s => s.Id, (l, s) => new ChildDto(
-                s.Id, s.FirstName + " " + s.LastName, s.GradeLevel, l.RelationshipType, l.IsPrimaryContact))
+                s.Id, s.FirstName + " " + s.LastName, s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel, l.RelationshipType, l.IsPrimaryContact))
             .ToListAsync(ct);
     }
 
     public async Task LinkToStudentAsync(Guid studentId, Guid parentId, LinkParentRequest request, CancellationToken ct = default)
     {
         // Both lookups run through tenant-scoped filters, so cross-tenant ids surface as 404.
-        _ = await students.GetByIdAsync(studentId, ct) ?? throw new NotFoundException(nameof(Student), studentId);
+        var student = await students.GetByIdAsync(studentId, ct) ?? throw new NotFoundException(nameof(Student), studentId);
         _ = await parents.GetByIdAsync(parentId, ct) ?? throw new NotFoundException(nameof(Parent), parentId);
 
         var exists = await links.Query().AnyAsync(l => l.StudentId == studentId && l.ParentId == parentId, ct);
@@ -162,6 +162,7 @@ public sealed class ParentService(
 
         await links.AddAsync(new StudentParent
         {
+            TenantId = student.TenantId,
             StudentId = studentId,
             ParentId = parentId,
             RelationshipType = request.RelationshipType,

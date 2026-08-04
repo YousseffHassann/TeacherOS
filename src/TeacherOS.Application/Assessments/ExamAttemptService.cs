@@ -22,7 +22,7 @@ public sealed record AttemptResultDto(Guid AttemptId, AttemptStatus Status, deci
 // --- Teacher-facing shapes ---
 
 public sealed record AttemptSummaryDto(
-    Guid AttemptId, Guid StudentId, string StudentName,
+    Guid AttemptId, Guid StudentId, string StudentName, string? StudentNameAr,
     DateTime StartedAtUtc, DateTime? SubmittedAtUtc, AttemptStatus Status, decimal? TotalScore);
 
 public sealed record QuestionStatDto(Guid QuestionId, string QuestionText, QuestionType QuestionType, int Answered, int Correct);
@@ -175,6 +175,7 @@ public sealed class ExamAttemptService(
             .OrderBy(a => a.Student!.FirstName)
             .Select(a => new AttemptSummaryDto(
                 a.Id, a.StudentId, a.Student!.FirstName + " " + a.Student.LastName,
+                a.Student.FirstNameAr + " " + a.Student.LastNameAr,
                 a.StartedAtUtc, a.SubmittedAtUtc, a.Status, a.TotalScore))
             .ToListAsync(ct);
 
@@ -287,7 +288,7 @@ public sealed class ExamAttemptService(
 
     private static AttemptReviewDto ToReview(ExamAttempt attempt) => new(
         new AttemptSummaryDto(
-            attempt.Id, attempt.StudentId, attempt.Student!.FullName,
+            attempt.Id, attempt.StudentId, attempt.Student!.FullName, attempt.Student.FullNameAr,
             attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore),
         attempt.Answers
             .OrderBy(a => a.Question!.SortOrder)

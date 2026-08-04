@@ -19,7 +19,7 @@ public sealed record MyNotificationDto(
 public sealed record AnnouncementRequest(Guid? GroupId, string Title, string Body);
 
 /// <summary>One tap-to-send WhatsApp contact (wa.me link with the message prefilled).</summary>
-public sealed record WhatsAppContactDto(string Name, string Phone, string Link);
+public sealed record WhatsAppContactDto(string Name, string? NameAr, string Phone, string Link);
 
 public sealed record ReminderResultDto(
     int NotifiedUsers,
@@ -49,6 +49,9 @@ public interface INotificationService
     Task<ReminderResultDto> SendHomeworkRemindersAsync(Guid assignmentId, CancellationToken ct = default);
     /// <summary>Absence alert to a student's parents; called by attendance marking.</summary>
     Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default);
+    /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
+    /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
+    Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
 }
 
 public sealed class NotificationService(
@@ -195,6 +198,19 @@ public sealed class NotificationService(
             "Absence alert",
             $"{student.FullName} was marked absent on {sessionDateUtc:yyyy-MM-dd}.",
             parentUserIds, ct);
+    }
+
+    public async Task SendPaymentReceiptAsync(
+        Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
+    {
+        var userIds = await FamilyUserIdsAsync([studentId], ct);
+        await CreateAndDispatchAsync(
+            NotificationType.PaymentReceipt,
+            ValidationMessages.L("Payment received", "تم استلام الدفع"),
+            ValidationMessages.L(
+                $"We received {amount:0.##} {currencyCode}. Reference: {referenceNumber}.",
+                $"تم استلام {amount:0.##} {currencyCode}. رقم المرجع: {referenceNumber}."),
+            userIds, ct);
     }
 
     private Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(

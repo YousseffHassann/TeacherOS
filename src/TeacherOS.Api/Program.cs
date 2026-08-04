@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Hangfire;
 using Hangfire.SqlServer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using TeacherOS.Api.Hubs;
@@ -26,7 +27,9 @@ try
 
     builder.Host.UseSerilog((context, config) => config
         .ReadFrom.Configuration(context.Configuration)
-        .Enrich.FromLogContext());
+        .Enrich.FromLogContext()
+        // Defense-in-depth: mask secret-named properties if one of our objects is ever logged.
+        .Destructure.With(new SecretMaskingPolicy()));
 
     // Behind a reverse proxy (nginx/traefik), honor the original scheme/IP.
     builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
@@ -57,6 +60,12 @@ try
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, CurrentUserService>();
 
+    // Platform-subscription gate support: a short-lived per-tenant cache so enforcement
+    // costs a lookup, not a query, on every request.
+    builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<TeacherOS.Application.Billing.ISubscriptionStatusCache,
+        MemorySubscriptionStatusCache>();
+
     // Question-extraction pipeline: background processing (Hangfire on the app database)
     // + realtime progress (SignalR). The pipeline is long-running (OCR + several AI calls),
     // so uploads return immediately and a background job does the work.
@@ -72,6 +81,7 @@ try
         }));
     builder.Services.AddHangfireServer();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -79,8 +89,11 @@ try
         options.PayloadSerializerOptions.PropertyNamingPolicy =
             System.Text.Json.JsonNamingPolicy.CamelCase;
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeConverter());
     });
     builder.Services.AddScoped<IDocumentProcessingNotifier, SignalRDocumentProcessingNotifier>();
+    builder.Services.AddScoped<IAssistantProgressNotifier, SignalRAssistantProgressNotifier>();
+    builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 
     // MVC + JSON
     builder.Services.AddControllers().AddJsonOptions(options =>
@@ -217,8 +230,16 @@ try
     // The explicit UseRouting below is load-bearing: without it, WebApplication
     // inserts routing at the top of the pipeline, the SPA fallback endpoint matches
     // asset URLs first, and StaticFiles skips any request that already has an endpoint.
+    // pdf.js ships cmap tables (.bcmap) and standard font programs (.pfb) as binary assets
+    // with no default MIME mapping. Without these registrations the static-file middleware
+    // skips them and the SPA fallback returns index.html, so pdf.js gets HTML instead of the
+    // asset and Arabic PDFs fail to render — even though the client is configured correctly.
+    var staticContentTypes = new FileExtensionContentTypeProvider();
+    staticContentTypes.Mappings[".bcmap"] = "application/octet-stream";
+    staticContentTypes.Mappings[".pfb"] = "application/octet-stream";
+
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypes });
     app.UseRouting();
 
     // Request-completion logs carry who did it — audit-ready structured logs.
@@ -233,13 +254,14 @@ try
         });
     app.UseCors("spa");
 
-    // License gate sits in front of authentication: an expired serial blocks the API
-    // itself, not just authorized areas. Docs/health/license-status stay reachable.
-    app.UseMiddleware<LicenseEnforcementMiddleware>();
-
     app.UseAuthentication();
     app.UseAuthorization();
     app.UseRateLimiter();
+
+    // Subscription gate sits after authentication: the paying unit is the TENANT, resolved
+    // from the caller's claims. Login, billing and the Paymob callbacks stay reachable so an
+    // expired center can still sign in, see its state, and pay.
+    app.UseMiddleware<SubscriptionEnforcementMiddleware>();
 
     // API docs are a development tool — never exposed in production.
     if (app.Environment.IsDevelopment())
@@ -247,7 +269,7 @@ try
         app.MapOpenApi();
         app.UseSwaggerUI(options =>
         {
-            options.SwaggerEndpoint("/openapi/v1.json", "TeacherOS API v1");
+            options.SwaggerEndpoint("/openapi/v1.json", "Muthabr API v1");
             options.RoutePrefix = "swagger";
         });
     }
@@ -255,6 +277,8 @@ try
     app.MapControllers();
     app.MapHealthChecks("/health");
     app.MapHub<DocumentProcessingHub>("/hubs/document-processing");
+    app.MapHub<AssistantHub>("/hubs/assistant");
+    app.MapHub<ChatHub>("/hubs/chat");
 
     // Job monitoring UI — development only (the dashboard has no auth wired here).
     if (app.Environment.IsDevelopment())
@@ -264,6 +288,11 @@ try
     // frontend is present; API, docs and health paths keep their real status codes.
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
         app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
+
+    // Online-payment reconciliation: only scheduled when the feature is enabled.
+    if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled"))
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.PaymobReconciliationJob>(
+            "paymob-reconciliation", j => j.RunAsync(CancellationToken.None), "*/10 * * * *");
 
     // Migrate + seed (demo data only outside Production)
     try
@@ -275,12 +304,21 @@ try
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
     }
 
-    var license = app.Services.GetRequiredService<ILicenseService>().GetStatus();
-    if (license.IsValid)
-        Log.Information("License valid for {Customer} until {Expiry:yyyy-MM-dd} ({Days} days left)",
-            license.Customer, license.ExpiresAtUtc, license.DaysRemaining);
-    else
-        Log.Warning("LICENSE INVALID: {Reason} — API requests will be rejected with 403", license.FailureReason);
+    // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant
+    // secrets. Runs after migration so the key table exists; fail fast only when payments are on.
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var protector = scope.ServiceProvider.GetRequiredService<ISecretProtector>();
+        const string probe = "teacheros-secret-protector-selftest";
+        if (protector.Unprotect(protector.Protect(probe)) != probe)
+            throw new InvalidOperationException("Secret protector round-trip returned a different value.");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Payment secret-protector self-test failed; encrypted tenant secrets may be unreadable.");
+        if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")) throw;
+    }
 
     await app.RunAsync();
 }

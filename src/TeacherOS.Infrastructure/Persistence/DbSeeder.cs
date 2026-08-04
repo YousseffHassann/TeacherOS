@@ -42,6 +42,8 @@ public static class DbSeeder
             {
                 FirstName = "Platform",
                 LastName = "Admin",
+                FirstNameAr = "مدير",
+                LastNameAr = "المنصة",
                 Email = adminEmail,
                 PasswordHash = hasher.Hash(config["Seed:AdminPassword"] ?? "Admin123!")
             };
@@ -53,7 +55,8 @@ public static class DbSeeder
         // 3) Demo tenant with teacher + students (development only)
         if (seedDemoData && !await context.Tenants.AnyAsync(t => t.Slug == "demo-physics-academy"))
         {
-            var tenant = new Tenant { Name = "Demo Physics Academy", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved };
+            // A year of subscription so local development is never blocked by the billing gate.
+            var tenant = new Tenant { Name = "Demo Physics Academy", NameAr = "أكاديمية الفيزياء التجريبية", Slug = "demo-physics-academy", Type = TenantType.SoloTeacher, ApprovalStatus = TenantApprovalStatus.Approved, SubscribedUntilUtc = DateTime.UtcNow.AddYears(1) };
             context.Tenants.Add(tenant);
 
             var teacher = new User
@@ -61,6 +64,8 @@ public static class DbSeeder
                 TenantId = tenant.Id,
                 FirstName = "Youssef",
                 LastName = "Hassan",
+                FirstNameAr = "يوسف",
+                LastNameAr = "حسن",
                 Email = "teacher@demo.local",
                 PasswordHash = hasher.Hash("Teacher123!")
             };
@@ -73,7 +78,12 @@ public static class DbSeeder
                 TenantId = tenant.Id, UserId = teacher.Id, Specialization = "Physics"
             });
 
-            string[][] sampleStudents = [["Ali", "Ahmed"], ["Mona", "Samir"], ["Omar", "Khaled"]];
+            string[][] sampleStudents =
+            [
+                ["Ali", "Ahmed", "علي", "أحمد"],
+                ["Mona", "Samir", "منى", "سمير"],
+                ["Omar", "Khaled", "عمر", "خالد"],
+            ];
             foreach (var name in sampleStudents)
             {
                 context.Students.Add(new Student
@@ -81,6 +91,8 @@ public static class DbSeeder
                     TenantId = tenant.Id,
                     FirstName = name[0],
                     LastName = name[1],
+                    FirstNameAr = name[2],
+                    LastNameAr = name[3],
                     GradeLevel = "Grade 11",
                     EnrollmentDateUtc = DateTime.UtcNow
                 });

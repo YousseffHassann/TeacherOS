@@ -5,11 +5,12 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { GroupsApi, StudentsApi } from '../../core/api.services';
 import { ApiProblem, Group, GroupStudent, StudentListItem } from '../../core/models';
-import { TPipe } from '../../core/i18n';
+import { GradeLevelPipe } from '../../core/grade-levels';
+import { I18n, TPipe } from '../../core/i18n';
 
 @Component({
   selector: 'app-group-detail',
-  imports: [RouterLink, FormsModule, DatePipe, TPipe],
+  imports: [RouterLink, FormsModule, DatePipe, TPipe, GradeLevelPipe],
   template: `
     @if (group(); as g) {
       <div class="page-head">
@@ -39,7 +40,7 @@ import { TPipe } from '../../core/i18n';
           <select [(ngModel)]="selectedStudentId">
             <option value="" disabled>{{ 'groups.selectStudent' | t }}</option>
             @for (student of enrollable(); track student.id) {
-              <option [value]="student.id">{{ student.fullName }}</option>
+              <option [value]="student.id">{{ i18n.name(student.fullName, student.fullNameAr) }}</option>
             }
           </select>
           <button class="btn" [disabled]="!selectedStudentId || busy()" (click)="enroll()">{{ 'groups.enrollBtn' | t }}</button>
@@ -57,9 +58,9 @@ import { TPipe } from '../../core/i18n';
               @for (enrollment of students; track enrollment.studentId) {
                 <tr>
                   <td>
-                    <a [routerLink]="['/students', enrollment.studentId, 'edit']">{{ enrollment.fullName }}</a>
+                    <a [routerLink]="['/students', enrollment.studentId, 'edit']">{{ i18n.name(enrollment.fullName, enrollment.fullNameAr) }}</a>
                   </td>
-                  <td>{{ enrollment.gradeLevel ?? '—' }}</td>
+                  <td>{{ enrollment.gradeLevel | gradeLevel }}</td>
                   <td>
                     <span class="badge"
                           [class.badge-ok]="enrollment.status === 'Active'"
@@ -100,6 +101,7 @@ export class GroupDetailPage {
 
   private readonly api = inject(GroupsApi);
   private readonly studentsApi = inject(StudentsApi);
+  protected readonly i18n = inject(I18n);
 
   protected readonly group = signal<Group | null>(null);
   protected readonly roster = signal<GroupStudent[] | null>(null);
@@ -142,7 +144,7 @@ export class GroupDetailPage {
     this.busy.set(true);
     this.api.removeStudent(this.id(), enrollment.studentId).subscribe({
       next: () => {
-        this.notify(`${enrollment.fullName} marked as dropped.`, false);
+        this.notify(`${this.i18n.name(enrollment.fullName, enrollment.fullNameAr)} marked as dropped.`, false);
         this.reload(this.id());
       },
       error: () => this.notify('Could not drop the student.', true),

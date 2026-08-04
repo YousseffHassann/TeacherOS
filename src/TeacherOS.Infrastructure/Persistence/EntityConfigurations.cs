@@ -5,7 +5,9 @@ using TeacherOS.Domain.Ai;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Knowledge;
 using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Messaging;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
@@ -21,11 +23,37 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
     public void Configure(EntityTypeBuilder<Tenant> b)
     {
         b.Property(x => x.Name).HasMaxLength(200);
+        b.Property(x => x.NameAr).HasMaxLength(200);
         b.Property(x => x.Slug).HasMaxLength(200);
         b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.WhatsAppIdInstance).HasMaxLength(50);
         b.Property(x => x.WhatsAppApiToken).HasMaxLength(100);
+        b.Property(x => x.MonthlyPriceEgp).HasPrecision(12, 2);
         b.HasIndex(x => x.Slug).IsUnique();
+    }
+}
+
+public class PlatformPaymentConfiguration : IEntityTypeConfiguration<PlatformPayment>
+{
+    public void Configure(EntityTypeBuilder<PlatformPayment> b)
+    {
+        b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Note).HasMaxLength(500);
+        b.Property(x => x.SpecialReference).HasMaxLength(64);
+        b.Property(x => x.GatewayIntentionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
+        b.Property(x => x.FailureReason).HasMaxLength(300);
+        b.HasIndex(x => x.TenantId);
+        // Correlation + dedupe, mirroring the tenant-payment trust model: the reference locates
+        // the row, the unique transaction id makes a retried callback collide instead of
+        // crediting months twice.
+        b.HasIndex(x => x.SpecialReference).IsUnique().HasFilter("[SpecialReference] IS NOT NULL");
+        b.HasIndex(x => x.GatewayTransactionId).IsUnique().HasFilter("[GatewayTransactionId] IS NOT NULL");
+        b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -35,6 +63,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
     {
         b.Property(x => x.FirstName).HasMaxLength(100);
         b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.FirstNameAr).HasMaxLength(100);
+        b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.Email).HasMaxLength(256);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
         b.Property(x => x.TelegramLinkCode).HasMaxLength(64);
@@ -43,6 +73,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         b.HasIndex(x => x.TelegramChatId);
         b.HasMany(x => x.UserRoles).WithOne().HasForeignKey(x => x.UserId);
         b.Ignore(x => x.FullName);
+        b.Ignore(x => x.FullNameAr);
     }
 }
 
@@ -136,6 +167,7 @@ public class StudentParentConfiguration : IEntityTypeConfiguration<StudentParent
     public void Configure(EntityTypeBuilder<StudentParent> b)
     {
         b.HasIndex(x => new { x.StudentId, x.ParentId }).IsUnique();
+        b.HasIndex(x => x.TenantId);
         b.HasOne(x => x.Student).WithMany(s => s.Parents).HasForeignKey(x => x.StudentId);
         b.HasOne(x => x.Parent).WithMany(p => p.Children).HasForeignKey(x => x.ParentId)
             .OnDelete(DeleteBehavior.Restrict);
@@ -206,6 +238,18 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Resources).WithOne(r => r.Lesson).HasForeignKey(r => r.LessonId);
+        b.HasMany(x => x.Sessions).WithOne(s => s.Lesson).HasForeignKey(s => s.LessonId);
+    }
+}
+
+public class LessonSessionConfiguration : IEntityTypeConfiguration<LessonSession>
+{
+    public void Configure(EntityTypeBuilder<LessonSession> b)
+    {
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.LessonId);
+        b.HasIndex(x => new { x.LessonId, x.GroupId }).IsUnique();
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -216,9 +260,59 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.ResourceType).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.FileName).HasMaxLength(300);
         b.Property(x => x.StoredPath).HasMaxLength(500);
+        b.Property(x => x.PdfStoredPath).HasMaxLength(500);
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
         b.HasIndex(x => x.LessonId);
+    }
+}
+
+public class LessonCommentConfiguration : IEntityTypeConfiguration<LessonComment>
+{
+    public void Configure(EntityTypeBuilder<LessonComment> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(2000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.LessonId);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        // Self-FK must not cascade (SQL Server rejects it); reply cleanup is handled in the service.
+        b.HasOne(x => x.ParentComment).WithMany().HasForeignKey(x => x.ParentCommentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Reactions).WithOne(r => r.Comment).HasForeignKey(r => r.LessonCommentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class LessonCommentReactionConfiguration : IEntityTypeConfiguration<LessonCommentReaction>
+{
+    public void Configure(EntityTypeBuilder<LessonCommentReaction> b)
+    {
+        b.Property(x => x.Emoji).HasMaxLength(16);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.LessonCommentId, x.UserId }).IsUnique();
+    }
+}
+
+public class ConversationConfiguration : IEntityTypeConfiguration<Conversation>
+{
+    public void Configure(EntityTypeBuilder<Conversation> b)
+    {
+        b.Property(x => x.ParticipantType).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.LastMessagePreview).HasMaxLength(200);
+        // One thread per portal user per center — StartConversation get-or-creates against this.
+        b.HasIndex(x => new { x.TenantId, x.ParticipantUserId }).IsUnique();
+        b.HasIndex(x => new { x.TenantId, x.LastMessageAtUtc });
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Parent).WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Messages).WithOne(m => m.Conversation).HasForeignKey(m => m.ConversationId);
+    }
+}
+
+public class ChatMessageConfiguration : IEntityTypeConfiguration<ChatMessage>
+{
+    public void Configure(EntityTypeBuilder<ChatMessage> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(4000);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.ConversationId, x.SentAtUtc });
     }
 }
 
@@ -375,9 +469,84 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         b.Property(x => x.PaymentMethod).HasMaxLength(50);
         b.Property(x => x.ReferenceNumber).HasMaxLength(100);
         b.Property(x => x.Notes).HasMaxLength(1000);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
         b.HasIndex(x => x.StudentId);
         b.HasIndex(x => x.TenantId);
+        // Dashboard revenue aggregates range-scan on (TenantId, PaymentDateUtc); covering
+        // Amount + PaymentIntentId lets them run without per-row key lookups.
+        b.HasIndex(x => new { x.TenantId, x.PaymentDateUtc })
+            .IncludeProperties(x => new { x.Amount, x.PaymentIntentId });
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        // At most one credit per gateway transaction / per intent (offline rows keep both NULL and
+        // are excluded by the filter). The per-intent guard is scoped to credit rows so a later
+        // negative refund row against the same intent is still allowed.
+        b.HasIndex(x => x.GatewayTransactionId).IsUnique()
+            .HasFilter("[GatewayTransactionId] IS NOT NULL");
+        b.HasIndex(x => x.PaymentIntentId).IsUnique()
+            .HasFilter("[PaymentIntentId] IS NOT NULL AND [Amount] > 0");
+        b.HasOne<PaymentIntent>().WithMany().HasForeignKey(x => x.PaymentIntentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class PaymobAccountConfiguration : IEntityTypeConfiguration<PaymobAccount>
+{
+    public void Configure(EntityTypeBuilder<PaymobAccount> b)
+    {
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Environment).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.PublicKey).HasMaxLength(200);
+        // Ciphertext columns are sized generously (Data Protection payloads expand well beyond the
+        // plaintext) and are never indexed/searched — always fetched by TenantId.
+        b.Property(x => x.SecretKeyEncrypted).HasMaxLength(1024);
+        b.Property(x => x.HmacSecretEncrypted).HasMaxLength(1024);
+        b.Property(x => x.PreviousHmacSecretEncrypted).HasMaxLength(1024);
+        b.Property(x => x.SecretKeyLast4).HasMaxLength(4);
+        b.Property(x => x.HmacSecretLast4).HasMaxLength(4);
+        b.Property(x => x.LastValidationResult).HasMaxLength(200);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.Provider, x.Environment }).IsUnique();
+        b.HasIndex(x => x.WebhookRouteToken).IsUnique();
+    }
+}
+
+public class PaymentIntentConfiguration : IEntityTypeConfiguration<PaymentIntent>
+{
+    public void Configure(EntityTypeBuilder<PaymentIntent> b)
+    {
+        b.Property(x => x.SpecialReference).HasMaxLength(64);
+        b.Property(x => x.GatewayIntentionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Environment).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.FailureReason).HasMaxLength(300);
+        b.HasIndex(x => x.SpecialReference).IsUnique();
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.StudentId);
+        b.HasIndex(x => x.Status);
+        b.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<StudentSubscription>().WithMany().HasForeignKey(x => x.StudentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class PaymentGatewayEventConfiguration : IEntityTypeConfiguration<PaymentGatewayEvent>
+{
+    public void Configure(EntityTypeBuilder<PaymentGatewayEvent> b)
+    {
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.GatewayTransactionId).HasMaxLength(100);
+        b.Property(x => x.GatewayOrderId).HasMaxLength(100);
+        b.Property(x => x.RawType).HasMaxLength(30);
+        b.Property(x => x.PayloadHash).HasMaxLength(128);
+        b.Property(x => x.CurrencyCode).HasMaxLength(3);
+        b.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => new { x.Provider, x.GatewayTransactionId }).IsUnique();
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.PaymentIntentId);
+        b.HasOne<PaymentIntent>().WithMany().HasForeignKey(x => x.PaymentIntentId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -402,6 +571,42 @@ public class NotificationRecipientConfiguration : IEntityTypeConfiguration<Notif
     }
 }
 
+public class KnowledgeDocumentConfiguration : IEntityTypeConfiguration<KnowledgeDocument>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeDocument> b)
+    {
+        b.Property(x => x.FileName).HasMaxLength(255);
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.ContentType).HasMaxLength(100);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.StatusDetail).HasMaxLength(1000);
+        b.HasIndex(x => new { x.TenantId, x.CourseId });
+        b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Chunks).WithOne(c => c.Document!)
+            .HasForeignKey(c => c.KnowledgeDocumentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class KnowledgeChunkConfiguration : IEntityTypeConfiguration<KnowledgeChunk>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeChunk> b)
+    {
+        b.Property(x => x.Text).HasMaxLength(4000);
+        b.HasIndex(x => x.CourseId);
+    }
+}
+
+public class KnowledgeQuestionConfiguration : IEntityTypeConfiguration<KnowledgeQuestion>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeQuestion> b)
+    {
+        b.Property(x => x.Question).HasMaxLength(2000);
+        b.Property(x => x.ModelName).HasMaxLength(100);
+        b.HasIndex(x => new { x.TenantId, x.StudentId, x.CreatedAtUtc });
+        b.HasIndex(x => new { x.TenantId, x.CourseId });
+    }
+}
+
 public class AiGenerationConfiguration : IEntityTypeConfiguration<AiGeneration>
 {
     public void Configure(EntityTypeBuilder<AiGeneration> b)
@@ -412,6 +617,79 @@ public class AiGenerationConfiguration : IEntityTypeConfiguration<AiGeneration>
         b.Property(x => x.ErrorMessage).HasMaxLength(1000);
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => x.CreatedAtUtc);
+    }
+}
+
+public class AiConversationConfiguration : IEntityTypeConfiguration<AiConversation>
+{
+    public void Configure(EntityTypeBuilder<AiConversation> b)
+    {
+        b.Property(x => x.Title).HasMaxLength(200);
+        b.HasIndex(x => new { x.TenantId, x.UserId, x.LastMessageAtUtc });
+        b.HasMany(x => x.Messages).WithOne(m => m.Conversation!)
+            .HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class AiMessageConfiguration : IEntityTypeConfiguration<AiMessage>
+{
+    public void Configure(EntityTypeBuilder<AiMessage> b)
+    {
+        b.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.ModelName).HasMaxLength(100);
+        // Unique: concurrent writers to one conversation must fail loudly rather than
+        // interleave turns into a provider-invalid history.
+        b.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
+    }
+}
+
+public class AiToolExecutionConfiguration : IEntityTypeConfiguration<AiToolExecution>
+{
+    public void Configure(EntityTypeBuilder<AiToolExecution> b)
+    {
+        b.Property(x => x.ToolCallId).HasMaxLength(100);
+        b.Property(x => x.ToolName).HasMaxLength(100);
+        // Concurrency token: two concurrent approvals of the same pending action race on
+        // the Pending -> Executing transition; the loser gets a concurrency conflict.
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsConcurrencyToken();
+        b.Property(x => x.ErrorMessage).HasMaxLength(2000);
+        b.HasIndex(x => new { x.TenantId, x.ConversationId });
+    }
+}
+
+public class StudentImportBatchConfiguration : IEntityTypeConfiguration<StudentImportBatch>
+{
+    public void Configure(EntityTypeBuilder<StudentImportBatch> b)
+    {
+        b.Property(x => x.FileName).HasMaxLength(260);
+        b.Property(x => x.ContentHash).HasMaxLength(64);
+        // Concurrency token, mirroring AiToolExecution: two concurrent commits of the same batch
+        // race on Draft -> Committing, and the loser gets a conflict instead of creating the
+        // whole roster a second time.
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
+        b.HasIndex(x => new { x.TenantId, x.UploadedByUserId, x.CreatedAtUtc });
+        // Re-uploading a byte-identical file finds the existing batch rather than duplicating it.
+        b.HasIndex(x => new { x.TenantId, x.UploadedByUserId, x.ContentHash });
+        b.HasMany(x => x.Rows).WithOne(r => r.Batch!)
+            .HasForeignKey(r => r.BatchId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class StudentImportRowConfiguration : IEntityTypeConfiguration<StudentImportRow>
+{
+    public void Configure(EntityTypeBuilder<StudentImportRow> b)
+    {
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.FirstName).HasMaxLength(100);
+        b.Property(x => x.LastName).HasMaxLength(100);
+        b.Property(x => x.FirstNameAr).HasMaxLength(100);
+        b.Property(x => x.LastNameAr).HasMaxLength(100);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.Property(x => x.Gender).HasMaxLength(20);
+        b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.ExternalCode).HasMaxLength(50);
+        b.Property(x => x.ErrorMessage).HasMaxLength(1000);
+        b.HasIndex(x => new { x.BatchId, x.RowNumber }).IsUnique();
     }
 }
 

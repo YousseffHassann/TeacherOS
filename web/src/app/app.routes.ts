@@ -37,6 +37,9 @@ export const routes: Routes = [
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
+      { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
+      { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
+      { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
@@ -48,8 +51,22 @@ export const routes: Routes = [
     loadComponent: () => import('./portal/family-home').then((m) => m.FamilyShell),
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
+      { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
+      { path: 'pay/:studentId', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
+  },
+  {
+    // Single redirection_url target for Paymob — any authenticated payer (student or parent).
+    path: 'pay/return',
+    canActivate: [authGuard],
+    loadComponent: () => import('./portal/pay-return').then((m) => m.PayReturnPage),
+  },
+  {
+    // Students/parents whose center's subscription expired (the API answers 402).
+    path: 'blocked',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/billing/blocked-page').then((m) => m.BlockedPage),
   },
   {
     path: '',
@@ -199,6 +216,22 @@ export const routes: Routes = [
         loadComponent: () => import('./features/payments/payments-page').then((m) => m.PaymentsPage),
       },
       {
+        // Online-payment onboarding — the center connects its OWN Paymob account.
+        // PlatformAdmin is excluded (it never touches a tenant's payment secrets).
+        path: 'settings/payments',
+        canActivate: [roleGuard],
+        data: { roles: ['Teacher', 'CenterAdmin'] },
+        loadComponent: () => import('./features/payments/paymob-settings').then((m) => m.PaymobSettingsPage),
+      },
+      {
+        // The center's own Muthabr subscription. PlatformAdmin manages centers in
+        // /admin/centers instead; it has no subscription of its own.
+        path: 'billing',
+        canActivate: [roleGuard],
+        data: { roles: ['Teacher', 'CenterAdmin'] },
+        loadComponent: () => import('./features/billing/billing-page').then((m) => m.BillingPage),
+      },
+      {
         path: 'reports',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
@@ -209,6 +242,12 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/notifications/announce-page').then((m) => m.AnnouncePage),
+      },
+      {
+        path: 'messages',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/messages/messages-page').then((m) => m.MessagesPage),
       },
       {
         path: 'settings',
@@ -227,10 +266,28 @@ export const routes: Routes = [
         loadComponent: () => import('./features/ai/ai-tools-page').then((m) => m.AiToolsPage),
       },
       {
+        path: 'knowledge',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/knowledge/knowledge-page').then((m) => m.KnowledgePage),
+      },
+      {
+        path: 'assistant',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/assistant/assistant-page').then((m) => m.AssistantPage),
+      },
+      {
         path: 'question-bank',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/question-bank/question-bank-page').then((m) => m.QuestionBankPage),
+      },
+      {
+        path: 'question-bank/new',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/question-bank/question-bank-form').then((m) => m.QuestionBankFormPage),
       },
       {
         path: 'question-bank/upload',

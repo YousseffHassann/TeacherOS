@@ -46,6 +46,7 @@ public sealed record StudentDto(
     string? FirstNameAr,
     string? LastNameAr,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     DateOnly? DateOfBirth,
@@ -64,9 +65,19 @@ public sealed record StudentCreatedDto(
     string? TemporaryPassword,
     bool CredentialsSentWhatsApp);
 
+/// <summary>Returned by the send-credentials action: the login email plus the password it was
+/// just reset to (the student's phone number). Present only in this response — like the create
+/// flow, the password is never stored in the clear — so the operator can share it manually if
+/// the WhatsApp send did not land.</summary>
+public sealed record StudentCredentialsDto(
+    string Email,
+    string Password,
+    bool SentWhatsApp);
+
 public sealed record StudentListItemDto(
     Guid Id,
     string FullName,
+    string? FullNameAr,
     string? GradeLevel,
     string? PhoneNumber,
     bool IsActive);
@@ -75,6 +86,7 @@ public sealed record StudentListItemDto(
 public sealed record StudentQrCodeDto(
     Guid StudentId,
     string StudentName,
+    string? StudentNameAr,
     string Token,
     int PeriodYear,
     int PeriodMonth,
@@ -90,4 +102,5 @@ public sealed record QrCheckinResult(
     string? Reason,
     Guid? StudentId,
     string? StudentName,
+    string? StudentNameAr,
     string? GradeLevel);

@@ -7,17 +7,31 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="DocumentFormat.OpenXml" Version="3.1.0" />
+    <!-- 3.5.1, not 3.1.0: ClosedXML 0.105.1 declares a [3.1.1, 4.0.0) minimum, and a direct
+         reference below a transitive minimum fails the build with NU1608. -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <!-- Override OpenXml's vulnerable transitive System.IO.Packaging 8.0.0 (GHSA-f32c-w444-8ppv). -->
     <PackageReference Include="System.IO.Packaging" Version="10.0.*" />
+    <!-- Roster (.xlsx) parsing for bulk student import. Pure managed — no native assets and no
+         process spawn, so it runs on MonsterASP shared IIS where LibreOffice cannot. -->
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <!-- ClosedXML floats SixLabors.Fonts [1.0.0, 3.0.0); 2.x moved to the restrictive Six Labors
+         Split License, so pin to the Apache-2.0 1.0.x line. -->
+    <PackageReference Include="SixLabors.Fonts" Version="1.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.*" />
+    <!-- Typed HttpClient (IHttpClientFactory) for the Paymob gateway adapter. -->
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.*" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.*" />
     <PackageReference Include="QRCoder" Version="1.6.*" />
     <PackageReference Include="Anthropic" Version="12.*" />
+    <!-- Unified LLM client (streaming, tool calling, OTel/logging middleware). The assistant
+         chat providers adapt onto IChatClient; Anthropic ships AsIChatClient() natively. -->
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.8.*" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.8.*" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
   </ItemGroup>
 

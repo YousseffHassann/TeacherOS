@@ -1,6 +1,8 @@
 export interface UserSummary {
   id: string;
   fullName: string;
+  /** Arabic display name; null/empty when the account has no Arabic name set. */
+  fullNameAr?: string | null;
   email: string;
   roles: string[];
   tenantId: string | null;
@@ -37,6 +39,7 @@ export interface TelegramLinkCode {
 /** Tap-to-send WhatsApp contact returned by announcement/reminder endpoints. */
 export interface WhatsAppContact {
   name: string;
+  nameAr: string | null;
   phone: string;
   link: string;
 }
@@ -57,6 +60,7 @@ export interface PagedResult<T> {
 export interface StudentListItem {
   id: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
   isActive: boolean;
@@ -69,6 +73,7 @@ export interface Student {
   firstNameAr: string | null;
   lastNameAr: string | null;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
   dateOfBirth: string | null;
@@ -82,6 +87,7 @@ export interface Student {
 export interface StudentQrCode {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   token: string;
   periodYear: number;
   periodMonth: number;
@@ -96,16 +102,44 @@ export interface QrCheckinResult {
   reason: string | null;
   studentId: string | null;
   studentName: string | null;
+  studentNameAr: string | null;
   gradeLevel: string | null;
 }
 
-export interface LicenseStatus {
-  isValid: boolean;
-  customer: string | null;
-  issuedAtUtc: string | null;
-  expiresAtUtc: string | null;
-  failureReason: string | null;
+/** Where the center stands with its monthly Muthabr subscription. */
+export interface SubscriptionState {
+  state: 'Active' | 'Grace' | 'Expired';
+  paidUntilUtc: string | null;
+  graceEndsUtc: string | null;
   daysRemaining: number;
+}
+
+export interface PlatformPayment {
+  id: string;
+  method: 'Manual' | 'Paymob';
+  status: 'Pending' | 'Paid' | 'Failed';
+  amount: number;
+  currencyCode: string;
+  months: number;
+  note: string | null;
+  createdAtUtc: string;
+  paidAtUtc: string | null;
+  paidUntilUtc: string | null;
+}
+
+export interface TenantSubscription {
+  subscription: SubscriptionState;
+  monthlyPrice: number;
+  currencyCode: string;
+  canPayOnline: boolean;
+  payments: PlatformPayment[];
+}
+
+export interface PlatformCheckout {
+  reference: string;
+  checkoutUrl: string;
+  amount: number;
+  currencyCode: string;
 }
 
 export interface TeacherDashboard {
@@ -113,7 +147,153 @@ export interface TeacherDashboard {
   activeStudents: number;
   overduePaymentsCount: number;
   missingHomeworkCount: number;
-  license: LicenseStatus;
+  subscription: SubscriptionState | null; // null for platform admins
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  lastMessageAtUtc: string;
+}
+
+export interface AssistantAction {
+  toolName: string;
+  summary: string;
+  entityRoute: string | null;
+  status: 'PendingConfirmation' | 'Succeeded' | 'Failed' | 'Rejected';
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'User' | 'Assistant';
+  text: string;
+  actions: AssistantAction[];
+  createdAtUtc: string;
+}
+
+export interface PendingAction {
+  executionIds: string[];
+  description: string;
+}
+
+export interface KnowledgeDocumentInfo {
+  id: string;
+  courseId: string;
+  fileName: string;
+  status: 'Uploaded' | 'Parsing' | 'Chunking' | 'Embedding' | 'Ready' | 'Failed';
+  statusDetail: string | null;
+  chunkCount: number;
+  createdAtUtc: string;
+}
+
+export interface AskableCourse {
+  courseId: string;
+  title: string;
+  hasMaterials: boolean;
+}
+
+export interface AskResult {
+  id: string;
+  courseId: string;
+  question: string;
+  answer: string;
+  sources: string[];
+  grounded: boolean;
+  createdAtUtc: string;
+}
+
+export interface AssistantProgressUpdate {
+  conversationId: string;
+  kind: 'thinking' | 'text_delta' | 'tool_running' | 'tool_done' | 'tool_failed';
+  toolName: string | null;
+  /** For 'text_delta' this carries the raw reply fragment to append to the live bubble. */
+  summary: string | null;
+}
+
+export interface AssistantThread {
+  conversationId: string;
+  messages: AssistantMessage[];
+  pending: PendingAction | null;
+}
+
+export type StudentImportRowStatus =
+  | 'Ready' | 'Invalid' | 'Duplicate' | 'Created' | 'Failed' | 'Skipped';
+
+export interface StudentImportRow {
+  id: string;
+  /** 1-based row number in the original sheet, so an error points the teacher at Excel. */
+  rowNumber: number;
+  status: StudentImportRowStatus;
+  firstName: string | null;
+  lastName: string | null;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
+  gradeLevel: string | null;
+  gender: string | null;
+  phoneNumber: string | null;
+  externalCode: string | null;
+  /** The name was generated to fill the missing script — flagged for checking. */
+  nameEnTransliterated: boolean;
+  nameArTransliterated: boolean;
+  /** A leading zero was restored on a phone Excel had stored as a number. */
+  phoneRepaired: boolean;
+  errorMessage: string | null;
+  createdStudentId: string | null;
+}
+
+export interface StudentImportCounts {
+  total: number;
+  ready: number;
+  invalid: number;
+  duplicate: number;
+  created: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface StudentImportBatch {
+  id: string;
+  fileName: string;
+  status: 'Draft' | 'Committing' | 'Committed' | 'Discarded';
+  counts: StudentImportCounts;
+  /** Columns we did not recognise, so nothing looks silently imported. */
+  unmappedHeaders: string[];
+  rows: StudentImportRow[];
+  createdAtUtc: string;
+  committedAtUtc: string | null;
+  alreadyUploaded: boolean;
+}
+
+export interface RevenuePoint {
+  date: string; // yyyy-MM-dd (UTC day)
+  cash: number;
+  online: number;
+}
+
+export interface MonthlyRevenuePoint {
+  year: number;
+  month: number; // 1-12
+  cash: number;
+  online: number;
+}
+
+export interface CourseEnrollment {
+  courseId: string;
+  courseTitle: string;
+  activeStudents: number;
+}
+
+export interface TeacherStatistics {
+  revenueToday: number;
+  revenueYesterday: number;
+  revenueThisMonth: number;
+  revenueLastMonth: number;
+  attendanceRate30d: number;
+  activeGroups: number;
+  newStudents30d: number;
+  dailyRevenue: RevenuePoint[];
+  monthlyRevenue: MonthlyRevenuePoint[];
+  studentsPerCourse: CourseEnrollment[];
 }
 
 /** RFC 9457 ProblemDetails as returned by the API's global exception handler. */
@@ -142,6 +322,7 @@ export type RelationshipType = 'Father' | 'Mother' | 'Guardian' | 'Other';
 export interface Child {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   relationshipType: RelationshipType;
   isPrimaryContact: boolean;
@@ -180,6 +361,7 @@ export type GroupStudentStatus = 'Active' | 'Dropped' | 'Completed';
 export interface GroupStudent {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: GroupStudentStatus;
   enrolledAtUtc: string;
@@ -202,6 +384,8 @@ export interface LessonResource {
   fileSizeBytes: number | null;
   externalUrl: string | null;
   sortOrder: number;
+  /** Office document that was rendered to PDF server-side; view it in the pdf.js viewer. */
+  pdfPreview: boolean;
 }
 
 export interface LessonListItem {
@@ -215,6 +399,14 @@ export interface LessonListItem {
   lessonDateUtc: string | null;
   isPublished: boolean;
   resourceCount: number;
+  sessions?: LessonSession[];
+}
+
+export interface LessonSession {
+  id: string;
+  groupId: string;
+  groupName: string;
+  sessionDateUtc: string | null;
 }
 
 export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {
@@ -231,7 +423,7 @@ export interface ResourceAccess {
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
-export type CheckinMethod = 'Manual' | 'Qr';
+export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode';
 
 export interface AttendanceSession {
   id: string;
@@ -247,6 +439,7 @@ export interface AttendanceSession {
 export interface SessionRosterEntry {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: AttendanceStatus | null;
   note: string | null;
@@ -264,6 +457,7 @@ export interface QrSessionCheckinResult {
   reason: string | null;
   studentId: string | null;
   studentName: string | null;
+  studentNameAr: string | null;
   marked: boolean;
 }
 
@@ -311,6 +505,7 @@ export interface Assignment {
 export interface SubmissionRosterEntry {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   submissionId: string | null;
   submittedAtUtc: string | null;
   status: SubmissionStatus | null;
@@ -370,6 +565,7 @@ export interface AttemptSummary {
   attemptId: string;
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   startedAtUtc: string;
   submittedAtUtc: string | null;
   status: AttemptStatus;
@@ -425,11 +621,15 @@ export interface PortalAccount {
 
 export interface StudentDashboard {
   studentName: string;
+  studentNameAr: string | null;
   pendingAssignments: number;
   upcomingExams: number;
   publishedLessons: number;
   averageGradePercent: number | null;
   attendance: StudentAttendanceSummary;
+  outstandingBalance: number;
+  currencyCode: string;
+  canPayOnline: boolean;
 }
 
 export type MyAssignmentStatus = 'Missing' | 'Submitted' | 'Late' | 'Graded';
@@ -515,12 +715,80 @@ export interface StudentGradeSummary {
 export interface ChildOverview {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   attendance: StudentAttendanceSummary;
   missingAssignments: number;
   averageGradePercent: number | null;
   latestGrades: GradeEntry[];
   overduePayments: number;
+  outstandingBalance: number;
+  canPayOnline: boolean;
+}
+
+// --- Online payments (payer-facing) ---
+
+export interface PayableContext {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  outstandingBalance: number;
+  currencyCode: string;
+  canPayOnline: boolean;
+}
+
+export interface PaymentInitiation {
+  reference: string;
+  checkoutUrl: string;
+  amount: number;
+  currencyCode: string;
+  status: string;
+  expiresAtUtc: string;
+}
+
+export interface PaymentStatusInfo {
+  reference: string;
+  status: string;
+  amount: number;
+  currencyCode: string;
+  paidAtUtc: string | null;
+}
+
+// --- Online payments (center onboarding) ---
+
+export type PaymobEnvironment = 'Test' | 'Live';
+
+/** Masked view of one environment's Paymob config — never carries a raw secret (last-4 only). */
+export interface PaymobAccountStatus {
+  environment: PaymobEnvironment;
+  configured: boolean;
+  isEnabled: boolean;
+  publicKey: string | null;
+  secretKeyLast4: string | null;
+  hmacSecretLast4: string | null;
+  cardIntegrationId: number | null;
+  walletIntegrationId: number | null;
+  instaPayIntegrationId: number | null;
+  meezaIntegrationId: number | null;
+  webhookRouteToken: string | null;
+  lastValidatedAtUtc: string | null;
+  lastValidationResult: string | null;
+}
+
+export interface PaymobSettings {
+  accounts: PaymobAccountStatus[];
+}
+
+/** Save/replace one environment's credentials. Secrets are write-only — never read back. */
+export interface SavePaymobSettings {
+  environment: PaymobEnvironment;
+  publicKey: string;
+  secretKey: string;
+  hmacSecret: string;
+  cardIntegrationId: number | null;
+  walletIntegrationId: number | null;
+  instaPayIntegrationId: number | null;
+  meezaIntegrationId: number | null;
 }
 
 export interface ParentDashboard {
@@ -555,6 +823,7 @@ export interface SubscriptionStatusInfo {
 export interface StudentPaymentStatus {
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   expectedTotal: number;
   paidTotal: number;
   balance: number;
@@ -566,6 +835,7 @@ export interface PaymentTransactionInfo {
   id: string;
   studentId: string;
   studentName: string;
+  studentNameAr: string | null;
   amount: number;
   currencyCode: string;
   paymentDateUtc: string;
@@ -723,6 +993,27 @@ export interface QuestionSearchFilters {
   search?: string | null;
 }
 
+export interface CreateQuestionChoicePayload {
+  text: string;
+  isCorrect: boolean;
+}
+
+export interface CreateQuestionPayload {
+  subjectId: string;
+  questionText: string;
+  questionType: BankQuestionType;
+  difficulty: QuestionDifficulty;
+  marks: number;
+  correctAnswer: string | null;
+  explanation: string | null;
+  estimatedTimeSeconds: number | null;
+  bloomLevel: BloomLevel | null;
+  gradeLevel: string | null;
+  topicName: string | null;
+  tags: string[];
+  choices: CreateQuestionChoicePayload[];
+}
+
 export interface GenerateExamRequest {
   courseId: string;
   groupId: string | null;
@@ -734,4 +1025,65 @@ export interface GenerateExamRequest {
   easyCount: number | null;
   mediumCount: number | null;
   hardCount: number | null;
+}
+
+// --- Chat (teacher ↔ student/parent messaging) ---
+
+export type ConversationParticipantType = 'Student' | 'Parent';
+
+export interface ConversationListItem {
+  id: string;
+  participantType: ConversationParticipantType;
+  participantUserId: string;
+  studentId: string | null;
+  parentId: string | null;
+  participantName: string;
+  participantNameAr: string | null;
+  lastMessageAtUtc: string;
+  lastMessagePreview: string | null;
+  unreadCount: number;
+}
+
+export interface Conversation {
+  id: string;
+  participantType: ConversationParticipantType;
+  participantUserId: string;
+  studentId: string | null;
+  parentId: string | null;
+  participantName: string;
+  participantNameAr: string | null;
+  unreadCount: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  sentByStaff: boolean;
+  senderName: string;
+  senderNameAr: string | null;
+  body: string;
+  sentAtUtc: string;
+}
+
+// --- Lesson comments ---
+
+export interface LessonCommentReactionSummary {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export interface LessonComment {
+  id: string;
+  lessonId: string;
+  parentCommentId: string | null;
+  authorUserId: string;
+  authorName: string;
+  authorNameAr: string | null;
+  authorIsStaff: boolean;
+  body: string;
+  createdAtUtc: string;
+  reactions: LessonCommentReactionSummary[];
+  canDelete: boolean;
 }

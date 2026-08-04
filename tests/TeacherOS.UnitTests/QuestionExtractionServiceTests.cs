@@ -1,3 +1,4 @@
+using TeacherOS.Application.Ai;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Infrastructure.Ai;
@@ -8,6 +9,48 @@ namespace TeacherOS.UnitTests;
 public class QuestionExtractionServiceTests
 {
     private readonly QuestionExtractionService _service = new(new StubCompletionProvider());
+
+    [Fact]
+    public async Task ExtractFromText_WhenProviderQuotaExhausted_PropagatesQuotaException()
+    {
+        // A spent daily budget must fail fast, not be swallowed into the generic
+        // "invalid JSON" error — so the pipeline can report a clean "try later" instead.
+        var service = new QuestionExtractionService(new QuotaExhaustedProvider());
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.AiQuotaExceededException>(
+            () => service.ExtractFromTextAsync("1. A short question with options a b c d?"));
+    }
+
+    [Fact]
+    public async Task ExtractFromText_OversizeDocument_RejectedBeforeAnyModelCall()
+    {
+        // More sections than the per-document cap (60) → rejected up front so a runaway
+        // upload can't fan out into dozens of calls and drain the daily token budget.
+        var huge = string.Join("\n", Enumerable.Range(1, 61).Select(_ => new string('a', 1150)));
+        var provider = new CountingProvider();
+        var service = new QuestionExtractionService(provider);
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(
+            () => service.ExtractFromTextAsync(huge));
+        Assert.Equal(0, provider.Calls); // no tokens spent
+    }
+
+    private sealed class QuotaExhaustedProvider : IAiCompletionProvider
+    {
+        public Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default) =>
+            throw new TeacherOS.Application.Common.AiQuotaExceededException();
+    }
+
+    private sealed class CountingProvider : IAiCompletionProvider
+    {
+        public int Calls { get; private set; }
+
+        public Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new AiCompletion("""{"questions":[]}""", "test"));
+        }
+    }
 
     [Fact]
     public async Task ExtractFromText_WithStubProvider_ReturnsStructuredQuestions()

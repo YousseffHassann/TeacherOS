@@ -29,8 +29,11 @@ public enum RelationshipType
     Other = 4
 }
 
-public class StudentParent : BaseEntity
+public class StudentParent : BaseEntity, ITenantOwned
 {
+    /// <summary>Denormalized from the linked student so the global tenant query filter covers this
+    /// join — it is load-bearing for payment authorization. Set at creation from the student's tenant.</summary>
+    public Guid TenantId { get; set; }
     public Guid StudentId { get; set; }
     public Guid ParentId { get; set; }
     public RelationshipType RelationshipType { get; set; } = RelationshipType.Guardian;

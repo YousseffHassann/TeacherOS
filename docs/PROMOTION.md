@@ -1,4 +1,4 @@
-# TeacherOS — Promotion Kit
+# Muthabr — Promotion Kit
 
 Ready-to-use marketing copy in English and Arabic: positioning, landing-page copy,
 social posts, and a WhatsApp broadcast. Adapt names/prices before publishing.
@@ -7,13 +7,13 @@ social posts, and a WhatsApp broadcast. Adapt names/prices before publishing.
 
 ## Positioning
 
-**Product:** TeacherOS — the operating system for private teachers and education centers.
+**Product:** Muthabr — the operating system for private teachers and education centers.
 
 **Tagline (EN):** *Teach. Everything else is handled.*
 **Tagline (AR):** *أنت تشرح… والباقي علينا.*
 
 **Elevator pitch (EN):**
-TeacherOS turns the chaos of running private lessons — attendance sheets, payment
+Muthabr turns the chaos of running private lessons — attendance sheets, payment
 notebooks, WhatsApp homework, leaked lesson videos — into one bilingual system.
 Students check in with a monthly QR pass, parents get automatic absence alerts,
 homework and exams grade themselves, dues compute themselves, and your lesson videos
@@ -35,7 +35,7 @@ course teachers in Egypt and the Arab world.
 
 ## The problem / solution story
 
-| The teacher's pain | TeacherOS answer |
+| The teacher's pain | Muthabr answer |
 |---|---|
 | Paper attendance, students slipping in unregistered | **Monthly QR pass** per student — scan at the door, marked present instantly; codes expire monthly and can be killed if leaked |
 | "Did Ahmed pay for March?" — the notebook doesn't know | **Live payment engine** — expected vs paid computed automatically per plan; one-click reminders to every overdue family |
@@ -81,7 +81,7 @@ course teachers in Egypt and the Arab world.
 > **Section — "The door":** Students scan a monthly QR pass. Present, logged,
 > parent notified if absent. Your attendance sheet just retired.
 >
-> **Section — "The notebook":** Set a plan once. TeacherOS knows who's paid, who's
+> **Section — "The notebook":** Set a plan once. Muthabr knows who's paid, who's
 > partial, who's overdue — and reminds them for you.
 >
 > **Section — "The content":** Upload your lessons once. Students watch in a
@@ -122,7 +122,7 @@ course teachers in Egypt and the Arab world.
 
 **Facebook/Instagram (AR):**
 > 📢 لسه بتسجل الحضور في كشكول؟
-> مع TeacherOS الطالب بيدخل ببطاقة QR بتتجدد كل شهر، وولي الأمر بيوصله إشعار فورًا
+> مع Muthabr الطالب بيدخل ببطاقة QR بتتجدد كل شهر، وولي الأمر بيوصله إشعار فورًا
 > لو ابنه غاب، وحساباتك بتتحسب لوحدها، وفيديوهاتك محمية من التحميل والتسريب بعلامة
 > مائية باسم كل مشاهد. 🎫🔒
 > عربي وإنجليزي — وذكاء اصطناعي بيكتب لك الامتحانات.
@@ -130,19 +130,19 @@ course teachers in Egypt and the Arab world.
 
 **LinkedIn (EN):**
 > Private teachers lose hours weekly to attendance sheets, payment notebooks and
-> WhatsApp homework — and lose income to leaked lesson videos. TeacherOS packs
+> WhatsApp homework — and lose income to leaked lesson videos. Muthabr packs
 > QR-pass attendance, self-computing payments, auto-graded exams, parent portals with
 > automatic absence alerts, DRM-style content protection, and an AI teaching assistant
 > into one bilingual (AR/EN) platform. Built for tutors and small centers. DM for a demo.
 
 **X/Twitter (EN):**
-> Your lesson video shouldn't be on Telegram by midnight. TeacherOS: watermarked
+> Your lesson video shouldn't be on Telegram by midnight. Muthabr: watermarked
 > expiring playback, QR attendance, self-computing payments, AI-drafted exams. AR+EN.
 > Built for private teachers. 🎓
 
 **WhatsApp broadcast (AR):**
 > أهلًا يا أستاذ 👋
-> لو بتدير سنتر أو مجموعات خصوصية، TeacherOS هيوفر عليك ساعات كل أسبوع:
+> لو بتدير سنتر أو مجموعات خصوصية، Muthabr هيوفر عليك ساعات كل أسبوع:
 > ✅ حضور بمسح QR — والغياب يوصل لولي الأمر فورًا
 > ✅ الحسابات تتحسب لوحدها ومين متأخر يظهر بضغطة
 > ✅ امتحانات تتصحح لوحدها وواجبات أونلاين
@@ -161,13 +161,13 @@ course teachers in Egypt and the Arab world.
 3. **AI grounded in real data** — parent messages and insights are generated from the
    student's actual attendance/grades/payments, not generic templates.
 4. **Truly bilingual** — full Arabic RTL, not a half-translated menu.
-5. **Runs on your terms** — licensed per center with quarterly renewal serials;
-   no per-student fees eating margins as the center grows.
+5. **Runs on your terms** — one flat monthly subscription per center (first month
+   free); no per-student fees eating margins as the center grows.
 
 ## Objection handling
 
 - *"Can't students just screen-record?"* — Recording can't be blocked by any web
-  product (that includes the big platforms), but with TeacherOS every frame carries the
+  product (that includes the big platforms), but with Muthabr every frame carries the
   student's own email — leaks are traceable, and there is no file to download or link
   to forward, which is how 95% of piracy actually happens.
 - *"My parents/students aren't technical."* — Portals are one screen each, in Arabic,

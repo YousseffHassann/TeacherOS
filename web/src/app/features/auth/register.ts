@@ -5,11 +5,12 @@ import { RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
+import { PasswordField } from '../../core/password-field';
 
 /** Self-service onboarding: creates the tenant + its owner account and signs in. */
 @Component({
   selector: 'app-register',
-  imports: [ReactiveFormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -34,17 +35,44 @@ import { I18n, TPipe } from '../../core/i18n';
         }
 
         <div class="field">
-          <label for="tenantName">{{ 'auth.centerName' | t }}</label>
-          <input id="tenantName" formControlName="tenantName" />
+          <label for="tenantName">{{ 'auth.centerNameEn' | t }}</label>
+          <input id="tenantName" formControlName="tenantName" dir="ltr" />
+          @if (form.controls.tenantName.touched && form.controls.tenantName.hasError('pattern')) {
+            <span class="field-error">{{ 'auth.englishOnly' | t }}</span>
+          }
+          <small class="muted">{{ 'auth.centerNameEnHint' | t }}</small>
+        </div>
+        <div class="field">
+          <label for="tenantNameAr">{{ 'auth.centerNameAr' | t }}</label>
+          <input id="tenantNameAr" formControlName="tenantNameAr" dir="rtl" />
+          @if (form.controls.tenantNameAr.touched && form.controls.tenantNameAr.hasError('pattern')) {
+            <span class="field-error">{{ 'auth.arabicOnly' | t }}</span>
+          }
         </div>
         <div class="name-row">
           <div class="field">
-            <label for="firstName">{{ 'auth.firstName' | t }}</label>
-            <input id="firstName" formControlName="firstName" />
+            <label for="firstName">{{ 'auth.firstNameEn' | t }}</label>
+            <input id="firstName" formControlName="firstName" dir="ltr" />
           </div>
           <div class="field">
-            <label for="lastName">{{ 'auth.lastName' | t }}</label>
-            <input id="lastName" formControlName="lastName" />
+            <label for="lastName">{{ 'auth.lastNameEn' | t }}</label>
+            <input id="lastName" formControlName="lastName" dir="ltr" />
+          </div>
+        </div>
+        <div class="name-row">
+          <div class="field">
+            <label for="firstNameAr">{{ 'auth.firstNameAr' | t }}</label>
+            <input id="firstNameAr" formControlName="firstNameAr" dir="rtl" />
+            @if (form.controls.firstNameAr.touched && form.controls.firstNameAr.hasError('pattern')) {
+              <span class="field-error">{{ 'auth.arabicOnly' | t }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="lastNameAr">{{ 'auth.lastNameAr' | t }}</label>
+            <input id="lastNameAr" formControlName="lastNameAr" dir="rtl" />
+            @if (form.controls.lastNameAr.touched && form.controls.lastNameAr.hasError('pattern')) {
+              <span class="field-error">{{ 'auth.arabicOnly' | t }}</span>
+            }
           </div>
         </div>
         <div class="field">
@@ -53,8 +81,10 @@ import { I18n, TPipe } from '../../core/i18n';
         </div>
         <div class="field">
           <label for="password">{{ 'auth.password' | t }}</label>
-          <input id="password" type="password" formControlName="password"
-                 autocomplete="new-password" dir="ltr" />
+          <app-password-field #pw>
+            <input id="password" [type]="pw.type()" formControlName="password"
+                   autocomplete="new-password" dir="ltr" />
+          </app-password-field>
           <small class="muted">{{ 'auth.passwordHint' | t }}</small>
         </div>
 
@@ -98,9 +128,13 @@ export class RegisterPage {
   protected readonly pending = signal(false);
 
   protected readonly form = this.fb.nonNullable.group({
-    tenantName: ['', Validators.required],
+    // English name drives the students' login domain, so it must carry Latin letters.
+    tenantName: ['', [Validators.required, Validators.pattern(/[A-Za-z]/)]],
+    tenantNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
+    firstNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
+    lastNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required, Validators.minLength(8)]],
   });

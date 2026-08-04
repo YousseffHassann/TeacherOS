@@ -48,6 +48,15 @@ public sealed class AttendanceController(
         return result.IsValid ? Ok(result) : UnprocessableEntity(result);
     }
 
+    /// <summary>Mark a student Present using their external code when their QR pass is unavailable.</summary>
+    [HttpPost("sessions/{sessionId:guid}/external-code-checkin")]
+    public async Task<ActionResult<QrSessionCheckinResult>> ExternalCodeCheckin(
+        Guid sessionId, ExternalCodeCheckinRequest request, CancellationToken ct)
+    {
+        var result = await attendanceService.ExternalCodeCheckinAsync(sessionId, request.ExternalCode, ct);
+        return result.IsValid ? Ok(result) : UnprocessableEntity(result);
+    }
+
     // --- Student summary (profile widget) ---
 
     [HttpGet("student/{studentId:guid}")]

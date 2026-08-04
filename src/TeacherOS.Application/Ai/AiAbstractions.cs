@@ -9,7 +9,12 @@ public enum AiPromptKind
     ParentMessageText = 4,
     InsightText = 5,
     QuestionExtractionJson = 6,
-    QuestionClassificationJson = 7
+    QuestionClassificationJson = 7,
+    /// <summary>Student Q&A grounded in course materials (RAG).</summary>
+    KnowledgeAnswerText = 8,
+    /// <summary>Fills in the missing script of a student name during roster import
+    /// (Arabic → Latin or Latin → Arabic), one batched call per import.</summary>
+    NameTransliterationJson = 9
 }
 
 public sealed record AiPrompt(
@@ -37,4 +42,64 @@ public static class AiProviderKeys
     /// limits) than the quick AI tools. Falls back to the shared provider when the
     /// dedicated QuestionBankAi section is not configured.</summary>
     public const string QuestionBank = "questionbank";
+}
+
+/* ---------------------------------------------------------------------------
+ * Multi-turn chat with tool calling — the assistant's seam. Kept separate from
+ * IAiCompletionProvider so the existing one-shot tools stay untouched.
+ * ------------------------------------------------------------------------- */
+
+public enum AiChatRole
+{
+    User = 1,
+    Assistant = 2,
+    /// <summary>Carries tool results back to the model.</summary>
+    Tool = 3,
+}
+
+/// <summary>A tool the model may call. Parameters are a JSON Schema object string.</summary>
+public sealed record AiToolDefinition(string Name, string Description, string ParametersJsonSchema);
+
+/// <summary>One tool invocation requested by the model.</summary>
+public sealed record AiToolCall(string Id, string Name, string ArgumentsJson);
+
+/// <summary>The outcome of one tool invocation, addressed back to its call id.</summary>
+public sealed record AiToolResult(string ToolCallId, string ContentJson, bool IsError = false);
+
+/// <summary>
+/// One turn. User turns carry Text; Assistant turns carry Text and/or ToolCalls;
+/// Tool turns carry ToolResults.
+/// </summary>
+public sealed record AiChatTurn(
+    AiChatRole Role,
+    string? Text = null,
+    IReadOnlyList<AiToolCall>? ToolCalls = null,
+    IReadOnlyList<AiToolResult>? ToolResults = null);
+
+public sealed record AiChatRequest(
+    string System,
+    IReadOnlyList<AiChatTurn> Turns,
+    IReadOnlyList<AiToolDefinition> Tools,
+    int MaxTokens = 4000);
+
+/// <summary>ToolCalls non-empty means the caller must execute them and continue the loop.</summary>
+public sealed record AiChatResponse(
+    string? Text,
+    IReadOnlyList<AiToolCall> ToolCalls,
+    string ModelName);
+
+public interface IAiChatProvider
+{
+    Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Same as <see cref="ChatAsync"/>, but invokes <paramref name="onTextDelta"/> with each text
+    /// fragment as the model produces it, then returns the fully-assembled response (accumulated
+    /// text + any tool calls) so the loop persists and continues exactly as in the non-streaming
+    /// path. Tool-call fragments are accumulated silently — only human-visible text is streamed.
+    /// </summary>
+    Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request,
+        Func<string, CancellationToken, Task> onTextDelta,
+        CancellationToken ct = default);
 }

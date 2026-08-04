@@ -3,7 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Infrastructure.Auth;
-using TeacherOS.Infrastructure.Licensing;
+using TeacherOS.Infrastructure.Security;
 
 namespace TeacherOS.Infrastructure.Storage;
 

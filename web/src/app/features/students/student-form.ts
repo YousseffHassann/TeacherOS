@@ -8,9 +8,11 @@ import {
   ParentsApi,
   PaymentsApi,
   StudentCreated,
+  StudentCredentials,
   StudentParentLinkPayload,
   StudentsApi,
 } from '../../core/api.services';
+import { GRADE_STAGES, isKnownGradeLevel, normalizeGradeLevel } from '../../core/grade-levels';
 import { TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -22,6 +24,7 @@ import {
   StudentAttendanceSummary,
   StudentPaymentStatus,
 } from '../../core/models';
+import { PasswordField } from '../../core/password-field';
 
 /** A parent queued to be linked while creating a student (before the student id exists). */
 interface StagedParent {
@@ -36,7 +39,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
 
 @Component({
   selector: 'app-student-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'students.edit' : 'students.new') | t }}</h1>
@@ -87,7 +90,21 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
         </div>
         <div class="field">
           <label for="gradeLevel">{{ 'students.gradeLevel' | t }}</label>
-          <input id="gradeLevel" formControlName="gradeLevel" />
+          <select id="gradeLevel" formControlName="gradeLevel">
+            <option [ngValue]="null">{{ 'students.selectGrade' | t }}</option>
+            <!-- A stored value that is not on the ladder (legacy row, odd import) stays selectable
+                 so opening the form never rewrites it. -->
+            @if (customGrade(); as custom) {
+              <option [ngValue]="custom">{{ custom }}</option>
+            }
+            @for (stage of gradeStages; track stage.stage) {
+              <optgroup [label]="stage.key | t">
+                @for (option of stage.options; track option.value) {
+                  <option [ngValue]="option.value">{{ option.key | t }}</option>
+                }
+              </optgroup>
+            }
+          </select>
         </div>
         <div class="field">
           <label for="phoneNumber">{{ 'common.phone' | t }}</label>
@@ -316,12 +333,31 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
           @if (account.hasAccount) {
             <p><span class="badge badge-ok">{{ 'common.active' | t }}</span>
               {{ 'portal.exists' | t }} <strong dir="ltr">{{ account.email }}</strong></p>
+            <div class="link-row">
+              <button type="button" class="btn"
+                      [disabled]="sendingCredentials() || form.controls.phoneNumber.dirty"
+                      (click)="sendCredentials()">
+                {{ (sendingCredentials() ? 'common.saving' : 'students.sendCredentials') | t }}
+              </button>
+            </div>
+            <!-- The reset uses the SAVED phone; sending with an unsaved edit on screen would
+                 message a working login to the old number. Block until the form is saved. -->
+            @if (form.controls.phoneNumber.dirty) {
+              <p class="muted hint">{{ 'students.savePhoneFirst' | t }}</p>
+            } @else {
+              <p class="muted hint">{{ 'students.sendCredentialsHint' | t }}</p>
+            }
+            @if (portalError()) {
+              <p class="field-error">{{ portalError() }}</p>
+            }
           } @else {
             <div class="portal-row">
               <input type="email" dir="ltr" [placeholder]="'common.email' | t"
                      [(ngModel)]="portalEmail" [ngModelOptions]="{ standalone: true }" />
-              <input type="password" dir="ltr" [placeholder]="'auth.password' | t"
-                     [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              <app-password-field #pw>
+                <input [type]="pw.type()" dir="ltr" [placeholder]="'auth.password' | t"
+                       [(ngModel)]="portalPassword" [ngModelOptions]="{ standalone: true }" />
+              </app-password-field>
               <button class="btn" [disabled]="!portalEmail.trim() || portalPassword.length < 8"
                       (click)="createPortalAccount()">
                 {{ 'portal.create' | t }}
@@ -353,6 +389,23 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
         </div>
       </div>
     }
+
+    <!-- Credentials shown once after a manual WhatsApp send from the edit page. -->
+    @if (sentCredentials(); as creds) {
+      <div class="modal-backdrop">
+        <div class="card modal">
+          <h3>{{ 'students.credentialsTitle' | t }}</h3>
+          <div class="cred-row"><span>{{ 'common.email' | t }}</span><code dir="ltr">{{ creds.email }}</code></div>
+          <div class="cred-row"><span>{{ 'auth.password' | t }}</span><code dir="ltr">{{ creds.password }}</code></div>
+          @if (creds.sentWhatsApp) {
+            <p class="sent-ok">{{ 'students.credentialsSent' | t }}</p>
+          } @else {
+            <p class="sent-warn">{{ 'students.credentialsNotSent' | t }}</p>
+          }
+          <button type="button" class="btn" (click)="sentCredentials.set(null)">{{ 'common.done' | t }}</button>
+        </div>
+      </div>
+    }
   `,
   styles: `
     .form-card { max-width: 720px; }
@@ -362,6 +415,10 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
     .sub-row { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
     .portal-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .portal-row input { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .portal-row app-password-field { flex: 1; min-width: 160px; }
+    /* This sheet's own .portal-row input rule out-specifies the global wrapper
+       rule once encapsulated, so re-state the reveal button's clearance here. */
+    .portal-row app-password-field input { padding-inline-end: 2.5rem; }
     .att-row { display: flex; align-items: center; gap: 1.2rem; }
     .att-rate { font-size: 2.2rem; font-weight: 800; color: var(--brand); }
     .att-badges { display: flex; gap: 0.4rem; margin-top: 0.4rem; flex-wrap: wrap; }
@@ -390,6 +447,10 @@ export class StudentFormPage {
   private readonly groupsApi = inject(GroupsApi);
   private readonly router = inject(Router);
 
+  protected readonly gradeStages = GRADE_STAGES;
+  /** An off-ladder grade already on the student, kept as an extra option instead of being dropped. */
+  protected readonly customGrade = signal<string | null>(null);
+
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly fieldErrors = signal<Record<string, string[]>>({});
@@ -415,6 +476,10 @@ export class StudentFormPage {
   protected readonly portalError = signal<string | null>(null);
   protected portalEmail = '';
   protected portalPassword = '';
+
+  // Manual credential send from the edit page (resets the password to the phone number).
+  protected readonly sendingCredentials = signal(false);
+  protected readonly sentCredentials = signal<StudentCredentials | null>(null);
 
   protected readonly payment = signal<StudentPaymentStatus | null>(null);
   protected readonly plans = signal<PaymentPlan[]>([]);
@@ -465,21 +530,25 @@ export class StudentFormPage {
       this.paymentsApi.plans().subscribe((list) => this.plans.set(list));
       this.groupsApi.list(1, 100).subscribe((r) => this.groups.set(r.items));
       this.reloadPayment(studentId);
-      this.api.get(studentId).subscribe((student) =>
+      this.api.get(studentId).subscribe((student) => {
+        // Free text saved before the dropdown existed ("grade 10", "أولى ثانوي") is matched to a
+        // ladder option where that is unambiguous; anything else becomes the custom option.
+        const gradeLevel = normalizeGradeLevel(student.gradeLevel);
+        this.customGrade.set(gradeLevel && !isKnownGradeLevel(gradeLevel) ? gradeLevel : null);
         this.form.patchValue({
           firstName: student.firstName,
           lastName: student.lastName,
           firstNameAr: student.firstNameAr ?? '',
           lastNameAr: student.lastNameAr ?? '',
-          gradeLevel: student.gradeLevel,
+          gradeLevel,
           phoneNumber: student.phoneNumber,
           dateOfBirth: student.dateOfBirth,
           gender: student.gender,
           notes: student.notes,
           externalCode: student.externalCode,
           isActive: student.isActive,
-        }),
-      );
+        });
+      });
     });
   }
 
@@ -585,6 +654,22 @@ export class StudentFormPage {
 
   private reloadPayment(studentId: string): void {
     this.paymentsApi.studentStatus(studentId).subscribe((status) => this.payment.set(status));
+  }
+
+  sendCredentials(): void {
+    this.portalError.set(null);
+    this.sendingCredentials.set(true);
+    this.api.sendCredentials(this.id()!).subscribe({
+      next: (creds) => {
+        this.sendingCredentials.set(false);
+        this.sentCredentials.set(creds);
+      },
+      error: (response: HttpErrorResponse) => {
+        this.sendingCredentials.set(false);
+        const problem = response.error as ApiProblem | null;
+        this.portalError.set(problem?.detail ?? 'Could not send the credentials.');
+      },
+    });
   }
 
   createPortalAccount(): void {

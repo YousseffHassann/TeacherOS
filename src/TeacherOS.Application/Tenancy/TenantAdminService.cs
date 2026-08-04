@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Billing;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Tenancy;
@@ -10,7 +11,8 @@ namespace TeacherOS.Application.Tenancy;
 
 public sealed record TenantAdminListItemDto(
     Guid Id, string Name, TenantApprovalStatus ApprovalStatus, bool IsActive, DateTime CreatedAtUtc,
-    DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail);
+    DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail,
+    DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice);
 
 /// <summary>Platform-admin oversight of centers: registrations are approved here.</summary>
 public interface ITenantAdminService
@@ -32,6 +34,7 @@ public sealed class TenantAdminService(
     IClock clock,
     IEmailSender emailSender,
     IOptions<AppOptions> appOptions,
+    IOptions<PlatformBillingOptions> billingOptions,
     ILogger<TenantAdminService> logger) : ITenantAdminService
 {
     public async Task<IReadOnlyList<TenantAdminListItemDto>> ListAsync(
@@ -40,15 +43,27 @@ public sealed class TenantAdminService(
         var query = tenants.Query();
         if (status is { } s) query = query.Where(t => t.ApprovalStatus == s);
 
-        return await query
+        var rows = await query
             .OrderByDescending(t => t.CreatedAtUtc)
-            .Select(t => new TenantAdminListItemDto(
+            .Select(t => new
+            {
                 t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
-                users.Query().Where(u => u.TenantId == t.Id)
+                t.SubscribedUntilUtc, t.MonthlyPriceEgp,
+                OwnerName = users.Query().Where(u => u.TenantId == t.Id)
                     .OrderBy(u => u.CreatedAtUtc).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
-                users.Query().Where(u => u.TenantId == t.Id)
-                    .OrderBy(u => u.CreatedAtUtc).Select(u => u.Email).FirstOrDefault()))
+                OwnerEmail = users.Query().Where(u => u.TenantId == t.Id)
+                    .OrderBy(u => u.CreatedAtUtc).Select(u => u.Email).FirstOrDefault(),
+            })
             .ToListAsync(ct);
+
+        var now = clock.UtcNow;
+        var billing = billingOptions.Value;
+        return rows.Select(t => new TenantAdminListItemDto(
+            t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
+            t.OwnerName, t.OwnerEmail,
+            t.SubscribedUntilUtc,
+            PlatformBillingService.ComputeState(t.SubscribedUntilUtc, now, billing.GraceDays).State,
+            t.MonthlyPriceEgp ?? billing.DefaultMonthlyPriceEgp)).ToList();
     }
 
     public async Task ApproveAsync(Guid tenantId, CancellationToken ct = default)
@@ -58,6 +73,9 @@ public sealed class TenantAdminService(
 
         tenant.ApprovalStatus = TenantApprovalStatus.Approved;
         tenant.ApprovedAtUtc = clock.UtcNow;
+
+        // Approval starts the free trial; re-approving must never reset a paid subscription.
+        tenant.SubscribedUntilUtc ??= clock.UtcNow.AddDays(billingOptions.Value.TrialDays);
 
         var owners = await users.Query().Where(u => u.TenantId == tenantId && !u.IsActive).ToListAsync(ct);
         foreach (var owner in owners)
@@ -73,7 +91,7 @@ public sealed class TenantAdminService(
             var loginUrl = appOptions.Value.PublicWebUrl.TrimEnd('/') + "/login";
             foreach (var owner in owners)
                 await emailSender.SendAsync(owner.Email,
-                    "TeacherOS — your center is approved / تم قبول السنتر",
+                    "Muthabr — your center is approved / تم قبول السنتر في مثابر",
                     $"""
                      Hello {owner.FullName},
 

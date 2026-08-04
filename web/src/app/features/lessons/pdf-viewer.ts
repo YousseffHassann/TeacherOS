@@ -12,6 +12,14 @@ import { TPipe } from '../../core/i18n';
 
 GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs';
 
+// Arabic (and other non-Latin) PDFs use CID-keyed fonts with predefined CMaps and
+// often rely on the 14 standard fonts. Without these asset URLs pdf.js can't map the
+// character codes to glyphs, so Arabic text renders as boxes/garbage while embedded
+// Latin subsets still work — the "English is fine, Arabic is corrupted" symptom.
+// Both directories are copied into the build by angular.json (relative, like the worker).
+const CMAP_URL = 'cmaps/';
+const STANDARD_FONT_DATA_URL = 'standard_fonts/';
+
 /**
  * Canvas-based PDF rendering (pdf.js) for protected lesson files. Unlike the
  * browser's built-in <iframe> viewer, there is no download/print toolbar and
@@ -35,9 +43,13 @@ GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs';
     </div>
   `,
   styles: `
-    .pdf-host { background: var(--raised, #f4f4f6); border-radius: 8px; padding: 0.4rem; }
+    /* Force LTR: pdf.js paints into a <canvas> whose 2D context inherits the
+       element's direction. Under the app's Arabic (dir=rtl) shell the canvas would
+       inherit rtl and pdf.js mis-positions glyphs, so Arabic in the PDF renders
+       scrambled/disconnected while the same PDF is fine in the LTR (English) shell. */
+    .pdf-host { background: var(--raised, #f4f4f6); border-radius: 8px; padding: 0.4rem; direction: ltr; }
     .pages { max-height: 480px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
-    .pages canvas { width: 100%; display: block; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+    .pages canvas { width: 100%; display: block; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.18); direction: ltr; }
     .loading { padding: 1rem; }
     .page-note { font-size: 0.75rem; text-align: center; padding-top: 0.35rem; }
     @media print { .pages { display: none; } }
@@ -65,7 +77,12 @@ export class PdfViewer implements OnDestroy {
     const run = ++this.renderRun;
     this.error.set(null);
     try {
-      const task = getDocument({ url });
+      const task = getDocument({
+        url,
+        cMapUrl: CMAP_URL,
+        cMapPacked: true,
+        standardFontDataUrl: STANDARD_FONT_DATA_URL,
+      });
       const doc = await task.promise;
       if (run !== this.renderRun) {
         void task.destroy();
@@ -86,6 +103,9 @@ export class PdfViewer implements OnDestroy {
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: (width / base.width) * dpr });
         const canvas = document.createElement('canvas');
+        // Pin the canvas to LTR so its 2D context doesn't inherit the app's rtl
+        // direction in Arabic mode (which corrupts pdf.js glyph placement).
+        canvas.dir = 'ltr';
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         container.appendChild(canvas);

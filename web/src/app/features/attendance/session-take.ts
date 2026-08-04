@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AttendanceApi } from '../../core/api.services';
+import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppShareList } from '../notifications/whatsapp-share';
 import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } from '../../core/models';
@@ -10,6 +11,7 @@ import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } 
 interface RosterRow {
   studentId: string;
   fullName: string;
+  fullNameAr: string | null;
   gradeLevel: string | null;
   status: AttendanceStatus | null;
   note: string | null;
@@ -19,7 +21,7 @@ interface RosterRow {
 /** Fast-entry attendance grid: one tap per student, QR quick-scan, one save for the class. */
 @Component({
   selector: 'app-session-take',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe],
   template: `
     @if (detail(); as d) {
       <div class="page-head">
@@ -46,6 +48,11 @@ interface RosterRow {
           <input dir="ltr" [placeholder]="'attendance.scanPlaceholder' | t" [(ngModel)]="scanToken" name="scanToken" autocomplete="off" />
           <button class="btn" type="submit" [disabled]="!scanToken.trim()">{{ 'attendance.mark' | t }}</button>
         </form>
+        <p class="muted fallback-label">{{ 'attendance.externalCodeHint' | t }}</p>
+        <form class="scan-row" (ngSubmit)="checkExternalCode()">
+          <input dir="ltr" [placeholder]="'checkin.externalCodePlaceholder' | t" [(ngModel)]="externalCode" name="externalCode" autocomplete="off" />
+          <button class="btn btn-outline" type="submit" [disabled]="!externalCode.trim()">{{ 'checkin.useExternalCode' | t }}</button>
+        </form>
       </div>
 
       <div class="card">
@@ -61,10 +68,11 @@ interface RosterRow {
             @for (row of rows(); track row.studentId) {
               <tr>
                 <td>
-                  {{ row.fullName }}
+                  {{ i18n.name(row.fullName, row.fullNameAr) }}
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
+                  @if (row.method === 'ExternalCode') { <span class="badge">{{ 'checkin.studentCode' | t }}</span> }
                 </td>
-                <td>{{ row.gradeLevel ?? '—' }}</td>
+                <td>{{ row.gradeLevel | gradeLevel }}</td>
                 <td class="status-cell">
                   @for (status of statuses; track status) {
                     <button
@@ -102,6 +110,7 @@ interface RosterRow {
     .scan-card { margin-bottom: 1rem; }
     .scan-row { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
     .scan-row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .fallback-label { margin: 0.8rem 0 0; }
     .status-cell { display: flex; gap: 0.35rem; flex-wrap: wrap; }
     .status-btn {
       border: 1px solid var(--line); background: var(--card); border-radius: 999px;
@@ -118,7 +127,7 @@ export class SessionTakePage {
   readonly id = input.required<string>();
 
   private readonly api = inject(AttendanceApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
 
   protected readonly detail = signal<SessionDetail | null>(null);
   protected readonly rows = signal<RosterRow[]>([]);
@@ -127,6 +136,7 @@ export class SessionTakePage {
   protected readonly isError = signal(false);
   protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
   protected scanToken = '';
+  protected externalCode = '';
 
   protected readonly statuses: AttendanceStatus[] = ['Present', 'Absent', 'Late', 'Excused'];
 
@@ -164,15 +174,36 @@ export class SessionTakePage {
         // A refused scan (overdue payment, wrong group, expired pass) still comes
         // back as HTTP 200 — success feedback must follow isValid, not the status.
         if (result.isValid) {
-          this.notifyRaw(`✓ ${result.studentName}`, false);
+          this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
           this.reload(this.id());
         } else {
-          this.notifyRaw(`✗ ${result.reason ?? ''}${result.studentName ? ' — ' + result.studentName : ''}`, true);
+          const name = this.i18n.name(result.studentName, result.studentNameAr);
+          this.notifyRaw(`✗ ${result.reason ?? ''}${name ? ' — ' + name : ''}`, true);
         }
       },
       error: (response) => {
         this.scanToken = '';
         this.notifyRaw(response.error?.reason ?? 'Check-in failed.', true);
+      },
+    });
+  }
+
+  checkExternalCode(): void {
+    const code = this.externalCode.trim();
+    if (!code) return;
+    this.api.externalCodeCheckin(this.id(), code).subscribe({
+      next: (result) => {
+        this.externalCode = '';
+        if (result.isValid) {
+          this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
+          this.reload(this.id());
+        } else {
+          this.notifyRaw(`✗ ${result.reason ?? ''}`, true);
+        }
+      },
+      error: (response) => {
+        this.externalCode = '';
+        this.notifyRaw(response.error?.reason ?? this.i18n.t('checkin.failed'), true);
       },
     });
   }
