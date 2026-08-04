@@ -17,7 +17,7 @@ import { ThemeService } from '../core/theme';
   template: `
     <div class="fshell">
       <header class="topbar no-print">
-        <div class="logo">Teacher<span>OS</span></div>
+        <div class="logo">{{ 'app.name' | t }}</div>
         <span class="title">{{ 'fportal.title' | t }}</span>
         <div class="user-area">
           <app-notification-bell />
@@ -46,7 +46,6 @@ import { ThemeService } from '../core/theme';
       color: var(--side-ink); padding: 0.7rem 1.4rem; flex-wrap: wrap;
     }
     .logo { font-size: 1.15rem; font-weight: 800; color: var(--side-ink-strong); }
-    .logo span { color: var(--side-accent); }
     .title { flex: 1; font-weight: 600; }
     .user-area { display: flex; align-items: center; gap: 0.7rem; }
     .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }

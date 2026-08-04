@@ -16,7 +16,7 @@ import { NotificationBell } from '../core/notification-bell';
     <div class="shell">
       <header class="mobile-bar no-print">
         <button class="icon-btn menu-btn" (click)="menuOpen.set(true)" aria-label="Menu">☰</button>
-        <div class="logo">Teacher<span>OS</span></div>
+        <div class="logo">{{ 'app.name' | t }}</div>
         <div class="mobile-actions">
           <app-notification-bell />
           <button class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t">
@@ -30,7 +30,7 @@ import { NotificationBell } from '../core/notification-bell';
       }
 
       <aside class="sidebar no-print" [class.open]="menuOpen()">
-        <div class="logo">Teacher<span>OS</span></div>
+        <div class="logo">{{ 'app.name' | t }}</div>
         <nav (click)="menuOpen.set(false)">
           <a routerLink="/dashboard" routerLinkActive="active">{{ 'nav.dashboard' | t }}</a>
           <a routerLink="/students" routerLinkActive="active">{{ 'nav.students' | t }}</a>
@@ -112,7 +112,6 @@ import { NotificationBell } from '../core/notification-bell';
       flex-shrink: 0;
     }
     .logo { font-size: 1.3rem; font-weight: 800; color: var(--side-ink-strong); }
-    .logo span { color: var(--side-accent); }
     nav { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
     nav a {
       color: var(--side-ink);

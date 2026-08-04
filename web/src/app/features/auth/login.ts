@@ -30,7 +30,7 @@ import { ThemeService } from '../../core/theme';
             <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17.5 17.5h.01M20 20h.01"/>
           </svg>
         </div>
-        <h1>Teacher<span class="accent">OS</span></h1>
+        <h1><span class="accent">{{ 'app.name' | t }}</span></h1>
         <p class="muted">{{ 'auth.subtitle' | t }}</p>
 
         @if (error()) {
