@@ -28,6 +28,7 @@ export interface WhatsAppSettings {
   qrBase64: string | null;
   phone: string | null;
   idInstance: string | null;
+  provider: string; // wapilot (paste credentials) | nexuswa (one-click connect pilot)
 }
 
 export interface TelegramLinkCode {

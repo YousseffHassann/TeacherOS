@@ -116,6 +116,18 @@ public static class DependencyInjection
             services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
         else
             services.AddSingleton<IWhatsAppSender, WaPilotWhatsAppSender>();
+        // NexusWa pilot gateway: a parallel implementation behind the per-center
+        // Tenant.WhatsAppGateway flag (null/WaPilot = the classic sender above, byte for
+        // byte). Nothing is shared with the WaPilot/Green-API registration — its own
+        // options section, its own client, its own per-center column — so turning the
+        // flag off restores exactly the old behaviour.
+        services.Configure<NexusWaOptions>(configuration.GetSection(NexusWaOptions.SectionName));
+        services.AddSingleton<NexusWaClient>();
+        services.AddSingleton<INexusWaGateway>(sp => sp.GetRequiredService<NexusWaClient>());
+        services.AddSingleton<IWhatsAppOptOutStore, NexusWaOptOutStore>();
+        services.AddSingleton<NexusWaWhatsAppSender>();
+        services.AddSingleton<IWhatsAppSenderResolver, WhatsAppSenderResolver>();
+        services.AddScoped<INexusWaWebhookService, NexusWaWebhookService>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<WhatsAppNotificationDispatcher>();
