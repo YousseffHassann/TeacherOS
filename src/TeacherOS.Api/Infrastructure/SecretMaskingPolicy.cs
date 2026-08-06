@@ -16,7 +16,7 @@ public sealed class SecretMaskingPolicy : IDestructuringPolicy
 
     private static readonly HashSet<string> Sensitive = new(StringComparer.OrdinalIgnoreCase)
     {
-        "SecretKey", "HmacSecret", "ApiKey", "ApiToken", "Password", "Hmac",
+        "SecretKey", "HmacSecret", "ApiKey", "ApiToken", "Password", "Hmac", "WebhookSecret",
         "ClientSecret", "SecretKeyEncrypted", "HmacSecretEncrypted", "ApiKeyEncrypted",
         "PreviousHmacSecretEncrypted", "PaymobSecretKey", "PaymobHmacSecret", "PaymobApiKey",
         "SigningKey", "TokenHash", "PasswordHash"

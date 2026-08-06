@@ -88,21 +88,28 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
 
       @if (wa(); as w) {
         @if (!w.configured) {
-          <p class="muted">
-            {{ 'account.waSetup' | t }}
-            <a href="https://app.wapilot.net/whatsapp/instances" target="_blank" rel="noopener" dir="ltr">wapilot.net</a>
-          </p>
-          <div class="field">
-            <label for="waId">{{ 'account.waIdInstance' | t }}</label>
-            <input id="waId" [(ngModel)]="waId" dir="ltr" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="waToken">{{ 'account.waApiToken' | t }}</label>
-            <input id="waToken" [(ngModel)]="waToken" dir="ltr" autocomplete="off" />
-          </div>
-          <button class="btn" (click)="waSave()" [disabled]="waBusy() || !waId.trim() || !waToken.trim()">
-            {{ 'account.waSave' | t }}
-          </button>
+          @if (w.provider === 'nexuswa') {
+            <p class="muted">{{ 'account.waNexusSetup' | t }}</p>
+            <button class="btn" (click)="waConnect()" [disabled]="waBusy()">
+              {{ 'account.waConnect' | t }}
+            </button>
+          } @else {
+            <p class="muted">
+              {{ 'account.waSetup' | t }}
+              <a href="https://app.wapilot.net/whatsapp/instances" target="_blank" rel="noopener" dir="ltr">wapilot.net</a>
+            </p>
+            <div class="field">
+              <label for="waId">{{ 'account.waIdInstance' | t }}</label>
+              <input id="waId" [(ngModel)]="waId" dir="ltr" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="waToken">{{ 'account.waApiToken' | t }}</label>
+              <input id="waToken" [(ngModel)]="waToken" dir="ltr" autocomplete="off" />
+            </div>
+            <button class="btn" (click)="waSave()" [disabled]="waBusy() || !waId.trim() || !waToken.trim()">
+              {{ 'account.waSave' | t }}
+            </button>
+          }
         } @else if (w.state === 'authorized') {
           <div class="alert alert-ok">
             {{ 'account.waLinked' | t }}
@@ -191,7 +198,31 @@ export class AccountSettingsPage implements OnDestroy {
         if (status.state === 'notAuthorized')
           this.waTimer = setTimeout(() => this.waRefresh(), 15000);
       },
-      error: () => this.wa.set({ configured: false, state: 'error', qrBase64: null, phone: null, idInstance: null }),
+      error: () => this.wa.set({
+        configured: false, state: 'error', qrBase64: null, phone: null, idInstance: null,
+        provider: this.wa()?.provider ?? 'wapilot',
+      }),
+    });
+  }
+
+  /** NexusWa pilot: no credentials to paste — the server creates the instance, then the
+   *  usual QR polling takes over. */
+  waConnect(): void {
+    this.waBusy.set(true);
+    this.waApi.save('', '').subscribe({
+      next: (status) => {
+        this.wa.set(status);
+        this.waBusy.set(false);
+        clearTimeout(this.waTimer);
+        if (status.state === 'notAuthorized')
+          this.waTimer = setTimeout(() => this.waRefresh(), 15000);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.passwordMessage.set(problem?.detail ?? this.i18n.t('common.error'));
+        this.passwordError.set(true);
+        this.waBusy.set(false);
+      },
     });
   }
 

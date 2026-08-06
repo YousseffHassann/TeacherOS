@@ -84,6 +84,22 @@ public sealed class FakeWhatsAppSender : IWhatsAppSender
         Task.FromResult(new WhatsAppInstanceState("authorized", null, null));
 }
 
+/// <summary>Routes every gateway choice to one fake sender, with the classic
+/// credential rule (instance + token both present = tenant instance).</summary>
+public sealed class FakeWhatsAppSenderResolver(IWhatsAppSender sender) : IWhatsAppSenderResolver
+{
+    public List<TeacherOS.Domain.Tenancy.TenantWhatsAppGateway?> ResolvedGateways { get; } = [];
+
+    public TenantWhatsAppRoute Resolve(
+        TeacherOS.Domain.Tenancy.TenantWhatsAppGateway? gateway,
+        string? waPilotIdInstance, string? waPilotApiToken, string? nexusWaInstanceId)
+    {
+        ResolvedGateways.Add(gateway);
+        return new TenantWhatsAppRoute(sender, waPilotIdInstance, waPilotApiToken,
+            !string.IsNullOrWhiteSpace(waPilotIdInstance) && !string.IsNullOrWhiteSpace(waPilotApiToken));
+    }
+}
+
 public sealed class FakeNotificationService : TeacherOS.Application.Notifications.INotificationService
 {
     public List<(Guid StudentId, DateTime Date)> AbsenceAlerts { get; } = [];
