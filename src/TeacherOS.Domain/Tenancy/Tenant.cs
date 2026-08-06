@@ -15,6 +15,18 @@ public enum TenantApprovalStatus
     Rejected = 3
 }
 
+/// <summary>
+/// Which WhatsApp gateway carries this center's messages. Per-center (not server-wide) so a
+/// single pilot account can be moved to NexusWa while every other center keeps the classic
+/// path untouched. Null behaves exactly like <see cref="WaPilot"/>: the server-configured
+/// default sender (WaPilot, or Green-API for centers linked before that switch).
+/// </summary>
+public enum TenantWhatsAppGateway
+{
+    WaPilot = 1,
+    NexusWa = 2
+}
+
 public class Tenant : AuditableEntity
 {
     /// <summary>English center name — drives the <see cref="Slug"/> and the student email domain.</summary>
@@ -44,4 +56,15 @@ public class Tenant : AuditableEntity
     /// (a server-level fallback instance may still apply).</summary>
     public string? WhatsAppIdInstance { get; set; }
     public string? WhatsAppApiToken { get; set; }
+
+    /// <summary>Pilot flag for the NexusWa gateway evaluation. Null (the default) = the
+    /// classic WaPilot path, byte for byte. Deliberately separate from the WaPilot columns
+    /// above so flipping a center back restores its previous link untouched.</summary>
+    public TenantWhatsAppGateway? WhatsAppGateway { get; set; }
+
+    /// <summary>NexusWa instance id for this center's linked number. Server-created (the
+    /// NexusWa tenant API key lives in server configuration, never per center); null =
+    /// not linked. Kept apart from <see cref="WhatsAppIdInstance"/> — the two gateways
+    /// must not share state.</summary>
+    public string? NexusWaInstanceId { get; set; }
 }

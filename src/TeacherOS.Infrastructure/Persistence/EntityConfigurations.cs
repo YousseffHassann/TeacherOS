@@ -28,8 +28,37 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.WhatsAppIdInstance).HasMaxLength(50);
         b.Property(x => x.WhatsAppApiToken).HasMaxLength(100);
+        b.Property(x => x.WhatsAppGateway).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.NexusWaInstanceId).HasMaxLength(100);
         b.Property(x => x.MonthlyPriceEgp).HasPrecision(12, 2);
         b.HasIndex(x => x.Slug).IsUnique();
+        // One NexusWa instance belongs to exactly one center — the send path resolves the
+        // owning center from the instance id, so a shared id would misattribute opt-outs.
+        b.HasIndex(x => x.NexusWaInstanceId).IsUnique().HasFilter("[NexusWaInstanceId] IS NOT NULL");
+    }
+}
+
+public class WhatsAppOptOutConfiguration : IEntityTypeConfiguration<WhatsAppOptOut>
+{
+    public void Configure(EntityTypeBuilder<WhatsAppOptOut> b)
+    {
+        b.Property(x => x.PhoneDigits).HasMaxLength(20);
+        b.Property(x => x.Source).HasMaxLength(20);
+        // One row per number per center; a repeated signal collides instead of duplicating.
+        b.HasIndex(x => new { x.TenantId, x.PhoneDigits }).IsUnique();
+        b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class NexusWaWebhookEventConfiguration : IEntityTypeConfiguration<NexusWaWebhookEvent>
+{
+    public void Configure(EntityTypeBuilder<NexusWaWebhookEvent> b)
+    {
+        b.Property(x => x.EventId).HasMaxLength(100);
+        b.Property(x => x.Event).HasMaxLength(50);
+        b.Property(x => x.PayloadHash).HasMaxLength(64);
+        // At-least-once delivery: the unique envelope id is the arbiter when two race.
+        b.HasIndex(x => x.EventId).IsUnique();
     }
 }
 

@@ -82,7 +82,8 @@ public class StudentImportServiceTests : IDisposable
                 new Repository<Parent>(_context), new Repository<StudentParent>(_context),
                 new Repository<Tenant>(_context), new Repository<RefreshToken>(_context),
                 new UnitOfWork(_context),
-                owner.CurrentUser, new FakeClock(), new PasswordHasherService(), owner._whatsApp,
+                owner.CurrentUser, new FakeClock(), new PasswordHasherService(),
+                new FakeWhatsAppSenderResolver(owner._whatsApp),
                 Options.Create(new AppOptions { PublicWebUrl = "https://app.test", DefaultPhoneCountryCode = "20" }),
                 NullLogger<StudentService>.Instance,
                 new CreateStudentRequestValidator(), new UpdateStudentRequestValidator());

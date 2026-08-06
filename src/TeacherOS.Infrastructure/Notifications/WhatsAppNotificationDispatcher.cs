@@ -23,7 +23,7 @@ public sealed class WhatsAppNotificationDispatcher(
     IRepository<Student> students,
     IRepository<Parent> parents,
     IRepository<TeacherOS.Domain.Tenancy.Tenant> tenants,
-    IWhatsAppSender whatsApp,
+    IWhatsAppSenderResolver whatsAppResolver,
     IOptions<AppOptions> appOptions,
     ILogger<WhatsAppNotificationDispatcher> logger) : INotificationDispatcher
 {
@@ -33,13 +33,15 @@ public sealed class WhatsAppNotificationDispatcher(
         if (userIds.Count == 0) return;
 
         // The center's own linked number wins; the server-level instance is a fallback.
+        // The resolver picks the center's gateway (WaPilot unless the NexusWa pilot flag
+        // is set) along with the matching credentials.
         var tenantCreds = await tenants.Query()
             .Where(t => t.Id == notification.TenantId)
-            .Select(t => new { t.WhatsAppIdInstance, t.WhatsAppApiToken })
+            .Select(t => new { t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId })
             .FirstOrDefaultAsync(ct);
-        var hasTenantInstance = !string.IsNullOrWhiteSpace(tenantCreds?.WhatsAppIdInstance)
-            && !string.IsNullOrWhiteSpace(tenantCreds?.WhatsAppApiToken);
-        if (!hasTenantInstance && !whatsApp.IsConfigured) return;
+        var route = whatsAppResolver.Resolve(tenantCreds?.WhatsAppGateway,
+            tenantCreds?.WhatsAppIdInstance, tenantCreds?.WhatsAppApiToken, tenantCreds?.NexusWaInstanceId);
+        if (!route.CanSend) return;
 
         var accountPhones = await users.Query()
             .Where(u => userIds.Contains(u.Id) && u.IsActive)
@@ -71,17 +73,14 @@ public sealed class WhatsAppNotificationDispatcher(
         var type = notification.Type;
 
         // Detached from the request: pacing 30 parents would otherwise hold the
-        // teacher's HTTP call for a minute+. Only captured data crosses the boundary.
-        var idInstance = hasTenantInstance ? tenantCreds!.WhatsAppIdInstance : null;
-        var apiToken = hasTenantInstance ? tenantCreds!.WhatsAppApiToken : null;
+        // teacher's HTTP call for a minute+. Only captured data crosses the boundary
+        // (the route holds strings and singleton senders, nothing scoped).
         _ = Task.Run(async () =>
         {
             var sent = 0;
             foreach (var number in numbers)
             {
-                var ok = idInstance is not null
-                    ? await whatsApp.SendAsync(idInstance, apiToken!, number, text, CancellationToken.None)
-                    : await whatsApp.SendAsync(number, text, CancellationToken.None);
+                var ok = await route.SendAsync(number, text, CancellationToken.None);
                 if (ok) sent++;
                 await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2500, 4500)));
             }
