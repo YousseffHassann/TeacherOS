@@ -5,7 +5,7 @@ using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
 
-/// <summary>Per-center WhatsApp linking (Green-API instance + in-app pairing QR).</summary>
+/// <summary>Per-center WhatsApp linking (gateway instance + in-app pairing QR).</summary>
 [ApiController]
 [Route("api/v1/settings/whatsapp")]
 [Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin}")]

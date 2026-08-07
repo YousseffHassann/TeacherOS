@@ -5,9 +5,9 @@ namespace TeacherOS.Infrastructure.WhatsApp;
 
 /// <summary>
 /// The one place that turns a center's gateway flag into a sender. Null or WaPilot →
-/// the server-default sender (WaPilot, or Green-API where configured) with the center's
-/// classic credentials — exactly the pre-NexusWa behaviour. NexusWa → the pilot sender
-/// with the center's NexusWa instance id (no per-call token; auth is the server API key).
+/// the classic WaPilot sender with the center's classic credentials — exactly the
+/// pre-NexusWa behaviour. NexusWa → the pilot sender with the center's NexusWa instance
+/// id (no per-call token; auth is the server API key).
 /// </summary>
 public sealed class WhatsAppSenderResolver(
     IWhatsAppSender defaultSender,
