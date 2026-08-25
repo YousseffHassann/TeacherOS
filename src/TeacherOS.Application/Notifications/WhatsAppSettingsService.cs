@@ -14,7 +14,7 @@ public sealed record WhatsAppSettingsDto(
 public sealed record SaveWhatsAppSettingsRequest(string IdInstance, string ApiToken);
 
 /// <summary>
-/// Per-center WhatsApp linking. Classic (WaPilot/Green-API): the teacher pastes their
+/// Per-center WhatsApp linking. Classic (WaPilot): the teacher pastes their
 /// instance credentials once, then scans the pairing QR right inside Account settings.
 /// NexusWa pilot (per-center <c>Tenant.WhatsAppGateway</c> flag): TeacherOS creates the
 /// instance against the server's tenant API key, so "save" needs no credentials — it

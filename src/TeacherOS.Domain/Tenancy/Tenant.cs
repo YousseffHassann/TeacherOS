@@ -18,8 +18,8 @@ public enum TenantApprovalStatus
 /// <summary>
 /// Which WhatsApp gateway carries this center's messages. Per-center (not server-wide) so a
 /// single pilot account can be moved to NexusWa while every other center keeps the classic
-/// path untouched. Null behaves exactly like <see cref="WaPilot"/>: the server-configured
-/// default sender (WaPilot, or Green-API for centers linked before that switch).
+/// path untouched. Null behaves exactly like <see cref="WaPilot"/>: the classic WaPilot
+/// sender.
 /// </summary>
 public enum TenantWhatsAppGateway
 {
@@ -51,7 +51,7 @@ public class Tenant : AuditableEntity
     /// <summary>This center's monthly platform fee in EGP. Null = the platform default.</summary>
     public decimal? MonthlyPriceEgp { get; set; }
 
-    /// <summary>Green-API instance for this center's own WhatsApp number; the teacher
+    /// <summary>WaPilot instance for this center's own WhatsApp number; the teacher
     /// links it by scanning a QR in Account settings. Null = channel off for the center
     /// (a server-level fallback instance may still apply).</summary>
     public string? WhatsAppIdInstance { get; set; }

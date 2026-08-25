@@ -78,7 +78,7 @@ public sealed class ParentPortalService(
 
     /// <summary>
     /// Sends the just-created parent their portal login (username + password) over WhatsApp.
-    /// Recipient number comes from the parent profile; the center's own Green-API instance
+    /// Recipient number comes from the parent profile; the center's own linked instance
     /// wins, with the server-level instance as a fallback (mirrors the notification dispatcher).
     /// The actual send is detached so a slow gateway never delays the HTTP response.
     /// </summary>

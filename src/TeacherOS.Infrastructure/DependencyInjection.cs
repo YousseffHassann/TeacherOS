@@ -107,18 +107,14 @@ public static class DependencyInjection
         services.AddSingleton<TelegramBotClient>();
         services.AddSingleton<ITelegramSender>(sp => sp.GetRequiredService<TelegramBotClient>());
         services.AddHostedService<TelegramLinkPollingService>();
-        // Linked-number WhatsApp gateway: WaPilot by default, Green-API still selectable
-        // via WhatsApp:Provider so a center linked before the switch keeps sending until
-        // it re-links (the two issue different instance ids and tokens).
+        // Linked-number WhatsApp gateway: WaPilot. (Green-API, its predecessor, has been
+        // removed — a center still holding Green-API credentials must re-link in Account
+        // settings, since the two issued different instance ids and tokens.)
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
-        var whatsAppProvider = configuration.GetSection(WhatsAppOptions.SectionName)[nameof(WhatsAppOptions.Provider)];
-        if (string.Equals(whatsAppProvider, nameof(WhatsAppProvider.GreenApi), StringComparison.OrdinalIgnoreCase))
-            services.AddSingleton<IWhatsAppSender, GreenApiWhatsAppSender>();
-        else
-            services.AddSingleton<IWhatsAppSender, WaPilotWhatsAppSender>();
+        services.AddSingleton<IWhatsAppSender, WaPilotWhatsAppSender>();
         // NexusWa pilot gateway: a parallel implementation behind the per-center
         // Tenant.WhatsAppGateway flag (null/WaPilot = the classic sender above, byte for
-        // byte). Nothing is shared with the WaPilot/Green-API registration — its own
+        // byte). Nothing is shared with the WaPilot registration — its own
         // options section, its own client, its own per-center column — so turning the
         // flag off restores exactly the old behaviour.
         services.Configure<NexusWaOptions>(configuration.GetSection(NexusWaOptions.SectionName));
