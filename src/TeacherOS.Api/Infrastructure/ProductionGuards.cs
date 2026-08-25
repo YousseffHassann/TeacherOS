@@ -32,6 +32,15 @@ public static class ProductionGuards
                 || string.IsNullOrWhiteSpace(configuration["PlatformBilling:PaymobPublicKey"])))
             problems.Add("PlatformBilling:PaymobEnabled is true but the platform Paymob credentials are incomplete. Set PlatformBilling__PaymobSecretKey, PlatformBilling__PaymobPublicKey and PlatformBilling__PaymobHmacSecret (and PlatformBilling__PaymobIntegrationIds__0).");
 
+        // NexusWa pilot: half a configuration is worse than none — a base URL without a
+        // key (or vice versa) means every flagged center's sends fail at first use.
+        // Deliberately NOT requiring NexusWa:WebhookSecret: a send-only pilot is legal,
+        // and the webhook endpoint fails closed (rejects everything) while it is empty.
+        var nexusWaBaseUrl = configuration["NexusWa:BaseUrl"] ?? "";
+        var nexusWaApiKey = configuration["NexusWa:ApiKey"] ?? "";
+        if (string.IsNullOrWhiteSpace(nexusWaBaseUrl) != string.IsNullOrWhiteSpace(nexusWaApiKey))
+            problems.Add("NexusWa is half-configured: set both NexusWa__BaseUrl and NexusWa__ApiKey, or neither (pilot off).");
+
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");

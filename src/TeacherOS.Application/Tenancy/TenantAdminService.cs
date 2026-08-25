@@ -14,6 +14,8 @@ public sealed record TenantAdminListItemDto(
     DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail,
     DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice);
 
+public sealed record SetTenantWhatsAppGatewayRequest(TenantWhatsAppGateway? Gateway);
+
 /// <summary>Platform-admin oversight of centers: registrations are approved here.</summary>
 public interface ITenantAdminService
 {
@@ -24,6 +26,11 @@ public interface ITenantAdminService
     /// their live sessions. Reversible via <see cref="ReactivateAsync"/>.</summary>
     Task DeactivateAsync(Guid tenantId, CancellationToken ct = default);
     Task ReactivateAsync(Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>Moves one center between WhatsApp gateways (the NexusWa pilot flag).
+    /// Null restores the default — the classic WaPilot path exactly as before the pilot.
+    /// Only the flag moves: each gateway's stored link survives a round trip untouched.</summary>
+    Task SetWhatsAppGatewayAsync(Guid tenantId, TenantWhatsAppGateway? gateway, CancellationToken ct = default);
 }
 
 public sealed class TenantAdminService(
@@ -149,5 +156,18 @@ public sealed class TenantAdminService(
         tenant.IsActive = true;
         await unitOfWork.SaveChangesAsync(ct);
         logger.LogInformation("Tenant {TenantId} ({Name}) reactivated", tenantId, tenant.Name);
+    }
+
+    public async Task SetWhatsAppGatewayAsync(
+        Guid tenantId, TenantWhatsAppGateway? gateway, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+        if (tenant.WhatsAppGateway == gateway) return; // idempotent
+
+        tenant.WhatsAppGateway = gateway;
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) WhatsApp gateway set to {Gateway}",
+            tenantId, tenant.Name, gateway?.ToString() ?? "default");
     }
 }

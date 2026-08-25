@@ -33,7 +33,7 @@ public sealed class ParentPortalService(
     IRepository<Tenant> tenants,
     IUnitOfWork unitOfWork,
     IPasswordHasherService passwordHasher,
-    IWhatsAppSender whatsApp,
+    IWhatsAppSenderResolver whatsAppResolver,
     IOptions<AppOptions> appOptions,
     ILogger<ParentPortalService> logger,
     IValidator<CreatePortalAccountRequest> validator) : IParentPortalService
@@ -78,7 +78,7 @@ public sealed class ParentPortalService(
 
     /// <summary>
     /// Sends the just-created parent their portal login (username + password) over WhatsApp.
-    /// Recipient number comes from the parent profile; the center's own Green-API instance
+    /// Recipient number comes from the parent profile; the center's own linked instance
     /// wins, with the server-level instance as a fallback (mirrors the notification dispatcher).
     /// The actual send is detached so a slow gateway never delays the HTTP response.
     /// </summary>
@@ -98,12 +98,15 @@ public sealed class ParentPortalService(
 
             var tenant = await tenants.Query()
                 .Where(t => t.Id == parent.TenantId)
-                .Select(t => new { t.Name, t.WhatsAppIdInstance, t.WhatsAppApiToken })
+                .Select(t => new
+                {
+                    t.Name, t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId
+                })
                 .FirstOrDefaultAsync(ct);
 
-            var hasTenantInstance = !string.IsNullOrWhiteSpace(tenant?.WhatsAppIdInstance)
-                && !string.IsNullOrWhiteSpace(tenant?.WhatsAppApiToken);
-            if (!hasTenantInstance && !whatsApp.IsConfigured)
+            var route = whatsAppResolver.Resolve(tenant?.WhatsAppGateway,
+                tenant?.WhatsAppIdInstance, tenant?.WhatsAppApiToken, tenant?.NexusWaInstanceId);
+            if (!route.CanSend)
             {
                 logger.LogInformation(
                     "WhatsApp is not configured for tenant {TenantId}; skipping portal credentials for parent {ParentId}",
@@ -123,17 +126,14 @@ public sealed class ParentPortalService(
                 $"Username: {email}\n" +
                 $"Password: {password}";
 
-            var idInstance = hasTenantInstance ? tenant!.WhatsAppIdInstance : null;
-            var apiToken = hasTenantInstance ? tenant!.WhatsAppApiToken : null;
             var parentId = parent.Id;
 
-            // Detached from the request: only captured values (and the singleton sender) cross
-            // the boundary, and the request's token must not cancel a send that outlives it.
+            // Detached from the request: only captured values (and the route's singleton
+            // senders) cross the boundary, and the request's token must not cancel a send
+            // that outlives it.
             _ = Task.Run(async () =>
             {
-                var ok = idInstance is not null
-                    ? await whatsApp.SendAsync(idInstance, apiToken!, digits, text, CancellationToken.None)
-                    : await whatsApp.SendAsync(digits, text, CancellationToken.None);
+                var ok = await route.SendAsync(digits, text, CancellationToken.None);
                 logger.LogInformation(
                     "Portal credentials WhatsApp to parent {ParentId}: {Result}", parentId, ok ? "sent" : "failed");
             }, CancellationToken.None);

@@ -144,7 +144,7 @@ import { NotificationBell } from '../core/notification-bell';
     .user-name { font-weight: 650; color: var(--side-ink-strong); }
     .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
     .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
-    .content { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; min-width: 0; }
+    .content { flex: 1; padding: 1.5rem 2rem; min-width: 0; }
 
     /* Mobile: the sidebar becomes an off-canvas drawer behind a hamburger. */
     .mobile-bar { display: none; }
