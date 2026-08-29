@@ -49,6 +49,7 @@ public sealed class LessonCommentService(
     IRepository<GroupStudent> enrollments,
     IRepository<User> users,
     IPaymentService payments,
+    ILessonGateService lessonGates,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
@@ -233,6 +234,9 @@ public sealed class LessonCommentService(
             throw new ForbiddenAccessException(ValidationMessages.L(
                 "This lesson is locked until the fees are settled.",
                 "هذا الدرس مقفول حتى سداد المصاريف."));
+
+        // Same quiz gate the lesson page and resource grants enforce.
+        await lessonGates.EnsureNotQuizLockedAsync(student.Id, lesson.Id, ct);
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&

@@ -366,12 +366,6 @@ export class AttendanceApi {
     return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
   }
 
-  externalCodeCheckin(sessionId: string, externalCode: string): Observable<QrSessionCheckinResult> {
-    return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/external-code-checkin`, {
-      externalCode,
-    });
-  }
-
   studentSummary(studentId: string): Observable<StudentAttendanceSummary> {
     return this.http.get<StudentAttendanceSummary>(`${this.base}/student/${studentId}`);
   }
@@ -386,7 +380,6 @@ export interface LessonPayload {
   topic: string | null;
   lessonDateUtc: string | null;
   isPublished: boolean;
-  sessions?: { groupId: string; sessionDateUtc: string | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -874,9 +867,7 @@ export class StudentImportApi {
       firstNameAr: row.firstNameAr,
       lastNameAr: row.lastNameAr,
       gradeLevel: row.gradeLevel,
-      gender: row.gender,
       phoneNumber: row.phoneNumber,
-      externalCode: row.externalCode,
     });
   }
 
@@ -1063,4 +1054,17 @@ export class LessonCommentsApi {
   unreact(lessonId: string, commentId: string): Observable<LessonComment> {
     return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
   }
+}
+
+delete (lessonId: string, commentId: string): Observable < void> {
+  return this.http.delete<void>(`${this.base}/${lessonId}/comments/${commentId}`);
+}
+
+react(lessonId: string, commentId: string, emoji: string): Observable < LessonComment > {
+  return this.http.put<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`, { emoji });
+}
+
+unreact(lessonId: string, commentId: string): Observable < LessonComment > {
+  return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
+}
 }

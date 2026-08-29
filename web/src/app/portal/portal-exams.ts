@@ -24,6 +24,11 @@ import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
               · {{ exam.questionCount }} {{ 'exams.questions' | t }} ({{ exam.maxScore }})
               @if (exam.availableToUtc) { · {{ 'exams.availableTo' | t }} {{ exam.availableToUtc | date: 'medium' }} }
             </p>
+            @if (exam.lessonTitle) {
+              <p class="muted small">
+                🔗 {{ exam.lessonTitle }} · {{ 'sportal.passMark' | t }}: {{ exam.passPercent }}%
+              </p>
+            }
           </div>
           <div class="e-side">
             @switch (exam.myStatus) {
@@ -38,7 +43,16 @@ import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
               }
               @case ('Graded') {
                 <span class="score">{{ exam.totalScore }} / {{ exam.maxScore }}</span>
-                <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
+                @if (exam.lessonTitle && exam.passed === true) {
+                  <span class="badge badge-ok">{{ 'sportal.passedBadge' | t }}</span>
+                } @else if (exam.lessonTitle && exam.passed === false) {
+                  <span class="badge badge-warn">{{ 'sportal.failedBadge' | t }}</span>
+                } @else {
+                  <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
+                }
+                @if (exam.canRetake) {
+                  <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
+                }
               }
             }
           </div>

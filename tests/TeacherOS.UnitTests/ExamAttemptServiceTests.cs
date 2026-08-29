@@ -3,6 +3,7 @@ using TeacherOS.Application.Common;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 using Xunit;
 
@@ -192,6 +193,61 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    /// <summary>Turns the fixture exam into a lesson quiz (the shape that allows retakes).</summary>
+    private void LinkLesson()
+    {
+        var lesson = new Lesson { TenantId = _tenantId, CourseId = _exam.CourseId, Title = "Lesson 1", IsPublished = true };
+        _db.Context.Add(lesson);
+        _exam.LessonId = lesson.Id;
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task LessonQuiz_FailedGradedAttempt_CanRetakeUntilPassed()
+    {
+        LinkLesson(); // PassPercent defaults to 50, max score 10
+        var first = await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)])); // graded at 0 → failed
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        Assert.NotEqual(first.AttemptId, retake.AttemptId);
+
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),      // +2
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),        // +1
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // +2 → 5/10 = pass mark exactly
+        Assert.Equal(retake.AttemptId, result.AttemptId);
+        Assert.Equal(5m, result.TotalScore);
+
+        // Passed now — no further retakes.
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_PendingManualGrading_CannotRetake()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "essay answer", null)])); // awaiting manual grading
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task StandaloneExam_FailedAttempt_CannotRetake()
+    {
+        // No lesson link → the original single-attempt rule holds even after a fail.
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
     }
 
     [Fact]

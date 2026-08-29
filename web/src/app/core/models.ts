@@ -106,7 +106,7 @@ export interface QrCheckinResult {
   gradeLevel: string | null;
 }
 
-/** Where the center stands with its monthly Muthabr subscription. */
+/** Where the center stands with its monthly TeacherOS subscription. */
 export interface SubscriptionState {
   state: 'Active' | 'Grace' | 'Expired';
   paidUntilUtc: string | null;
@@ -229,9 +229,7 @@ export interface StudentImportRow {
   firstNameAr: string | null;
   lastNameAr: string | null;
   gradeLevel: string | null;
-  gender: string | null;
   phoneNumber: string | null;
-  externalCode: string | null;
   /** The name was generated to fill the missing script — flagged for checking. */
   nameEnTransliterated: boolean;
   nameArTransliterated: boolean;
@@ -399,14 +397,6 @@ export interface LessonListItem {
   lessonDateUtc: string | null;
   isPublished: boolean;
   resourceCount: number;
-  sessions?: LessonSession[];
-}
-
-export interface LessonSession {
-  id: string;
-  groupId: string;
-  groupName: string;
-  sessionDateUtc: string | null;
 }
 
 export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {
@@ -423,7 +413,7 @@ export interface ResourceAccess {
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
-export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode';
+export type CheckinMethod = 'Manual' | 'Qr';
 
 export interface AttendanceSession {
   id: string;
@@ -1066,6 +1056,27 @@ export interface ChatMessage {
   sentAtUtc: string;
 }
 
+// --- Lesson comments ---
+
+export interface LessonCommentReactionSummary {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export interface LessonComment {
+  id: string;
+  lessonId: string;
+  parentCommentId: string | null;
+  authorUserId: string;
+  authorName: string;
+  authorNameAr: string | null;
+  authorIsStaff: boolean;
+  body: string;
+  createdAtUtc: string;
+  reactions: LessonCommentReactionSummary[];
+  canDelete: boolean;
+}
 // --- Lesson comments ---
 
 export interface LessonCommentReactionSummary {

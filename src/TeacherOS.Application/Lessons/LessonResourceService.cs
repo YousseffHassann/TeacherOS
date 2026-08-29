@@ -168,7 +168,6 @@ public sealed class LessonResourceService(
     {
         var resource = await resources.Query()
             .Include(r => r.Lesson)
-            .ThenInclude(l => l!.Sessions)
             .FirstOrDefaultAsync(r => r.Id == resourceId, ct)
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
 
@@ -243,9 +242,9 @@ public sealed class LessonResourceService(
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&
             e.Status == Domain.Academics.GroupStudentStatus.Active &&
-            (lesson.Sessions.Any(s => s.GroupId == e.GroupId) ||
-             (lesson.GroupId == null && !lesson.Sessions.Any() && e.Group!.CourseId == lesson.CourseId) ||
-             (lesson.GroupId != null && !lesson.Sessions.Any() && e.GroupId == lesson.GroupId)), ct);
+            (lesson.GroupId == null
+                ? e.Group!.CourseId == lesson.CourseId
+                : e.GroupId == lesson.GroupId), ct);
 
         if (!enrolled)
             throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));

@@ -1,9 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
-import { TPipe } from '../core/i18n';
-import { Lesson, LessonListItem, LessonResource } from '../core/models';
+import { DialogService } from '../core/dialog';
+import { I18n, TPipe } from '../core/i18n';
+import { ApiProblem, Lesson, LessonListItem, LessonResource } from '../core/models';
 import { LessonComments } from '../features/lessons/lesson-comments';
 import { ProtectedPlayer } from '../features/lessons/protected-player';
 
@@ -15,17 +17,31 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
     @if (lessons(); as list) {
       <div class="lesson-grid">
         @for (lesson of list; track lesson.id) {
-          <a class="card lesson" [routerLink]="['/portal/lessons', lesson.id]">
-            <h3>{{ lesson.title }}</h3>
-            <p class="muted">
-              {{ lesson.courseTitle }}
-              @if (lesson.topic) { · {{ lesson.topic }} }
-            </p>
-            <p class="muted small">
-              @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
-              {{ lesson.resourceCount }} 📎
-            </p>
-          </a>
+          @if (lesson.isLocked) {
+            <div class="card lesson locked">
+              <h3>🔒 {{ lesson.title }}</h3>
+              <p class="muted">
+                {{ lesson.courseTitle }}
+                @if (lesson.topic) { · {{ lesson.topic }} }
+              </p>
+              <p class="muted small">
+                {{ 'sportal.lockedHint' | t }} <strong>{{ lesson.lockedByExamTitle }}</strong>
+              </p>
+              <a class="btn btn-outline btn-small" routerLink="/portal/exams">{{ 'sportal.goToQuiz' | t }}</a>
+            </div>
+          } @else {
+            <a class="card lesson" [routerLink]="['/portal/lessons', lesson.id]">
+              <h3>{{ lesson.title }}</h3>
+              <p class="muted">
+                {{ lesson.courseTitle }}
+                @if (lesson.topic) { · {{ lesson.topic }} }
+              </p>
+              <p class="muted small">
+                @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
+                {{ lesson.resourceCount }} 📎
+              </p>
+            </a>
+          }
         } @empty {
           <p class="muted">{{ 'lessons.empty' | t }}</p>
         }
@@ -40,6 +56,9 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
     .lesson:hover { border-color: var(--brand); }
     .lesson h3 { margin-bottom: 0.3rem; }
     .small { font-size: 0.82rem; }
+    .locked { opacity: 0.8; border-style: dashed; }
+    .locked:hover { border-color: var(--line); }
+    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
   `,
 })
 export class PortalLessonsPage {
@@ -127,11 +146,25 @@ export class PortalLessonViewPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(StudentPortalApi);
+  private readonly router = inject(Router);
+  private readonly i18n = inject(I18n);
+  private readonly dialog = inject(DialogService);
   protected readonly lesson = signal<Lesson | null>(null);
   protected readonly active = signal<LessonResource | null>(null);
 
   constructor() {
-    effect(() => this.api.lesson(this.id()).subscribe((l) => this.lesson.set(l)));
+    effect(() =>
+      this.api.lesson(this.id()).subscribe({
+        next: (l) => this.lesson.set(l),
+        // Locked (quiz gate / payment) or unavailable: explain, then back to the list.
+        error: (response: HttpErrorResponse) => {
+          const problem = response.error as ApiProblem | null;
+          void this.dialog
+            .alert({ message: problem?.detail ?? this.i18n.t('common.error') })
+            .then(() => this.router.navigateByUrl('/portal/lessons'));
+        },
+      }),
+    );
   }
 
   toggle(resource: LessonResource): void {

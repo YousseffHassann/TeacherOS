@@ -18,7 +18,6 @@ public interface ILessonService
 
 public sealed class LessonService(
     IRepository<Lesson> lessons,
-    IRepository<LessonSession> lessonSessions,
     IRepository<Course> courses,
     IRepository<Group> groups,
     IUnitOfWork unitOfWork,
@@ -31,15 +30,14 @@ public sealed class LessonService(
     {
         var query = lessons.Query();
         if (courseId is not null) query = query.Where(l => l.CourseId == courseId);
-        if (groupId is not null) query = query.Where(l => l.GroupId == groupId || l.Sessions.Any(s => s.GroupId == groupId));
+        if (groupId is not null) query = query.Where(l => l.GroupId == groupId);
         if (published is not null) query = query.Where(l => l.IsPublished == published);
 
         return await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
-                l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 
@@ -52,8 +50,7 @@ public sealed class LessonService(
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList(),
-                l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList()))
             .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException(nameof(Lesson), id);
     }
@@ -65,7 +62,6 @@ public sealed class LessonService(
         var course = await courses.GetByIdAsync(request.CourseId, ct)
             ?? throw new NotFoundException(nameof(Course), request.CourseId);
         await EnsureGroupBelongsToCourse(request.GroupId, course.Id, ct);
-        await EnsureSessionsBelongToCourse(request.Sessions, course.Id, ct);
 
         var lesson = new Lesson
         {
@@ -80,7 +76,6 @@ public sealed class LessonService(
             IsPublished = request.IsPublished
         };
         await lessons.AddAsync(lesson, ct);
-        AddSessions(lesson, request.Sessions, request.GroupId, request.LessonDateUtc);
         await unitOfWork.SaveChangesAsync(ct);
         return await GetByIdAsync(lesson.Id, ct);
     }
@@ -92,7 +87,6 @@ public sealed class LessonService(
         var lesson = await lessons.GetByIdAsync(id, ct)
             ?? throw new NotFoundException(nameof(Lesson), id);
         await EnsureGroupBelongsToCourse(request.GroupId, lesson.CourseId, ct);
-        await EnsureSessionsBelongToCourse(request.Sessions, lesson.CourseId, ct);
 
         lesson.GroupId = request.GroupId;
         lesson.Title = request.Title.Trim();
@@ -101,13 +95,6 @@ public sealed class LessonService(
         lesson.Topic = request.Topic;
         lesson.LessonDateUtc = request.LessonDateUtc;
         lesson.IsPublished = request.IsPublished;
-
-        if (request.Sessions is not null)
-        {
-            var existingSessions = await lessonSessions.Query().Where(s => s.LessonId == id).ToListAsync(ct);
-            foreach (var session in existingSessions) lessonSessions.Remove(session);
-            AddSessions(lesson, request.Sessions, null, null);
-        }
 
         await unitOfWork.SaveChangesAsync(ct);
         return await GetByIdAsync(id, ct);
@@ -127,30 +114,6 @@ public sealed class LessonService(
         var belongs = await groups.Query().AnyAsync(g => g.Id == groupId && g.CourseId == courseId, ct);
         if (!belongs)
             throw new NotFoundException(nameof(Group), groupId);
-    }
-
-    private async Task EnsureSessionsBelongToCourse(IReadOnlyList<LessonSessionRequest>? sessions, Guid courseId, CancellationToken ct)
-    {
-        if (sessions is null) return;
-        if (sessions.Count != sessions.Select(s => s.GroupId).Distinct().Count())
-            throw new ValidationException("Each group can only be scheduled once for a lesson.");
-        foreach (var session in sessions)
-            await EnsureGroupBelongsToCourse(session.GroupId, courseId, ct);
-    }
-
-    private void AddSessions(Lesson lesson, IReadOnlyList<LessonSessionRequest>? sessions, Guid? legacyGroupId, DateTime? legacyDate)
-    {
-        // Old API clients keep their single-group behavior. New clients send Sessions.
-        var rows = sessions ?? (legacyGroupId is { } groupId
-            ? [new LessonSessionRequest(groupId, legacyDate)]
-            : []);
-        foreach (var session in rows)
-            lesson.Sessions.Add(new LessonSession
-            {
-                TenantId = lesson.TenantId,
-                GroupId = session.GroupId,
-                SessionDateUtc = session.SessionDateUtc
-            });
     }
 }
 

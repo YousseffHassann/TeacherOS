@@ -81,10 +81,27 @@ public sealed class ExamAttemptService(
         if (exam.AvailableToUtc is { } to && now >= to)
             throw new ForbiddenAccessException(ValidationMessages.L("This exam is no longer available.", "لم يعد هذا الامتحان متاحًا."));
 
-        var attempt = await attempts.Query()
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct);
-        if (attempt is { Status: not AttemptStatus.InProgress })
-            throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        var myAttempts = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .ToListAsync(ct);
+        var attempt = myAttempts.FirstOrDefault(a => a.Status == AttemptStatus.InProgress);
+        if (attempt is null && myAttempts.Count > 0)
+        {
+            if (myAttempts.Any(a => a.Status == AttemptStatus.Submitted))
+                throw new ConflictException(ValidationMessages.L(
+                    "Your previous attempt is still being graded.",
+                    "محاولتك السابقة لا تزال قيد التصحيح."));
+
+            // Lesson quizzes gate progression, so a failed (fully graded) attempt may be
+            // retaken until the student passes; standalone exams keep the single attempt.
+            var maxScore = exam.Questions.Sum(q => q.Points);
+            var passed = maxScore > 0 && myAttempts
+                .Where(a => a.Status == AttemptStatus.Graded)
+                .Any(a => (a.TotalScore ?? 0) * 100 >= exam.PassPercent * maxScore);
+            if (exam.LessonId is null || passed)
+                throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        }
 
         if (attempt is null)
         {
@@ -117,9 +134,12 @@ public sealed class ExamAttemptService(
 
         var student = await RequireEnrolledStudentAsync(exam, ct);
 
+        // Retakes mean several attempts can exist; only the latest can be in progress.
         var attempt = await attempts.Query()
             .Include(a => a.Answers)
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct)
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Attempt", examId);
         if (attempt.Status != AttemptStatus.InProgress)
             throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));

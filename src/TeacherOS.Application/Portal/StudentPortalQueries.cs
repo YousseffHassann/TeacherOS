@@ -107,9 +107,7 @@ public sealed class StudentPortalQueries(
 
         var query = lessons.Query()
             .Where(l => l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))));
+                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)));
 
         // Payment lapsed: only the lessons from the paid period stay accessible.
         if (paidThrough is { } limit && clock.UtcNow > limit)
@@ -119,9 +117,7 @@ public sealed class StudentPortalQueries(
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
-                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
-                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count))
             .ToListAsync(ct);
     }
 
@@ -137,17 +133,13 @@ public sealed class StudentPortalQueries(
 
         var dto = await lessons.Query()
             .Where(l => l.Id == lessonId && l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
+                (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)))
             .Select(l => new LessonDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList(),
-                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
-                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList()))
             .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException(nameof(Lesson), lessonId);
     }
@@ -237,6 +229,24 @@ public sealed class StudentPortalQueries(
             .FirstOrDefaultAsync(ct);
         if (lessonDate is { } date && date > limit)
             throw new ForbiddenAccessException(ValidationMessages.L(
+                "This lesson is locked until the fees are settled.",
+                "هذا الدرس مقفول حتى سداد المصاريف."));
+    }
+
+    private async Task<Student> RequireStudentAsync(CancellationToken ct) =>
+        await students.Query().FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
+        ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
+
+    /// <summary>The student's active group ids and the course ids those groups belong to.</summary>
+    private async Task<(HashSet<Guid> GroupIds, HashSet<Guid> CourseIds)> MyScopeAsync(Guid studentId, CancellationToken ct)
+    {
+        var scope = await enrollments.Query()
+            .Where(e => e.StudentId == studentId && e.Status == GroupStudentStatus.Active)
+            .Select(e => new { e.GroupId, e.Group!.CourseId })
+            .ToListAsync(ct);
+        return (scope.Select(s => s.GroupId).ToHashSet(), scope.Select(s => s.CourseId).ToHashSet());
+    }
+}
                 "This lesson is locked until the fees are settled.",
                 "هذا الدرس مقفول حتى سداد المصاريف."));
     }

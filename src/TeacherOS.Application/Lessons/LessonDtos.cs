@@ -2,9 +2,6 @@ using TeacherOS.Domain.Lessons;
 
 namespace TeacherOS.Application.Lessons;
 
-public sealed record LessonSessionRequest(Guid GroupId, DateTime? SessionDateUtc);
-public sealed record LessonSessionDto(Guid Id, Guid GroupId, string GroupName, DateTime? SessionDateUtc);
-
 public sealed record CreateLessonRequest(
     Guid CourseId,
     Guid? GroupId,
@@ -13,8 +10,7 @@ public sealed record CreateLessonRequest(
     string? Summary,
     string? Topic,
     DateTime? LessonDateUtc,
-    bool IsPublished,
-    IReadOnlyList<LessonSessionRequest>? Sessions = null);
+    bool IsPublished);
 
 public sealed record UpdateLessonRequest(
     Guid? GroupId,
@@ -23,8 +19,7 @@ public sealed record UpdateLessonRequest(
     string? Summary,
     string? Topic,
     DateTime? LessonDateUtc,
-    bool IsPublished,
-    IReadOnlyList<LessonSessionRequest>? Sessions = null);
+    bool IsPublished);
 
 public sealed record LessonListItemDto(
     Guid Id,
@@ -36,8 +31,7 @@ public sealed record LessonListItemDto(
     string? Topic,
     DateTime? LessonDateUtc,
     bool IsPublished,
-    int ResourceCount,
-    IReadOnlyList<LessonSessionDto>? Sessions = null);
+    int ResourceCount);
 
 public sealed record LessonDto(
     Guid Id,
@@ -51,8 +45,7 @@ public sealed record LessonDto(
     string? Topic,
     DateTime? LessonDateUtc,
     bool IsPublished,
-    IReadOnlyList<LessonResourceDto> Resources,
-    IReadOnlyList<LessonSessionDto>? Sessions = null);
+    IReadOnlyList<LessonResourceDto> Resources);
 
 public sealed record LessonResourceDto(
     Guid Id,
