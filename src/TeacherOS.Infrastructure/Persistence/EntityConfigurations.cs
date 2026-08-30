@@ -238,6 +238,18 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Resources).WithOne(r => r.Lesson).HasForeignKey(r => r.LessonId);
+        b.HasMany(x => x.Sessions).WithOne(s => s.Lesson).HasForeignKey(s => s.LessonId);
+    }
+}
+
+public class LessonSessionConfiguration : IEntityTypeConfiguration<LessonSession>
+{
+    public void Configure(EntityTypeBuilder<LessonSession> b)
+    {
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => x.LessonId);
+        b.HasIndex(x => new { x.LessonId, x.GroupId }).IsUnique();
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -370,6 +382,9 @@ public class ExamConfiguration : IEntityTypeConfiguration<Exam>
         b.HasIndex(x => x.GroupId);
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.PassPercent).HasPrecision(5, 2);
+        // Deleting a lesson only detaches its quiz; the exam and its attempts stay.
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.SetNull);
         b.HasMany(x => x.Questions).WithOne(q => q.Exam).HasForeignKey(q => q.ExamId);
         b.HasMany(x => x.Attempts).WithOne(a => a.Exam).HasForeignKey(a => a.ExamId);
     }
@@ -673,7 +688,9 @@ public class StudentImportRowConfiguration : IEntityTypeConfiguration<StudentImp
         b.Property(x => x.FirstNameAr).HasMaxLength(100);
         b.Property(x => x.LastNameAr).HasMaxLength(100);
         b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.Property(x => x.Gender).HasMaxLength(20);
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Property(x => x.ExternalCode).HasMaxLength(50);
         b.Property(x => x.ErrorMessage).HasMaxLength(1000);
         b.HasIndex(x => new { x.BatchId, x.RowNumber }).IsUnique();
     }
@@ -779,14 +796,6 @@ public class TagConfiguration : IEntityTypeConfiguration<Tag>
 }
 
 public class QuestionTagConfiguration : IEntityTypeConfiguration<QuestionTag>
-{
-    public void Configure(EntityTypeBuilder<QuestionTag> b)
-    {
-        b.HasIndex(x => new { x.QuestionId, x.TagId }).IsUnique();
-        b.HasIndex(x => x.TagId);
-        b.HasOne(x => x.Tag).WithMany().HasForeignKey(x => x.TagId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
 {
     public void Configure(EntityTypeBuilder<QuestionTag> b)
     {

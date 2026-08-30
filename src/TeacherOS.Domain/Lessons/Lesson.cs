@@ -20,6 +20,20 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     public Course? Course { get; set; }
     public Group? Group { get; set; }
     public ICollection<LessonResource> Resources { get; set; } = new List<LessonResource>();
+    /// <summary>Dates on which this same material is delivered to individual groups.</summary>
+    public ICollection<LessonSession> Sessions { get; set; } = new List<LessonSession>();
+}
+
+/// <summary>A delivery of a lesson to one group. The lesson owns the shared material.</summary>
+public class LessonSession : AuditableEntity, ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid LessonId { get; set; }
+    public Guid GroupId { get; set; }
+    public DateTime? SessionDateUtc { get; set; }
+
+    public Lesson? Lesson { get; set; }
+    public Group? Group { get; set; }
 }
 
 public enum LessonResourceType
@@ -47,19 +61,6 @@ public class LessonResource : AuditableEntity, ITenantOwned
     /// <summary>Random storage-relative path; never derived from user input.</summary>
     public string? StoredPath { get; set; }
     /// <summary>
-    /// For Office documents: storage-relative path of the PDF rendered from the original
-    /// (via LibreOffice) so it can be shown in the protected pdf.js viewer. Null when the
-    /// resource is not an Office document or conversion was unavailable/failed.
-    /// </summary>
-    public string? PdfStoredPath { get; set; }
-    public string? ContentType { get; set; }
-    public long? FileSizeBytes { get; set; }
-    /// <summary>For <see cref="LessonResourceType.Link"/> resources (e.g. YouTube).</summary>
-    public string? ExternalUrl { get; set; }
-    public int SortOrder { get; set; }
-
-    public Lesson? Lesson { get; set; }
-}
     /// For Office documents: storage-relative path of the PDF rendered from the original
     /// (via LibreOffice) so it can be shown in the protected pdf.js viewer. Null when the
     /// resource is not an Office document or conversion was unavailable/failed.

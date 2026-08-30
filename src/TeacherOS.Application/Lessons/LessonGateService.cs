@@ -81,16 +81,14 @@ public sealed class LessonGateService(
             .ToDictionaryAsync(x => x.ExamId, x => x.Best ?? 0, ct);
 
         var unpassed = gates
-            .Where(g => g.MaxScore > 0 &&
-                !(bestScores.TryGetValue(g.Id, out var best) && best * 100 >= g.PassPercent * g.MaxScore))
+            .Where(g => g.MaxScore > 0 && // a quiz without points cannot gate
+                !(bestScores.TryGetValue(g.Id, out var best) && Exam.IsPassing(g.PassPercent, best, g.MaxScore)))
             .ToList();
         if (unpassed.Count == 0) return Empty;
 
         var candidates = await lessons.Query()
-            .Where(l => l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
+            .Where(l => l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
             .Select(l => new { l.Id, l.CourseId, SortKey = l.LessonDateUtc ?? l.CreatedAtUtc, l.CreatedAtUtc })
             .ToListAsync(ct);
 

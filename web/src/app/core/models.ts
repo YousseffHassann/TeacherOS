@@ -230,6 +230,8 @@ export interface StudentImportRow {
   lastNameAr: string | null;
   gradeLevel: string | null;
   phoneNumber: string | null;
+  gender: string | null;
+  externalCode: string | null;
   /** The name was generated to fill the missing script — flagged for checking. */
   nameEnTransliterated: boolean;
   nameArTransliterated: boolean;
@@ -397,6 +399,17 @@ export interface LessonListItem {
   lessonDateUtc: string | null;
   isPublished: boolean;
   resourceCount: number;
+  sessions?: LessonSession[];
+  /** Student portal only: an earlier lesson's quiz has not been passed yet. */
+  isLocked?: boolean;
+  lockedByExamTitle?: string | null;
+}
+
+export interface LessonSession {
+  id: string;
+  groupId: string;
+  groupName: string;
+  sessionDateUtc: string | null;
 }
 
 export interface Lesson extends Omit<LessonListItem, 'resourceCount'> {
@@ -413,7 +426,7 @@ export interface ResourceAccess {
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
-export type CheckinMethod = 'Manual' | 'Qr';
+export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode';
 
 export interface AttendanceSession {
   id: string;
@@ -536,6 +549,10 @@ export interface Exam {
   status: AssessmentStatus;
   maxScore: number;
   questions: ExamQuestion[];
+  /** Set when this exam is a lesson's quiz: later lessons stay locked until passPercent is reached. */
+  lessonId: string | null;
+  lessonTitle: string | null;
+  passPercent: number;
 }
 
 export interface ExamListItem {
@@ -549,6 +566,7 @@ export interface ExamListItem {
   questionCount: number;
   maxScore: number;
   attemptCount: number;
+  lessonTitle: string | null;
 }
 
 export interface AttemptSummary {
@@ -650,6 +668,11 @@ export interface MyExam {
   maxScore: number;
   myStatus: MyExamStatus;
   totalScore: number | null;
+  lessonTitle: string | null;
+  passPercent: number;
+  passed: boolean | null;
+  canRetake: boolean;
+  canReview: boolean;
 }
 
 export interface TakeOption {
@@ -1056,27 +1079,6 @@ export interface ChatMessage {
   sentAtUtc: string;
 }
 
-// --- Lesson comments ---
-
-export interface LessonCommentReactionSummary {
-  emoji: string;
-  count: number;
-  reactedByMe: boolean;
-}
-
-export interface LessonComment {
-  id: string;
-  lessonId: string;
-  parentCommentId: string | null;
-  authorUserId: string;
-  authorName: string;
-  authorNameAr: string | null;
-  authorIsStaff: boolean;
-  body: string;
-  createdAtUtc: string;
-  reactions: LessonCommentReactionSummary[];
-  canDelete: boolean;
-}
 // --- Lesson comments ---
 
 export interface LessonCommentReactionSummary {

@@ -238,12 +238,7 @@ public sealed class LessonCommentService(
         // Same quiz gate the lesson page and resource grants enforce.
         await lessonGates.EnsureNotQuizLockedAsync(student.Id, lesson.Id, ct);
 
-        var enrolled = await enrollments.Query().AnyAsync(e =>
-            e.StudentId == student.Id &&
-            e.Status == GroupStudentStatus.Active &&
-            (lesson.Sessions.Any(s => s.GroupId == e.GroupId) ||
-             (lesson.GroupId == null && !lesson.Sessions.Any() && e.Group!.CourseId == lesson.CourseId) ||
-             (lesson.GroupId != null && !lesson.Sessions.Any() && e.GroupId == lesson.GroupId)), ct);
+        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
         if (!enrolled)
             throw new ForbiddenAccessException(ValidationMessages.L(
                 "You are not enrolled in this lesson's group.",

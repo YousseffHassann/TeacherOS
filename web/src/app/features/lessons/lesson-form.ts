@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { CoursesApi, GroupsApi, LessonsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
@@ -33,13 +33,27 @@ import { ApiProblem, Course, Group } from '../../core/models';
       }
 
       <div class="field">
-        <label for="groupId">{{ 'lessons.group' | t }}</label>
-        <select id="groupId" formControlName="groupId">
-          <option [ngValue]="null">{{ 'lessons.wholeCourse' | t }}</option>
-          @for (group of courseGroups(); track group.id) {
-            <option [ngValue]="group.id">{{ group.name }}</option>
+        <div class="schedule-heading">
+          <label>Group sessions</label>
+          <button class="btn btn-outline" type="button" (click)="addSession()">Add group</button>
+        </div>
+        <p class="muted">Use one row per group. Each group can have its own lesson date while sharing this material.</p>
+        <div class="session-row" formArrayName="sessions">
+          @for (session of sessions.controls; track $index; let i = $index) {
+            <div class="session-fields" [formGroupName]="i">
+              <select formControlName="groupId" aria-label="Group">
+                <option value="" disabled>Select group</option>
+                @for (group of courseGroups(); track group.id) {
+                  <option [value]="group.id">{{ group.name }}</option>
+                }
+              </select>
+              <input type="date" formControlName="sessionDate" aria-label="Lesson date" />
+              <button class="btn btn-outline" type="button" (click)="removeSession(i)">Remove</button>
+            </div>
+          } @empty {
+            <span class="muted">No group-specific dates. This lesson is available to the whole course.</span>
           }
-        </select>
+        </div>
       </div>
 
       <div class="grid">
@@ -50,10 +64,6 @@ import { ApiProblem, Course, Group } from '../../core/models';
         <div class="field">
           <label for="topic">{{ 'lessons.topic' | t }}</label>
           <input id="topic" formControlName="topic" />
-        </div>
-        <div class="field">
-          <label for="lessonDate">{{ 'lessons.date' | t }}</label>
-          <input id="lessonDate" type="date" formControlName="lessonDate" />
         </div>
         <div class="field">
           <label for="isPublished">{{ 'lessons.visibility' | t }}</label>
@@ -81,6 +91,10 @@ import { ApiProblem, Course, Group } from '../../core/models';
   styles: `
     .form-card { max-width: 720px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .schedule-heading, .session-fields { display: flex; align-items: center; gap: .75rem; }
+    .schedule-heading { justify-content: space-between; }
+    .session-row { display: grid; gap: .5rem; }
+    .session-fields select, .session-fields input { flex: 1; }
   `,
 })
 export class LessonFormPage {
@@ -104,10 +118,9 @@ export class LessonFormPage {
 
   protected readonly form = this.fb.group({
     courseId: this.fb.nonNullable.control(''),
-    groupId: this.fb.control<string | null>(null),
     title: this.fb.nonNullable.control('', Validators.required),
     topic: this.fb.control<string | null>(null),
-    lessonDate: this.fb.control<string | null>(null),
+    sessions: this.fb.array<ReturnType<LessonFormPage['createSession']>>([]),
     summary: this.fb.control<string | null>(null),
     description: this.fb.control<string | null>(null),
     isPublished: this.fb.nonNullable.control(false),
@@ -119,7 +132,7 @@ export class LessonFormPage {
 
     this.form.controls.courseId.valueChanges.subscribe((courseId) => {
       this.selectedCourseId.set(courseId);
-      this.form.patchValue({ groupId: null }, { emitEvent: false });
+      this.sessions.clear();
     });
 
     effect(() => {
@@ -132,14 +145,15 @@ export class LessonFormPage {
         this.selectedCourseId.set(lesson.courseId);
         this.form.patchValue({
           courseId: lesson.courseId,
-          groupId: lesson.groupId,
           title: lesson.title,
           topic: lesson.topic,
-          lessonDate: lesson.lessonDateUtc?.slice(0, 10) ?? null,
           summary: lesson.summary,
           description: lesson.description,
           isPublished: lesson.isPublished,
         }, { emitEvent: false });
+        const savedSessions = lesson.sessions ?? (lesson.groupId ? [{ groupId: lesson.groupId, sessionDateUtc: lesson.lessonDateUtc }] : []);
+        this.sessions.clear();
+        savedSessions.forEach((session) => this.sessions.push(this.createSession(session.groupId, session.sessionDateUtc?.slice(0, 10) ?? null)));
       });
     });
   }
@@ -152,13 +166,16 @@ export class LessonFormPage {
     const value = this.form.getRawValue();
     const payload = {
       courseId: value.courseId,
-      groupId: value.groupId,
+      groupId: null,
       title: value.title,
       topic: value.topic,
-      lessonDateUtc: value.lessonDate ? `${value.lessonDate}T00:00:00Z` : null,
+      lessonDateUtc: null,
       summary: value.summary,
       description: value.description,
       isPublished: value.isPublished,
+      sessions: value.sessions
+        .filter((session) => !!session.groupId)
+        .map((session) => ({ groupId: session.groupId!, sessionDateUtc: session.sessionDate ? `${session.sessionDate}T00:00:00Z` : null })),
     };
     const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);
 
@@ -171,17 +188,23 @@ export class LessonFormPage {
       },
     });
   }
-}
+
+  protected get sessions(): FormArray<ReturnType<LessonFormPage['createSession']>> {
+    return this.form.controls.sessions;
+  }
+
+  protected addSession(): void {
+    this.sessions.push(this.createSession('', null));
   }
 
   protected removeSession(index: number): void {
-  this.sessions.removeAt(index);
-}
+    this.sessions.removeAt(index);
+  }
 
   private createSession(groupId: string, sessionDate: string | null) {
-  return this.fb.group({
-    groupId: this.fb.nonNullable.control(groupId, Validators.required),
-    sessionDate: this.fb.control<string | null>(sessionDate),
-  });
-}
+    return this.fb.group({
+      groupId: this.fb.nonNullable.control(groupId, Validators.required),
+      sessionDate: this.fb.control<string | null>(sessionDate),
+    });
+  }
 }

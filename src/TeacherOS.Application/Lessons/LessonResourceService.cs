@@ -46,6 +46,7 @@ public sealed class LessonResourceService(
     IStreamTokenService streamTokens,
     ICurrentUser currentUser,
     IPaymentService payments,
+    ILessonGateService lessonGates,
     Microsoft.Extensions.Options.IOptions<AppOptions> appOptions,
     IClock clock) : ILessonResourceService
 {
@@ -167,7 +168,7 @@ public sealed class LessonResourceService(
     public async Task<ResourceAccessDto> GrantAccessAsync(Guid resourceId, CancellationToken ct = default)
     {
         var resource = await resources.Query()
-            .Include(r => r.Lesson)
+            .Include(r => r.Lesson).ThenInclude(l => l!.Sessions)
             .FirstOrDefaultAsync(r => r.Id == resourceId, ct)
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
 
@@ -239,12 +240,11 @@ public sealed class LessonResourceService(
                 "This lesson is locked until the fees are settled.",
                 "هذا الدرس مقفول حتى سداد المصاريف."));
 
-        var enrolled = await enrollments.Query().AnyAsync(e =>
-            e.StudentId == student.Id &&
-            e.Status == Domain.Academics.GroupStudentStatus.Active &&
-            (lesson.GroupId == null
-                ? e.Group!.CourseId == lesson.CourseId
-                : e.GroupId == lesson.GroupId), ct);
+        // Quiz gate, enforced at grant level too so a locked lesson's media cannot be
+        // streamed through a direct API call.
+        await lessonGates.EnsureNotQuizLockedAsync(student.Id, lesson.Id, ct);
+
+        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
 
         if (!enrolled)
             throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));

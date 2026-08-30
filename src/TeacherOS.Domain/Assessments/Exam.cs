@@ -28,6 +28,14 @@ public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
     public Lesson? Lesson { get; set; }
     public ICollection<ExamQuestion> Questions { get; set; } = new List<ExamQuestion>();
     public ICollection<ExamAttempt> Attempts { get; set; } = new List<ExamAttempt>();
+
+    /// <summary>
+    /// Whether <paramref name="score"/> out of <paramref name="maxScore"/> reaches
+    /// <paramref name="passPercent"/>. The lesson gate, retakes and answer review all use this
+    /// so "passed" means one thing. An exam without points can never be passed.
+    /// </summary>
+    public static bool IsPassing(decimal passPercent, decimal? score, decimal maxScore) =>
+        maxScore > 0 && (score ?? 0) * 100 >= passPercent * maxScore;
 }
 
 public enum QuestionType

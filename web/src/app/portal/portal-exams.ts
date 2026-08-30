@@ -6,7 +6,7 @@ import { Router, RouterLink } from '@angular/router';
 import { ExamsApi, StudentPortalApi } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
-import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
+import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../core/models';
 
 @Component({
   selector: 'app-portal-exams',
@@ -53,6 +53,9 @@ import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
                 @if (exam.canRetake) {
                   <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
                 }
+                @if (exam.canReview) {
+                  <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>
+                }
               }
             }
           </div>
@@ -78,6 +81,74 @@ export class PortalExamsPage {
 
   constructor() {
     this.api.exams().subscribe((list) => this.exams.set(list));
+  }
+}
+
+@Component({
+  selector: 'app-portal-exam-review',
+  imports: [RouterLink, TPipe],
+  template: `
+    <div class="page-head">
+      <h1>{{ 'exams.reviewTitle' | t }}</h1>
+      <a class="btn btn-outline" routerLink="/portal/exams">{{ 'common.back' | t }}</a>
+    </div>
+
+    @if (review(); as r) {
+      <p class="muted score-line">{{ 'sportal.yourScore' | t }}: {{ r.summary.totalScore }}</p>
+      @for (answer of r.answers; track answer.questionId; let qi = $index) {
+        <div class="card review-answer" [class.correct]="answer.isCorrect === true" [class.incorrect]="answer.isCorrect === false">
+          <div class="answer-head">
+            <strong>{{ qi + 1 }}. {{ answer.questionText }}</strong>
+            @if (answer.isCorrect === true) {
+              <span class="badge badge-ok">{{ 'exams.correct' | t }}</span>
+            } @else if (answer.isCorrect === false) {
+              <span class="badge badge-danger">{{ 'sportal.incorrect' | t }}</span>
+            }
+          </div>
+          <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span> {{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
+          @if (answer.correctAnswer) {
+            <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> {{ answer.correctAnswer }}</p>
+          }
+          @if (answer.teacherComment) {
+            <p><span class="muted">{{ 'sportal.teacherFeedback' | t }}:</span> {{ answer.teacherComment }}</p>
+          }
+        </div>
+      }
+    } @else if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .score-line { margin-top: -0.5rem; }
+    .review-answer { margin-bottom: 0.8rem; border-inline-start: 4px solid var(--line); }
+    .review-answer.correct { border-inline-start-color: var(--ok); }
+    .review-answer.incorrect { border-inline-start-color: var(--danger); }
+    .answer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+    .review-answer p { margin: 0.55rem 0 0; white-space: pre-wrap; }
+  `,
+})
+export class PortalExamReviewPage {
+  readonly id = input.required<string>();
+
+  private readonly api = inject(ExamsApi);
+  private readonly i18n = inject(I18n);
+  protected readonly review = signal<AttemptReview | null>(null);
+  protected readonly error = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      this.review.set(null);
+      this.error.set(null);
+      this.api.reviewMyAttempt(this.id()).subscribe({
+        next: (review) => this.review.set(review),
+        error: (response: HttpErrorResponse) => {
+          const problem = response.error as ApiProblem | null;
+          this.error.set(problem?.detail ?? this.i18n.t('common.error'));
+        },
+      });
+    });
   }
 }
 

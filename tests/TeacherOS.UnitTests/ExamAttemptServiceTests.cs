@@ -95,6 +95,16 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_ResumeKeepsQuestionOrder()
+    {
+        var first = await _service.StartAsync(_exam.Id);
+        var resumed = await _service.StartAsync(_exam.Id);
+
+        Assert.Equal(first.AttemptId, resumed.AttemptId);
+        Assert.Equal(first.Questions.Select(q => q.Id), resumed.Questions.Select(q => q.Id));
+    }
+
+    [Fact]
     public async Task Submit_AutoGradesObjectiveQuestions_EssayStaysPending()
     {
         await _service.StartAsync(_exam.Id);
@@ -215,6 +225,7 @@ public class ExamAttemptServiceTests : IDisposable
         _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
         var retake = await _service.StartAsync(_exam.Id);
         Assert.NotEqual(first.AttemptId, retake.AttemptId);
+        Assert.False(first.Questions.Select(q => q.Id).SequenceEqual(retake.Questions.Select(q => q.Id)));
 
         var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
             new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),      // +2
@@ -226,6 +237,86 @@ public class ExamAttemptServiceTests : IDisposable
         // Passed now — no further retakes.
         _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
         await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_FailedStudent_CannotReviewAnswers()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.GetMyPassedAttemptAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_PassedStudent_CanReviewAnswers()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        Assert.Equal(result.AttemptId, review.Summary.AttemptId);
+        var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
+        Assert.True(mcqAnswer.IsCorrect);
+        Assert.Equal(_mcqCorrect.OptionText, mcqAnswer.CorrectAnswer);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_RetakeResumeKeepsShuffledOrder()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        var resumed = await _service.StartAsync(_exam.Id); // e.g. page refresh mid-attempt
+
+        Assert.Equal(retake.AttemptId, resumed.AttemptId);
+        Assert.Equal(retake.Questions.Select(q => q.Id), resumed.Questions.Select(q => q.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_ReviewShowsThePassingAttempt_NotTheFailedOne()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)])); // 0/10 → failed
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // 5/10 → passed
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        Assert.Equal(retake.AttemptId, review.Summary.AttemptId);
+        Assert.Equal(5m, review.Summary.TotalScore);
+    }
+
+    [Fact]
+    public async Task StandaloneExam_HasNoAnswerReview()
+    {
+        // No lesson link → no pass mark and no retakes, so the passed-review rule does not apply.
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyPassedAttemptAsync(_exam.Id));
     }
 
     [Fact]

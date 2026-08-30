@@ -366,6 +366,12 @@ export class AttendanceApi {
     return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
   }
 
+  externalCodeCheckin(sessionId: string, externalCode: string): Observable<QrSessionCheckinResult> {
+    return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/external-code-checkin`, {
+      externalCode,
+    });
+  }
+
   studentSummary(studentId: string): Observable<StudentAttendanceSummary> {
     return this.http.get<StudentAttendanceSummary>(`${this.base}/student/${studentId}`);
   }
@@ -380,6 +386,7 @@ export interface LessonPayload {
   topic: string | null;
   lessonDateUtc: string | null;
   isPublished: boolean;
+  sessions?: { groupId: string; sessionDateUtc: string | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -485,6 +492,8 @@ export interface ExamPayload {
   availableToUtc: string | null;
   status: AssessmentStatus;
   questions: ExamQuestionPayload[];
+  lessonId?: string | null;
+  passPercent?: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -539,6 +548,10 @@ export class ExamsApi {
     answers: { questionId: string; answerText: string | null; selectedOptionId: string | null }[],
   ): Observable<AttemptResult> {
     return this.http.post<AttemptResult>(`${this.base}/${examId}/submit`, { answers });
+  }
+
+  reviewMyAttempt(examId: string): Observable<AttemptReview> {
+    return this.http.get<AttemptReview>(`${this.base}/${examId}/my-review`);
   }
 }
 
@@ -868,6 +881,8 @@ export class StudentImportApi {
       lastNameAr: row.lastNameAr,
       gradeLevel: row.gradeLevel,
       phoneNumber: row.phoneNumber,
+      gender: row.gender,
+      externalCode: row.externalCode,
     });
   }
 
@@ -1054,17 +1069,4 @@ export class LessonCommentsApi {
   unreact(lessonId: string, commentId: string): Observable<LessonComment> {
     return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
   }
-}
-
-delete (lessonId: string, commentId: string): Observable < void> {
-  return this.http.delete<void>(`${this.base}/${lessonId}/comments/${commentId}`);
-}
-
-react(lessonId: string, commentId: string, emoji: string): Observable < LessonComment > {
-  return this.http.put<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`, { emoji });
-}
-
-unreact(lessonId: string, commentId: string): Observable < LessonComment > {
-  return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
-}
 }
