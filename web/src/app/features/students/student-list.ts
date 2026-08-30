@@ -45,9 +45,14 @@ import { PagedResult, StudentListItem } from '../../core/models';
                   <span class="badge" [class.badge-ok]="student.isActive" [class.badge-off]="!student.isActive">
                     {{ (student.isActive ? 'common.active' : 'common.inactive') | t }}
                   </span>
+                  @if (student.isOnlineOnly) {
+                    <span class="badge badge-online">{{ 'students.onlineBadge' | t }}</span>
+                  }
                 </td>
                 <td class="actions">
-                  <a [routerLink]="['/students', student.id, 'qr']">{{ 'students.qrPass' | t }}</a>
+                  @if (!student.isOnlineOnly) {
+                    <a [routerLink]="['/students', student.id, 'qr']">{{ 'students.qrPass' | t }}</a>
+                  }
                   <a [routerLink]="['/students', student.id, 'edit']">{{ 'common.edit' | t }}</a>
                 </td>
               </tr>
@@ -76,6 +81,7 @@ import { PagedResult, StudentListItem } from '../../core/models';
   `,
   styles: `
     .search { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
+    .badge-online { background: var(--brand-soft); color: var(--brand); margin-inline-start: 0.35rem; }
     .actions { display: flex; gap: 0.9rem; }
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
   `,

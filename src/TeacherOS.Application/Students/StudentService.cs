@@ -63,7 +63,9 @@ public sealed class StudentService(
     public async Task<PagedResult<StudentListItemDto>> GetPagedAsync(
         int page, int pageSize, string? search, bool? isActive, CancellationToken ct = default)
     {
-        var query = students.Query();
+        // Pending registration-link signups live on the approvals page, not the roster.
+        var query = students.Query()
+            .Where(s => s.RegistrationStatus != StudentRegistrationStatus.Pending);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -82,7 +84,7 @@ public sealed class StudentService(
 
         return await query
             .OrderBy(s => s.FirstName).ThenBy(s => s.LastName)
-            .Select(s => new StudentListItemDto(s.Id, s.FirstName + " " + s.LastName, s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel, s.PhoneNumber, s.IsActive))
+            .Select(s => new StudentListItemDto(s.Id, s.FirstName + " " + s.LastName, s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel, s.PhoneNumber, s.IsActive, s.IsOnlineOnly))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 
@@ -119,7 +121,8 @@ public sealed class StudentService(
             Gender = request.Gender,
             Notes = request.Notes,
             ExternalCode = request.ExternalCode,
-            EnrollmentDateUtc = clock.UtcNow
+            EnrollmentDateUtc = clock.UtcNow,
+            IsOnlineOnly = request.IsOnlineOnly
         };
         await students.AddAsync(student, ct);
 
@@ -129,7 +132,7 @@ public sealed class StudentService(
         // in this local until it is hashed and (best-effort) messaged.
         var localBase = BuildEmailLocalPart(request.FirstName, request.LastName);
         var domain = $"{tenant.Slug}.app";
-        var email = await GenerateUniqueEmailAsync(localBase, domain, ct);
+        var email = await GenerateUniqueEmailAsync(users, localBase, domain, ct);
         var tempPassword = passwordOverride ?? GenerateTempPassword();
 
         var user = new User
@@ -165,7 +168,7 @@ public sealed class StudentService(
             }
             catch (DbUpdateException) when (attempt < 5)
             {
-                email = user.Email = await GenerateUniqueEmailAsync(localBase, domain, ct);
+                email = user.Email = await GenerateUniqueEmailAsync(users, localBase, domain, ct);
             }
         }
 
@@ -194,6 +197,7 @@ public sealed class StudentService(
         student.Notes = request.Notes;
         student.ExternalCode = request.ExternalCode;
         student.IsActive = request.IsActive;
+        student.IsOnlineOnly = request.IsOnlineOnly;
 
         await unitOfWork.SaveChangesAsync(ct);
         return ToDto(student);
@@ -336,8 +340,9 @@ public sealed class StudentService(
     }
 
     /// <summary>ASCII local-part from the English names (letters/digits only, lowercased);
-    /// falls back to "student" if the names carry no Latin characters.</summary>
-    private static string BuildEmailLocalPart(string first, string last)
+    /// falls back to "student" if the names carry no Latin characters. Shared with the
+    /// registration-link signup flow, which provisions logins the same way.</summary>
+    internal static string BuildEmailLocalPart(string first, string last)
     {
         var local = new string((first + last).ToLowerInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
         return string.IsNullOrEmpty(local) ? "student" : local;
@@ -350,7 +355,8 @@ public sealed class StudentService(
     /// many same-named students in a row. The caller's duplicate-key retry remains the backstop
     /// for the check-then-act race against the global unique index.
     /// </summary>
-    private async Task<string> GenerateUniqueEmailAsync(string localBase, string domain, CancellationToken ct)
+    internal static async Task<string> GenerateUniqueEmailAsync(
+        IRepository<User> users, string localBase, string domain, CancellationToken ct)
     {
         var suffix = $"@{domain}";
         var taken = await users.Query()
@@ -401,7 +407,7 @@ public sealed class StudentService(
     private Guid RequireTenant() =>
         currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
 
-    private static StudentDto ToDto(Student s) => new(
+    internal static StudentDto ToDto(Student s) => new(
         s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.FullName, s.FullNameAr, s.GradeLevel, s.PhoneNumber,
-        s.DateOfBirth, s.Gender, s.Notes, s.ExternalCode, s.IsActive, s.EnrollmentDateUtc);
+        s.DateOfBirth, s.Gender, s.Notes, s.ExternalCode, s.IsActive, s.EnrollmentDateUtc, s.IsOnlineOnly);
 }

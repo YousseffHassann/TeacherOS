@@ -28,7 +28,8 @@ public class AuthServiceTests : IDisposable
 
         _service = new AuthService(
             _db.Repo<User>(), _db.Repo<Role>(), _db.Repo<UserRole>(), _db.Repo<RefreshToken>(),
-            _db.Repo<PasswordResetToken>(), _db.Repo<Tenant>(), _db.Repo<TeacherProfile>(), _db.UnitOfWork,
+            _db.Repo<PasswordResetToken>(), _db.Repo<Tenant>(), _db.Repo<TeacherProfile>(),
+            _db.Repo<TeacherOS.Domain.Students.Student>(), _db.UnitOfWork,
             new FakeJwtTokenService(), new PasswordHasherService(), _clock, _currentUser,
             _email, _telegram, Microsoft.Extensions.Options.Options.Create(new AppOptions()),
             new RegisterRequestValidator(), new LoginRequestValidator(),

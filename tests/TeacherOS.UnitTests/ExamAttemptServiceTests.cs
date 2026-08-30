@@ -1,5 +1,6 @@
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Identity;
@@ -75,11 +76,14 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
+        var lessonGates = new LessonGateService(
+            _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
+            _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
         _service = new ExamAttemptService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
-            _clock);
+            lessonGates, _clock);
     }
 
     [Fact]
@@ -212,6 +216,31 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.Add(lesson);
         _exam.LessonId = lesson.Id;
         _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task LessonQuiz_RequiresLessonVideosWatched()
+    {
+        LinkLesson();
+        var video = new LessonResource
+        {
+            TenantId = _tenantId, LessonId = _exam.LessonId!.Value, ResourceType = LessonResourceType.Video,
+            FileName = "clip.mp4", StoredPath = "lessons/clip.mp4"
+        };
+        _db.Context.Add(video);
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+
+        _db.Context.Add(new LessonResourceWatch
+        {
+            TenantId = _tenantId, LessonResourceId = video.Id, StudentId = _student.Id,
+            WatchedSeconds = 60, DurationSeconds = 60, CompletedAtUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
+        var attempt = await _service.StartAsync(_exam.Id); // watched → the quiz opens
+        Assert.Equal(_exam.Id, attempt.ExamId);
     }
 
     [Fact]

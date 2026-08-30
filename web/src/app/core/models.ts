@@ -65,6 +65,7 @@ export interface StudentListItem {
   gradeLevel: string | null;
   phoneNumber: string | null;
   isActive: boolean;
+  isOnlineOnly: boolean;
 }
 
 export interface Student {
@@ -83,6 +84,67 @@ export interface Student {
   externalCode: string | null;
   isActive: boolean;
   enrollmentDateUtc: string;
+  isOnlineOnly: boolean;
+}
+
+/** A shareable student-signup link a teacher created; `url` is the full join-page address. */
+export interface RegistrationLink {
+  id: string;
+  name: string | null;
+  gradeLevel: string | null;
+  groupId: string | null;
+  groupName: string | null;
+  url: string;
+  expiresAtUtc: string | null;
+  maxUses: number | null;
+  usesCount: number;
+  pendingCount: number;
+  autoApprove: boolean;
+  isRevoked: boolean;
+  isExpired: boolean;
+  createdAtUtc: string;
+}
+
+/** What the public join page needs to render: the center's name and the link's presets. */
+export interface RegistrationLinkInfo {
+  centerName: string;
+  centerNameAr: string | null;
+  gradeLevel: string | null;
+  groupName: string | null;
+}
+
+export interface PendingSignup {
+  studentId: string;
+  fullName: string;
+  fullNameAr: string | null;
+  gradeLevel: string | null;
+  phoneNumber: string | null;
+  loginEmail: string | null;
+  linkName: string | null;
+  groupName: string | null;
+  submittedAtUtc: string;
+}
+
+/** The one thing a signed-up student must save: the auto-generated login email.
+ *  `autoApproved` means the account is live and they can sign in right away. */
+export interface SignupResult {
+  loginEmail: string;
+  centerName: string;
+  centerNameAr: string | null;
+  autoApproved: boolean;
+}
+
+export interface ApproveSignupResult {
+  student: Student;
+  enrolledInGroup: boolean;
+}
+
+/** Cheap identity facts for the portal chrome — notably whether the student is
+ *  online-only (no QR entry pass, lessons unlock by paying online). */
+export interface PortalProfile {
+  studentName: string;
+  studentNameAr: string | null;
+  isOnlineOnly: boolean;
 }
 
 export interface StudentQrCode {
@@ -387,6 +449,56 @@ export interface LessonResource {
   sortOrder: number;
   /** Office document that was rendered to PDF server-side; view it in the pdf.js viewer. */
   pdfPreview: boolean;
+  /** Student portal only: the caller's own watch progress (videos that were started). */
+  watch?: ResourceWatch | null;
+  /** Videos only: viewing-sitting budget per student. Null = unlimited. */
+  maxViews?: number | null;
+}
+
+/** One student's accumulated watch state for one video. */
+export interface ResourceWatch {
+  resourceId: string;
+  watchedSeconds: number;
+  durationSeconds: number;
+  lastPositionSeconds: number;
+  completed: boolean;
+  viewsUsed: number;
+}
+
+/** A played interval of a video, in seconds from its start. */
+export interface WatchRange {
+  start: number;
+  end: number;
+}
+
+export interface ReportWatchProgress {
+  durationSeconds: number;
+  positionSeconds: number;
+  ranges: WatchRange[];
+}
+
+export interface StudentWatch {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  watchedSeconds: number;
+  watchedPercent: number;
+  completedAtUtc: string | null;
+  lastWatchedAtUtc: string | null;
+  viewsUsed: number;
+}
+
+export interface ResourceWatchReport {
+  resourceId: string;
+  fileName: string;
+  durationSeconds: number;
+  students: StudentWatch[];
+  maxViews: number | null;
+}
+
+export interface LessonWatchReport {
+  lessonId: string;
+  resources: ResourceWatchReport[];
 }
 
 export interface LessonListItem {
@@ -404,6 +516,14 @@ export interface LessonListItem {
   /** Student portal only: an earlier lesson's quiz has not been passed yet. */
   isLocked?: boolean;
   lockedByExamTitle?: string | null;
+  /** Student portal only: video watch progress for the lesson card. */
+  videoCount?: number;
+  watchedVideoCount?: number;
+  /** Student portal only: why the lesson is locked and which earlier lesson holds the
+   *  gate. 'Payment' (online-only students) means paying the fees unlocks it. */
+  lockKind?: 'Quiz' | 'Videos' | 'Payment' | null;
+  lockedByLessonId?: string | null;
+  lockedByLessonTitle?: string | null;
 }
 
 export interface LessonSession {
@@ -674,6 +794,9 @@ export interface MyExam {
   passed: boolean | null;
   canRetake: boolean;
   canReview: boolean;
+  /** Lesson quizzes only: the quiz stays closed until the lesson's videos are watched. */
+  lessonId: string | null;
+  requiresVideoWatch: boolean;
 }
 
 export interface TakeOption {
@@ -766,6 +889,21 @@ export interface PaymentStatusInfo {
   amount: number;
   currencyCode: string;
   paidAtUtc: string | null;
+}
+
+/** Payer-facing overview: live status + per-plan breakdown + recorded transactions. */
+export interface PayerPayments {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  expectedTotal: number;
+  paidTotal: number;
+  outstandingBalance: number;
+  status: 'Paid' | 'Partial' | 'Unpaid' | 'NoPlan';
+  currencyCode: string;
+  canPayOnline: boolean;
+  subscriptions: SubscriptionStatusInfo[];
+  transactions: PaymentTransactionInfo[];
 }
 
 // --- Online payments (center onboarding) ---

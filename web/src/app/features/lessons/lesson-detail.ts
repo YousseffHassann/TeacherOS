@@ -1,16 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LessonsApi } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
-import { ApiProblem, Lesson, LessonResource } from '../../core/models';
+import { I18n, TPipe } from '../../core/i18n';
+import { ApiProblem, Lesson, LessonResource, LessonWatchReport } from '../../core/models';
 import { LessonComments } from './lesson-comments';
+import { LinkEmbed } from './link-embed';
 import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [RouterLink, FormsModule, TPipe, ProtectedPlayer, LessonComments],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -70,13 +72,23 @@ import { ProtectedPlayer } from './protected-player';
                     }
                   </td>
                   <td class="row-actions">
-                    @if (resource.resourceType === 'Link') {
-                      <a [href]="resource.externalUrl" target="_blank" rel="noopener">{{ 'lessons.view' | t }}</a>
-                    } @else {
-                      <button class="btn btn-outline btn-small" (click)="toggle(resource)">
-                        {{ (activeResource()?.id === resource.id ? 'common.cancel' : (resource.resourceType === 'Video' ? 'lessons.play' : 'lessons.view')) | t }}
-                      </button>
+                    @if (resource.resourceType === 'Video') {
+                      <span class="limit-ctl" [title]="'lessons.viewLimit' | t">
+                        👁
+                        <input #lim type="number" min="1" max="100" class="limit-input"
+                               [value]="resource.maxViews ?? ''" placeholder="∞" />
+                        <button class="btn btn-outline btn-small" (click)="setLimit(resource, lim.value)">
+                          {{ 'lessons.setLimit' | t }}
+                        </button>
+                      </span>
                     }
+                    @if (resource.resourceType === 'Link') {
+                      <a class="btn btn-outline btn-small" [href]="resource.externalUrl" target="_blank"
+                         rel="noopener" [title]="'lessons.openExternal' | t">↗</a>
+                    }
+                    <button class="btn btn-outline btn-small" (click)="toggle(resource)">
+                      {{ (activeResource()?.id === resource.id ? 'common.cancel' : (resource.resourceType === 'Video' ? 'lessons.play' : 'lessons.view')) | t }}
+                    </button>
                     <button class="btn btn-outline btn-small danger" (click)="remove(resource)">
                       {{ 'common.delete' | t }}
                     </button>
@@ -89,15 +101,85 @@ import { ProtectedPlayer } from './protected-player';
 
         @if (activeResource(); as active) {
           <div class="player-section">
-            <app-protected-player
-              [resourceId]="active.id"
-              [resourceType]="active.resourceType"
-              [pdfPreview]="active.pdfPreview"
-              [fileName]="active.fileName"
-            />
+            @if (active.resourceType === 'Link') {
+              <app-link-embed [url]="active.externalUrl ?? ''" [title]="active.fileName" />
+            } @else {
+              <app-protected-player
+                [resourceId]="active.id"
+                [resourceType]="active.resourceType"
+                [pdfPreview]="active.pdfPreview"
+                [fileName]="active.fileName"
+              />
+            }
           </div>
         }
       </div>
+
+      @if (hasVideos()) {
+        <div class="card section">
+          <div class="report-head">
+            <h3>{{ 'lessons.watchReport' | t }}</h3>
+            <button class="btn btn-outline btn-small" (click)="toggleReport()">
+              {{ (report() ? 'lessons.hideWatchReport' : 'lessons.showWatchReport') | t }}
+            </button>
+          </div>
+          @if (report(); as rep) {
+            <p class="muted hint">{{ 'lessons.watchReportHint' | t }}</p>
+            @for (res of rep.resources; track res.resourceId) {
+              <h4 class="report-video">🎬 {{ res.fileName }}</h4>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>{{ 'lessons.student' | t }}</th>
+                    <th>{{ 'lessons.progress' | t }}</th>
+                    <th>{{ 'lessons.lastWatched' | t }}</th>
+                    <th>{{ 'lessons.views' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (s of res.students; track s.studentId) {
+                    <tr>
+                      <td>{{ i18n.name(s.studentName, s.studentNameAr) }}</td>
+                      <td>
+                        @if (s.completedAtUtc) {
+                          <span class="badge badge-ok">✓ {{ 'lessons.watched' | t }}</span>
+                        } @else {
+                          <span class="progress-cell">
+                            <span class="bar"><span class="fill" [style.width.%]="s.watchedPercent"></span></span>
+                            {{ s.watchedPercent }}%
+                          </span>
+                        }
+                      </td>
+                      <td class="muted">
+                        @if (s.lastWatchedAtUtc) {
+                          {{ s.lastWatchedAtUtc | date: 'short' }}
+                        } @else {
+                          {{ 'lessons.notStarted' | t }}
+                        }
+                      </td>
+                      <td>
+                        {{ s.viewsUsed }}@if (res.maxViews) {&nbsp;/ {{ res.maxViews }}}
+                        @if (s.viewsUsed > 0) {
+                          <button class="btn btn-outline btn-small" (click)="resetViews(res.resourceId, s.studentId)">
+                            {{ 'lessons.resetViews' | t }}
+                          </button>
+                        }
+                        @if (!s.completedAtUtc) {
+                          <button class="btn btn-outline btn-small" (click)="markWatched(res.resourceId, s.studentId)">
+                            {{ 'lessons.markWatched' | t }}
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+          } @else if (reportLoading()) {
+            <p class="muted">{{ 'common.loading' | t }}</p>
+          }
+        </div>
+      }
 
       <app-lesson-comments [lessonId]="l.id" />
     } @else {
@@ -120,22 +202,91 @@ import { ProtectedPlayer } from './protected-player';
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .danger { color: var(--danger); border-color: var(--danger); }
     .player-section { margin-top: 1rem; }
+    .report-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .limit-ctl { display: inline-flex; align-items: center; gap: 0.3rem; }
+    .limit-input {
+      width: 3.2rem; border: 1px solid var(--line); border-radius: 8px;
+      padding: 0.25rem 0.4rem; font-size: 0.82rem; text-align: center;
+    }
+    .report-video { margin: 0.9rem 0 0.4rem; }
+    .progress-cell { display: inline-flex; align-items: center; gap: 0.5rem; }
+    .bar {
+      display: inline-block; width: 110px; height: 8px; border-radius: 4px;
+      background: var(--raised); overflow: hidden;
+    }
+    .fill { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
   `,
 })
 export class LessonDetailPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(LessonsApi);
+  protected readonly i18n = inject(I18n);
 
   protected readonly lesson = signal<Lesson | null>(null);
   protected readonly uploading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly activeResource = signal<LessonResource | null>(null);
+  protected readonly report = signal<LessonWatchReport | null>(null);
+  protected readonly reportLoading = signal(false);
+  protected readonly hasVideos = computed(
+    () => this.lesson()?.resources.some((r) => r.resourceType === 'Video') ?? false,
+  );
   protected linkUrl = '';
   protected linkTitle = '';
 
   constructor() {
     effect(() => this.reload(this.id()));
+  }
+
+  toggleReport(): void {
+    if (this.report()) {
+      this.report.set(null);
+      return;
+    }
+    this.reportLoading.set(true);
+    this.api.watchReport(this.id()).subscribe({
+      next: (rep) => {
+        this.report.set(rep);
+        this.reportLoading.set(false);
+      },
+      error: () => this.reportLoading.set(false),
+    });
+  }
+
+  /** Sets a video's per-student viewing budget; an empty input clears it (unlimited). */
+  setLimit(resource: LessonResource, raw: string): void {
+    const maxViews = raw.trim() === '' ? null : Number(raw);
+    if (maxViews !== null && (!Number.isInteger(maxViews) || maxViews < 1 || maxViews > 100)) return;
+    this.error.set(null);
+    this.api.setViewLimit(this.id(), resource.id, maxViews).subscribe({
+      next: (updated) => {
+        const lesson = this.lesson();
+        if (!lesson) return;
+        this.lesson.set({
+          ...lesson,
+          resources: lesson.resources.map((r) => (r.id === updated.id ? { ...r, maxViews: updated.maxViews } : r)),
+        });
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.error.set(problem?.detail ?? 'Could not set the view limit.');
+      },
+    });
+  }
+
+  /** Gives one student their viewing budget back, then refreshes the open report. */
+  resetViews(resourceId: string, studentId: string): void {
+    this.api.resetViews(resourceId, studentId).subscribe(() => this.reloadReport());
+  }
+
+  /** Credits a student with having watched the video (watched before tracking, or in class). */
+  markWatched(resourceId: string, studentId: string): void {
+    this.api.markWatched(resourceId, studentId).subscribe(() => this.reloadReport());
+  }
+
+  private reloadReport(): void {
+    this.api.watchReport(this.id()).subscribe((rep) => this.report.set(rep));
   }
 
   upload(event: Event): void {

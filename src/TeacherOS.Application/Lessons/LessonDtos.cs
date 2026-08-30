@@ -40,7 +40,15 @@ public sealed record LessonListItemDto(
     IReadOnlyList<LessonSessionDto>? Sessions = null,
     // Student portal only: an earlier lesson's quiz has not been passed yet.
     bool IsLocked = false,
-    string? LockedByExamTitle = null);
+    string? LockedByExamTitle = null,
+    // Student portal only: video watch progress for the lesson card.
+    int VideoCount = 0,
+    int WatchedVideoCount = 0,
+    // Student portal only: why the lesson is locked ("Quiz" | "Videos") and which
+    // earlier lesson holds the gate.
+    string? LockKind = null,
+    Guid? LockedByLessonId = null,
+    string? LockedByLessonTitle = null);
 
 public sealed record LessonDto(
     Guid Id,
@@ -67,7 +75,11 @@ public sealed record LessonResourceDto(
     int SortOrder,
     // True when an Office document has a rendered PDF, so the client shows it in the
     // pdf.js viewer instead of the download-only iframe fallback.
-    bool PdfPreview);
+    bool PdfPreview,
+    // Student portal only: the caller's own watch progress (videos that were started).
+    ResourceWatchDto? Watch = null,
+    // Videos only: viewing-sitting budget per student. Null = unlimited.
+    int? MaxViews = null);
 
 /// <summary>An incoming upload, decoupled from ASP.NET's IFormFile (clean architecture).</summary>
 public sealed record FileUpload(Stream Content, string FileName, string? ContentType, long Length);
@@ -80,3 +92,50 @@ public sealed record ResourceAccessDto(
     LessonResourceType ResourceType,
     string StreamUrl,
     int ExpiresInSeconds);
+
+// --- Video watch tracking ---
+
+/// <summary>A played interval of a video, in seconds from its start.</summary>
+public sealed record WatchRange(double Start, double End);
+
+/// <summary>
+/// A progress report from the player: the intervals actually played in this viewing
+/// session (already merged client-side), plus the current position and the duration
+/// read from the video's metadata.
+/// </summary>
+public sealed record ReportWatchProgressRequest(
+    double DurationSeconds,
+    double PositionSeconds,
+    IReadOnlyList<WatchRange>? Ranges);
+
+/// <summary>One student's accumulated watch state for one video.</summary>
+public sealed record ResourceWatchDto(
+    Guid ResourceId,
+    double WatchedSeconds,
+    double DurationSeconds,
+    double LastPositionSeconds,
+    bool Completed,
+    int ViewsUsed = 0);
+
+public sealed record StudentWatchDto(
+    Guid StudentId,
+    string StudentName,
+    string? StudentNameAr,
+    double WatchedSeconds,
+    int WatchedPercent,
+    DateTime? CompletedAtUtc,
+    DateTime? LastWatchedAtUtc,
+    int ViewsUsed = 0);
+
+public sealed record ResourceWatchReportDto(
+    Guid ResourceId,
+    string FileName,
+    double DurationSeconds,
+    IReadOnlyList<StudentWatchDto> Students,
+    int? MaxViews = null);
+
+/// <summary>Staff: per-student viewing budget for one video. Null clears the limit.</summary>
+public sealed record SetViewLimitRequest(int? MaxViews);
+
+/// <summary>Per-student coverage of every video in a lesson, unwatched students included.</summary>
+public sealed record LessonWatchReportDto(Guid LessonId, IReadOnlyList<ResourceWatchReportDto> Resources);

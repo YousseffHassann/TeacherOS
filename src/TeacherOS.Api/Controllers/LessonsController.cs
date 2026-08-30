@@ -12,7 +12,8 @@ namespace TeacherOS.Api.Controllers;
 public sealed class LessonsController(
     ILessonService lessonService,
     ILessonResourceService resourceService,
-    ILessonCommentService commentService) : ControllerBase
+    ILessonCommentService commentService,
+    ILessonWatchService watchService) : ControllerBase
 {
     private const string Staff = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}";
 
@@ -88,6 +89,47 @@ public sealed class LessonsController(
     [Authorize] // students included; enrollment is checked in the service
     public async Task<ActionResult<ResourceAccessDto>> GrantAccess(Guid resourceId, CancellationToken ct) =>
         Ok(await resourceService.GrantAccessAsync(resourceId, ct));
+
+    /// <summary>
+    /// Records the caller's video playback progress (the intervals actually played).
+    /// Students only — staff previews return null and are not tracked.
+    /// </summary>
+    [HttpPost("resources/{resourceId:guid}/watch")]
+    [Authorize]
+    public async Task<ActionResult<ResourceWatchDto?>> ReportWatch(
+        Guid resourceId, ReportWatchProgressRequest request, CancellationToken ct) =>
+        Ok(await watchService.ReportProgressAsync(resourceId, request, ct));
+
+    /// <summary>Who watched (and how much of) each video of the lesson.</summary>
+    [HttpGet("{lessonId:guid}/watch-report")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<LessonWatchReportDto>> WatchReport(Guid lessonId, CancellationToken ct) =>
+        Ok(await watchService.GetLessonReportAsync(lessonId, ct));
+
+    /// <summary>Sets (or clears, with null) the per-student viewing budget of a video.</summary>
+    [HttpPut("{lessonId:guid}/resources/{resourceId:guid}/view-limit")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<LessonResourceDto>> SetViewLimit(
+        Guid lessonId, Guid resourceId, SetViewLimitRequest request, CancellationToken ct) =>
+        Ok(await resourceService.SetViewLimitAsync(lessonId, resourceId, request, ct));
+
+    /// <summary>Gives one student their viewing budget back; watch progress is kept.</summary>
+    [HttpPost("resources/{resourceId:guid}/watch/{studentId:guid}/reset-views")]
+    [Authorize(Roles = Staff)]
+    public async Task<IActionResult> ResetViews(Guid resourceId, Guid studentId, CancellationToken ct)
+    {
+        await watchService.ResetViewsAsync(resourceId, studentId, ct);
+        return NoContent();
+    }
+
+    /// <summary>Credits one student with having watched a video (e.g. watched before tracking, or in class).</summary>
+    [HttpPost("resources/{resourceId:guid}/watch/{studentId:guid}/mark-watched")]
+    [Authorize(Roles = Staff)]
+    public async Task<IActionResult> MarkWatched(Guid resourceId, Guid studentId, CancellationToken ct)
+    {
+        await watchService.MarkWatchedAsync(resourceId, studentId, ct);
+        return NoContent();
+    }
 
     // --- Comments ---
     // Open to students like GrantAccess: the service checks enrollment/publication,

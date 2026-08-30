@@ -33,7 +33,13 @@ import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../co
           <div class="e-side">
             @switch (exam.myStatus) {
               @case ('NotStarted') {
-                <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.startExam' | t }}</a>
+                @if (exam.requiresVideoWatch) {
+                  <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
+                    🔒 {{ 'sportal.watchVideosFirst' | t }}
+                  </a>
+                } @else {
+                  <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.startExam' | t }}</a>
+                }
               }
               @case ('InProgress') {
                 <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.resumeExam' | t }}</a>
@@ -51,7 +57,13 @@ import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../co
                   <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
                 }
                 @if (exam.canRetake) {
-                  <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
+                  @if (exam.requiresVideoWatch) {
+                    <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
+                      🔒 {{ 'sportal.watchVideosFirst' | t }}
+                    </a>
+                  } @else {
+                    <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
+                  }
                 }
                 @if (exam.canReview) {
                   <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>

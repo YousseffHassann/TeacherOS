@@ -235,8 +235,8 @@ public sealed class LessonCommentService(
                 "This lesson is locked until the fees are settled.",
                 "هذا الدرس مقفول حتى سداد المصاريف."));
 
-        // Same quiz gate the lesson page and resource grants enforce.
-        await lessonGates.EnsureNotQuizLockedAsync(student.Id, lesson.Id, ct);
+        // Same progression gate the lesson page and resource grants enforce.
+        await lessonGates.EnsureNotLockedAsync(student.Id, lesson.Id, ct);
 
         var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
         if (!enrolled)

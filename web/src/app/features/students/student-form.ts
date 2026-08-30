@@ -126,6 +126,16 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
           <label for="externalCode">{{ 'students.externalCode' | t }}</label>
           <input id="externalCode" formControlName="externalCode" />
         </div>
+        <div class="field">
+          <label for="isOnlineOnly">{{ 'students.mode' | t }}</label>
+          <select id="isOnlineOnly" formControlName="isOnlineOnly">
+            <option [ngValue]="false">{{ 'students.modeCenter' | t }}</option>
+            <option [ngValue]="true">{{ 'students.modeOnline' | t }}</option>
+          </select>
+          @if (form.controls.isOnlineOnly.value) {
+            <span class="muted hint">{{ 'students.onlineOnlyHint' | t }}</span>
+          }
+        </div>
         @if (id()) {
           <div class="field">
             <label for="isActive">{{ 'common.status' | t }}</label>
@@ -515,6 +525,7 @@ export class StudentFormPage {
     notes: this.fb.control<string | null>(null),
     externalCode: this.fb.control<string | null>(null),
     isActive: this.fb.nonNullable.control(true),
+    isOnlineOnly: this.fb.nonNullable.control(false),
   });
 
   constructor() {
@@ -547,6 +558,7 @@ export class StudentFormPage {
           notes: student.notes,
           externalCode: student.externalCode,
           isActive: student.isActive,
+          isOnlineOnly: student.isOnlineOnly,
         });
       });
     });

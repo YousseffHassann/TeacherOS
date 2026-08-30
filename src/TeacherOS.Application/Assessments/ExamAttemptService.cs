@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -65,6 +66,7 @@ public sealed class ExamAttemptService(
     IRepository<GroupStudent> enrollments,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
+    ILessonGateService lessonGates,
     IClock clock) : IExamAttemptService
 {
     public async Task<AttemptDto> StartAsync(Guid examId, CancellationToken ct = default)
@@ -83,6 +85,14 @@ public sealed class ExamAttemptService(
             throw new ForbiddenAccessException(ValidationMessages.L("This exam has not started yet.", "لم يبدأ هذا الامتحان بعد."));
         if (exam.AvailableToUtc is { } to && now >= to)
             throw new ForbiddenAccessException(ValidationMessages.L("This exam is no longer available.", "لم يعد هذا الامتحان متاحًا."));
+
+        // A lesson quiz is part of the lesson's progression: its lesson must be reachable
+        // (no earlier gate) and its own videos fully watched before the quiz can start.
+        if (exam.LessonId is { } lessonId)
+        {
+            await lessonGates.EnsureNotLockedAsync(student.Id, lessonId, ct);
+            await lessonGates.EnsureLessonVideosWatchedAsync(student.Id, lessonId, ct);
+        }
 
         var myAttempts = await attempts.Query()
             .Where(a => a.ExamId == examId && a.StudentId == student.Id)

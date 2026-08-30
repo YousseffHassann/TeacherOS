@@ -5,8 +5,9 @@ import { Router, RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
-import { ApiProblem, Lesson, LessonListItem, LessonResource } from '../core/models';
+import { ApiProblem, Lesson, LessonListItem, LessonResource, ResourceWatch } from '../core/models';
 import { LessonComments } from '../features/lessons/lesson-comments';
+import { LinkEmbed } from '../features/lessons/link-embed';
 import { ProtectedPlayer } from '../features/lessons/protected-player';
 
 @Component({
@@ -24,10 +25,22 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
                 {{ lesson.courseTitle }}
                 @if (lesson.topic) { · {{ lesson.topic }} }
               </p>
-              <p class="muted small">
-                {{ 'sportal.lockedHint' | t }} <strong>{{ lesson.lockedByExamTitle }}</strong>
-              </p>
-              <a class="btn btn-outline btn-small" routerLink="/portal/exams">{{ 'sportal.goToQuiz' | t }}</a>
+              @if (lesson.lockKind === 'Payment') {
+                <p class="muted small">{{ 'sportal.lockedByPaymentHint' | t }}</p>
+                <a class="btn btn-small" routerLink="/portal/pay">{{ 'sportal.payToUnlock' | t }}</a>
+              } @else if (lesson.lockKind === 'Videos') {
+                <p class="muted small">
+                  {{ 'sportal.lockedByVideosHint' | t }} <strong>{{ lesson.lockedByLessonTitle }}</strong>
+                </p>
+                <a class="btn btn-outline btn-small" [routerLink]="['/portal/lessons', lesson.lockedByLessonId]">
+                  {{ 'sportal.goToLesson' | t }}
+                </a>
+              } @else {
+                <p class="muted small">
+                  {{ 'sportal.lockedHint' | t }} <strong>{{ lesson.lockedByExamTitle }}</strong>
+                </p>
+                <a class="btn btn-outline btn-small" routerLink="/portal/exams">{{ 'sportal.goToQuiz' | t }}</a>
+              }
             </div>
           } @else {
             <a class="card lesson" [routerLink]="['/portal/lessons', lesson.id]">
@@ -39,6 +52,11 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
               <p class="muted small">
                 @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
                 {{ lesson.resourceCount }} 📎
+                @if (lesson.videoCount) {
+                  · <span [class.all-watched]="lesson.watchedVideoCount === lesson.videoCount">
+                    🎬 {{ lesson.watchedVideoCount }}/{{ lesson.videoCount }} {{ 'lessons.videosWatched' | t }}
+                  </span>
+                }
               </p>
             </a>
           }
@@ -59,6 +77,7 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
     .locked { opacity: 0.8; border-style: dashed; }
     .locked:hover { border-color: var(--line); }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
+    .all-watched { color: var(--ok, #1a7f37); font-weight: 600; }
   `,
 })
 export class PortalLessonsPage {
@@ -72,7 +91,7 @@ export class PortalLessonsPage {
 
 @Component({
   selector: 'app-portal-lesson-view',
-  imports: [RouterLink, TPipe, ProtectedPlayer, LessonComments],
+  imports: [RouterLink, TPipe, ProtectedPlayer, LinkEmbed, LessonComments],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -97,16 +116,29 @@ export class PortalLessonsPage {
             <span>
               <span class="type-badge">{{ resource.resourceType }}</span>
               {{ resource.fileName }}
+              @if (resource.watch; as w) {
+                @if (w.completed) {
+                  <span class="watch-badge done">✓ {{ 'lessons.watched' | t }}</span>
+                } @else if (w.durationSeconds > 0 && w.watchedSeconds > 0) {
+                  <span class="watch-badge">{{ percent(w) }}%</span>
+                }
+              }
+              @if (resource.maxViews; as max) {
+                <span class="watch-badge" [class.spent]="(resource.watch?.viewsUsed ?? 0) >= max"
+                      [title]="'lessons.views' | t">
+                  👁 {{ resource.watch?.viewsUsed ?? 0 }}/{{ max }}
+                </span>
+              }
             </span>
-            @if (resource.resourceType === 'Link') {
-              <a class="btn btn-outline btn-small" [href]="resource.externalUrl" target="_blank" rel="noopener">
-                {{ 'lessons.view' | t }}
-              </a>
-            } @else {
+            <span class="row-actions">
+              @if (resource.resourceType === 'Link') {
+                <a class="btn btn-outline btn-small" [href]="resource.externalUrl" target="_blank"
+                   rel="noopener" [title]="'lessons.openExternal' | t">↗</a>
+              }
               <button class="btn btn-outline btn-small" (click)="toggle(resource)">
                 {{ (active()?.id === resource.id ? 'common.cancel' : (resource.resourceType === 'Video' ? 'lessons.play' : 'lessons.view')) | t }}
               </button>
-            }
+            </span>
           </div>
         } @empty {
           <p class="muted">{{ 'lessons.noResources' | t }}</p>
@@ -114,12 +146,18 @@ export class PortalLessonsPage {
 
         @if (active(); as resource) {
           <div class="player-section">
-            <app-protected-player
-              [resourceId]="resource.id"
-              [resourceType]="resource.resourceType"
-              [pdfPreview]="resource.pdfPreview"
-              [fileName]="resource.fileName"
-            />
+            @if (resource.resourceType === 'Link') {
+              <app-link-embed [url]="resource.externalUrl ?? ''" [title]="resource.fileName" />
+            } @else {
+              <app-protected-player
+                [resourceId]="resource.id"
+                [resourceType]="resource.resourceType"
+                [pdfPreview]="resource.pdfPreview"
+                [fileName]="resource.fileName"
+                [trackWatch]="true"
+                (watchChange)="onWatch($event)"
+              />
+            }
           </div>
         }
       </div>
@@ -133,6 +171,7 @@ export class PortalLessonsPage {
     .section { margin-bottom: 1rem; white-space: pre-wrap; }
     .resource-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
     .resource-row:last-of-type { border-bottom: 0; }
+    .row-actions { display: inline-flex; gap: 0.4rem; align-items: center; }
     .type-badge {
       display: inline-block; background: var(--brand-soft); color: var(--brand);
       border-radius: 6px; padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700;
@@ -140,6 +179,13 @@ export class PortalLessonsPage {
     }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .player-section { margin-top: 1rem; }
+    .watch-badge {
+      display: inline-block; border-radius: 6px; padding: 0.05rem 0.5rem;
+      font-size: 0.75rem; font-weight: 700; margin-inline-start: 0.4rem;
+      background: var(--raised); color: var(--muted, inherit);
+    }
+    .watch-badge.done { background: rgba(26, 127, 55, 0.12); color: var(--ok, #1a7f37); }
+    .watch-badge.spent { background: rgba(180, 35, 24, 0.12); color: var(--danger, #b42318); }
   `,
 })
 export class PortalLessonViewPage {
@@ -169,5 +215,19 @@ export class PortalLessonViewPage {
 
   toggle(resource: LessonResource): void {
     this.active.set(this.active()?.id === resource.id ? null : resource);
+  }
+
+  percent(watch: ResourceWatch): number {
+    return Math.min(100, Math.round((100 * watch.watchedSeconds) / watch.durationSeconds));
+  }
+
+  /** Keeps the resource badges live while the player reports progress. */
+  onWatch(watch: ResourceWatch): void {
+    const lesson = this.lesson();
+    if (!lesson) return;
+    this.lesson.set({
+      ...lesson,
+      resources: lesson.resources.map((r) => (r.id === watch.resourceId ? { ...r, watch } : r)),
+    });
   }
 }
