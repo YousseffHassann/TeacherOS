@@ -44,19 +44,28 @@ import {
   Lesson,
   LessonListItem,
   LessonResource,
+  LessonWatchReport,
   PagedResult,
   PlatformCheckout,
   TenantSubscription,
   Parent,
+  PendingSignup,
   QrCheckinResult,
   QrSessionCheckinResult,
+  RegistrationLink,
+  RegistrationLinkInfo,
   RelationshipType,
+  SignupResult,
+  ApproveSignupResult,
   ReminderResult,
+  ReportWatchProgress,
   ResourceAccess,
+  ResourceWatch,
   SessionDetail,
   Student,
   StudentAttendanceSummary,
   StudentListItem,
+  PortalProfile,
   StudentQrCode,
   Subject,
   AskableCourse,
@@ -79,6 +88,7 @@ import {
   ConversationListItem,
   ChatMessage,
   LessonComment,
+  PayerPayments,
 } from './models';
 
 export interface StudentParentLinkPayload {
@@ -103,6 +113,7 @@ export interface StudentPayload {
   notes: string | null;
   externalCode: string | null;
   isActive?: boolean;
+  isOnlineOnly?: boolean;
   parents?: StudentParentLinkPayload[];
 }
 
@@ -190,6 +201,67 @@ export interface StudentCredentials {
   email: string;
   password: string;
   sentWhatsApp: boolean;
+}
+
+export interface RegistrationLinkPayload {
+  name: string | null;
+  gradeLevel: string | null;
+  groupId: string | null;
+  expiresAtUtc: string | null;
+  maxUses: number | null;
+  autoApprove: boolean;
+}
+
+export interface StudentSignupPayload {
+  firstName: string;
+  lastName: string;
+  firstNameAr: string;
+  lastNameAr: string;
+  gradeLevel: string | null;
+  phoneNumber: string;
+  parentName: string | null;
+  parentPhoneNumber: string | null;
+  password: string;
+}
+
+/** Student self-signup links: teacher-side management plus the anonymous join-page calls
+ *  (`linkInfo`/`signup`), where the link token itself is the only credential. */
+@Injectable({ providedIn: 'root' })
+export class RegistrationApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/registration`;
+
+  links(): Observable<RegistrationLink[]> {
+    return this.http.get<RegistrationLink[]>(`${this.base}/links`);
+  }
+
+  createLink(payload: RegistrationLinkPayload): Observable<RegistrationLink> {
+    return this.http.post<RegistrationLink>(`${this.base}/links`, payload);
+  }
+
+  revokeLink(id: string): Observable<RegistrationLink> {
+    return this.http.post<RegistrationLink>(`${this.base}/links/${id}/revoke`, {});
+  }
+
+  pending(): Observable<PendingSignup[]> {
+    return this.http.get<PendingSignup[]>(`${this.base}/pending`);
+  }
+
+  approve(studentId: string): Observable<ApproveSignupResult> {
+    return this.http.post<ApproveSignupResult>(`${this.base}/pending/${studentId}/approve`, {});
+  }
+
+  reject(studentId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/pending/${studentId}/reject`, {});
+  }
+
+  linkInfo(token: string): Observable<RegistrationLinkInfo> {
+    return this.http.get<RegistrationLinkInfo>(`${this.base}/public/${token}`);
+  }
+
+  signup(token: string, payload: StudentSignupPayload): Observable<SignupResult> {
+    return this.http.post<SignupResult>(`${this.base}/public/${token}`, payload);
+  }
 }
 
 export interface ParentPayload {
@@ -430,6 +502,31 @@ export class LessonsApi {
   grantAccess(resourceId: string): Observable<ResourceAccess> {
     return this.http.post<ResourceAccess>(`${this.base}/resources/${resourceId}/access`, {});
   }
+
+  /** Reports the intervals of a video the student actually played. Null for staff (not tracked). */
+  reportWatch(resourceId: string, progress: ReportWatchProgress): Observable<ResourceWatch | null> {
+    return this.http.post<ResourceWatch | null>(`${this.base}/resources/${resourceId}/watch`, progress);
+  }
+
+  /** Who watched (and how much of) each video of the lesson. Staff only. */
+  watchReport(lessonId: string): Observable<LessonWatchReport> {
+    return this.http.get<LessonWatchReport>(`${this.base}/${lessonId}/watch-report`);
+  }
+
+  /** Sets (or clears, with null) the per-student viewing budget of a video. Staff only. */
+  setViewLimit(lessonId: string, resourceId: string, maxViews: number | null): Observable<LessonResource> {
+    return this.http.put<LessonResource>(`${this.base}/${lessonId}/resources/${resourceId}/view-limit`, { maxViews });
+  }
+
+  /** Gives one student their viewing budget back; watch progress is kept. Staff only. */
+  resetViews(resourceId: string, studentId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/resources/${resourceId}/watch/${studentId}/reset-views`, {});
+  }
+
+  /** Credits one student with having watched a video (teacher override). Staff only. */
+  markWatched(resourceId: string, studentId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/resources/${resourceId}/watch/${studentId}/mark-watched`, {});
+  }
 }
 
 export interface AssignmentPayload {
@@ -596,6 +693,10 @@ export class StudentPortalApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/student-portal`;
 
+  me(): Observable<PortalProfile> {
+    return this.http.get<PortalProfile>(`${this.base}/me`);
+  }
+
   dashboard(): Observable<StudentDashboard> {
     return this.http.get<StudentDashboard>(`${this.base}/dashboard`);
   }
@@ -656,6 +757,13 @@ export class PortalPaymentsApi {
 
   status(reference: string): Observable<PaymentStatusInfo> {
     return this.http.get<PaymentStatusInfo>(`${this.base}/${reference}/status`);
+  }
+
+  /** Status + per-plan breakdown + history. Student passes no id; parent passes the child. */
+  history(studentId?: string | null): Observable<PayerPayments> {
+    let params = new HttpParams();
+    if (studentId) params = params.set('studentId', studentId);
+    return this.http.get<PayerPayments>(`${this.base}/history`, { params });
   }
 }
 

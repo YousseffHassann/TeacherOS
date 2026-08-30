@@ -28,4 +28,9 @@ public sealed class PortalPaymentsController(IOnlinePaymentService service) : Co
     [HttpGet("{reference}/status")]
     public async Task<ActionResult<PaymentStatusDto>> Status(string reference, CancellationToken ct) =>
         Ok(await service.GetStatusAsync(reference, ct));
+
+    /// <summary>Payment status, per-plan breakdown and transaction history for the payer's student.</summary>
+    [HttpGet("history")]
+    public async Task<ActionResult<PayerPaymentsDto>> History([FromQuery] Guid? studentId, CancellationToken ct) =>
+        Ok(await service.GetPayerPaymentsAsync(studentId, ct));
 }

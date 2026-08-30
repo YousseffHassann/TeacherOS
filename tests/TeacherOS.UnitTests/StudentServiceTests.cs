@@ -45,6 +45,23 @@ public class StudentServiceTests : IDisposable
         new(first, last, "يوسف", "حسن", "Grade 10", phone, null, "Male", null, null, parents);
 
     [Fact]
+    public async Task GetPaged_ExcludesPendingRegistrationSignups()
+    {
+        await _service.CreateAsync(Payload());
+        _db.Context.Students.Add(new Student
+        {
+            TenantId = _tenantId, FirstName = "Pending", LastName = "Signup",
+            EnrollmentDateUtc = _clock.UtcNow, RegistrationStatus = StudentRegistrationStatus.Pending
+        });
+        await _db.Context.SaveChangesAsync();
+
+        var page = await _service.GetPagedAsync(1, 20, search: null, isActive: null);
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal("Youssef Hassan", row.FullName);
+    }
+
+    [Fact]
     public async Task Create_AutoProvisionsLogin_UnderCenterDomain_MustChangePassword()
     {
         var result = await _service.CreateAsync(Payload());

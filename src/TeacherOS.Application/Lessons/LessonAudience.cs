@@ -18,6 +18,18 @@ public static class LessonAudience
              (!l.Sessions.Any() &&
               (l.GroupId == null ? courseIds.Contains(l.CourseId) : groupIds.Contains(l.GroupId.Value)));
 
+    /// <summary>Every active enrollment in the audience of <paramref name="lesson"/> (its Sessions must be loaded).</summary>
+    public static Expression<Func<GroupStudent, bool>> AudienceOf(Lesson lesson)
+    {
+        var sessionGroupIds = lesson.Sessions.Select(s => s.GroupId).ToList();
+        if (sessionGroupIds.Count > 0)
+            return e => e.Status == GroupStudentStatus.Active && sessionGroupIds.Contains(e.GroupId);
+        if (lesson.GroupId is { } groupId)
+            return e => e.Status == GroupStudentStatus.Active && e.GroupId == groupId;
+        var courseId = lesson.CourseId;
+        return e => e.Status == GroupStudentStatus.Active && e.Group!.CourseId == courseId;
+    }
+
     /// <summary>Active enrollments that place <paramref name="studentId"/> in the audience of <paramref name="lesson"/> (its Sessions must be loaded).</summary>
     public static Expression<Func<GroupStudent, bool>> EnrolledIn(Lesson lesson, Guid studentId)
     {

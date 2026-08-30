@@ -1,10 +1,12 @@
 using TeacherOS.Application.Attendance;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 using TeacherOS.Infrastructure.QrCodes;
 using Xunit;
@@ -56,10 +58,15 @@ public class AttendanceServiceTests : IDisposable
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
             new QrCoderImageGenerator(), _payments, _clock);
 
+        var lessonWatch = new LessonWatchService(
+            _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),
+            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork,
+            new FakeCurrentUser { TenantId = _tenantId }, _clock);
+
         _service = new AttendanceService(
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(),
             _db.Repo<Group>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
-            _qrService, new FakeNotificationService(), _payments,
+            _qrService, new FakeNotificationService(), _payments, lessonWatch,
             new FakeCurrentUser { TenantId = _tenantId }, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<TeacherOS.Domain.Students.Student>(),
@@ -71,6 +78,22 @@ public class AttendanceServiceTests : IDisposable
 
     private Task<AttendanceSessionDto> NewSession() =>
         _service.CreateSessionAsync(new CreateAttendanceSessionRequest(_group.Id, null, null, null));
+
+    private (Lesson Lesson, List<LessonResource> Videos) NewLessonWithVideos(int videoCount = 1)
+    {
+        var lesson = new Lesson { TenantId = _tenantId, CourseId = _group.CourseId, Title = "L1", IsPublished = true };
+        var videos = Enumerable.Range(1, videoCount)
+            .Select(i => new LessonResource
+            {
+                TenantId = _tenantId, LessonId = lesson.Id, ResourceType = LessonResourceType.Video,
+                FileName = $"part{i}.mp4", StoredPath = $"lessons/part{i}.mp4", SortOrder = i
+            })
+            .ToList();
+        _db.Context.Add(lesson);
+        _db.Context.AddRange(videos);
+        _db.Context.SaveChanges();
+        return (lesson, videos);
+    }
 
     [Fact]
     public async Task Session_ExposesFullRoster_Unmarked()
@@ -211,6 +234,77 @@ public class AttendanceServiceTests : IDisposable
         Assert.Equal(1, summary.Late);
         Assert.Equal(1, summary.Absent);
         Assert.Equal(66.7, summary.AttendanceRate); // (present + late) / total
+    }
+
+    [Fact]
+    public async Task MarkRecords_PresentOrLateInLessonSession_CreditsLessonVideosAsWatched()
+    {
+        var (lesson, videos) = NewLessonWithVideos(videoCount: 2);
+        var session = await _service.CreateSessionAsync(
+            new CreateAttendanceSessionRequest(_group.Id, null, null, lesson.Id));
+
+        await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null),
+            new MarkRecordItem(_students[1].Id, AttendanceStatus.Late, null),
+            new MarkRecordItem(_students[2].Id, AttendanceStatus.Absent, null)
+        ]));
+
+        // Present and Late both sat the lesson: every video is credited for them.
+        foreach (var video in videos)
+        {
+            var watched = _db.Context.LessonResourceWatches
+                .Where(w => w.LessonResourceId == video.Id && w.CompletedAtUtc != null)
+                .Select(w => w.StudentId)
+                .ToHashSet();
+            Assert.Equal(new HashSet<Guid> { _students[0].Id, _students[1].Id }, watched);
+        }
+    }
+
+    [Fact]
+    public async Task MarkRecords_ResavingTheSheet_KeepsTheOriginalCompletionMoment()
+    {
+        var (lesson, _) = NewLessonWithVideos();
+        var session = await _service.CreateSessionAsync(
+            new CreateAttendanceSessionRequest(_group.Id, null, null, lesson.Id));
+        var mark = new MarkRecordsRequest([new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null)]);
+
+        await _service.MarkRecordsAsync(session.Id, mark);
+        var completedAt = _db.Context.LessonResourceWatches.Single().CompletedAtUtc;
+        Assert.Equal(_clock.UtcNow, completedAt);
+
+        _clock.UtcNow = _clock.UtcNow.AddHours(1);
+        await _service.MarkRecordsAsync(session.Id, mark);
+        Assert.Equal(completedAt, _db.Context.LessonResourceWatches.Single().CompletedAtUtc);
+    }
+
+    [Fact]
+    public async Task MarkRecords_SessionWithoutLesson_TracksNoWatches()
+    {
+        NewLessonWithVideos();
+        var session = await NewSession();
+
+        await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null)
+        ]));
+
+        Assert.Empty(_db.Context.LessonResourceWatches);
+    }
+
+    [Fact]
+    public async Task QrCheckin_LessonSession_CreditsLessonVideosAsWatched()
+    {
+        var (lesson, videos) = NewLessonWithVideos();
+        var session = await _service.CreateSessionAsync(
+            new CreateAttendanceSessionRequest(_group.Id, null, null, lesson.Id));
+        var qr = await _qrService.GetOrCreateCurrentAsync(_students[0].Id);
+
+        var result = await _service.QrCheckinAsync(session.Id, qr.Token);
+
+        Assert.True(result.Marked);
+        var watch = _db.Context.LessonResourceWatches.Single();
+        Assert.Equal(videos[0].Id, watch.LessonResourceId);
+        Assert.Equal(_students[0].Id, watch.StudentId);
+        Assert.NotNull(watch.CompletedAtUtc);
     }
 
     [Fact]

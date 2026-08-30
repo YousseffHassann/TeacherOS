@@ -10,7 +10,9 @@ public enum NotificationType
     AbsenceAlert = 4,
     GradePosted = 5,
     System = 6,
-    PaymentReceipt = 7
+    PaymentReceipt = 7,
+    /// <summary>A student signed up through a registration link; sent to the center's staff.</summary>
+    StudentSignup = 8
 }
 
 public class Notification : BaseEntity, ITenantOwned

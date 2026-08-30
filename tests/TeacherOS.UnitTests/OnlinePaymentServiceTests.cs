@@ -113,6 +113,39 @@ public class OnlinePaymentServiceTests : IDisposable
             ServiceAs(PlatformAdmin()).GetPayableContextAsync(_studentA.Id));
         await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
             ServiceAs(PlatformAdmin()).CreateCheckoutAsync(new CreateCheckoutRequest(_studentA.Id, true)));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            ServiceAs(PlatformAdmin()).GetPayerPaymentsAsync(_studentA.Id));
+    }
+
+    [Fact]
+    public async Task PayerPayments_Student_SeesOwnStatusAndHistory()
+    {
+        _db.Context.Add(new PaymentTransaction
+        {
+            TenantId = _tenantId, StudentId = _studentA.Id, Amount = 500,
+            PaymentDateUtc = _clock.UtcNow, PaymentMethod = "Cash"
+        });
+        _db.Context.SaveChanges();
+
+        // A student passes another student's id; the guard must ignore it and resolve self.
+        var result = await ServiceAs(Student()).GetPayerPaymentsAsync(_studentB.Id);
+
+        Assert.Equal(_studentA.Id, result.StudentId);
+        Assert.Equal(1200, result.ExpectedTotal);
+        Assert.Equal(500, result.PaidTotal);
+        Assert.Equal(700, result.OutstandingBalance);
+        Assert.Equal("Partial", result.Status);
+        Assert.True(result.CanPayOnline);
+        Assert.Single(result.Subscriptions);
+        var tx = Assert.Single(result.Transactions);
+        Assert.Equal(500, tx.Amount);
+    }
+
+    [Fact]
+    public async Task PayerPayments_Parent_UnlinkedChild_Forbidden()
+    {
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            ServiceAs(Parent()).GetPayerPaymentsAsync(_studentB.Id));
     }
 
     [Fact]

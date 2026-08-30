@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Teachers;
 using TeacherOS.Domain.Tenancy;
 
@@ -38,6 +39,7 @@ public sealed class AuthService(
     IRepository<PasswordResetToken> resetTokens,
     IRepository<Tenant> tenants,
     IRepository<TeacherProfile> teacherProfiles,
+    IRepository<Student> students,
     IUnitOfWork unitOfWork,
     IJwtTokenService jwtTokenService,
     IPasswordHasherService passwordHasher,
@@ -126,9 +128,19 @@ public sealed class AuthService(
         if (!user.IsActive)
         {
             // The password was correct, so telling this caller *why* leaks nothing.
-            var pendingApproval = user.TenantId is { } tenantId && await tenants.Query()
+            // No tenant context on an anonymous login, so the student lookup must bypass
+            // the tenant filter to see the pending signup row.
+            var pendingSignup = await students.Query().IgnoreQueryFilters()
+                .AnyAsync(s => s.UserId == user.Id && !s.IsDeleted
+                    && s.RegistrationStatus == StudentRegistrationStatus.Pending, ct);
+            var pendingApproval = !pendingSignup && user.TenantId is { } tenantId && await tenants.Query()
                 .AnyAsync(t => t.Id == tenantId && t.ApprovalStatus == TenantApprovalStatus.Pending, ct);
-            logger.LogWarning("Login blocked for inactive user {UserId} (pending: {Pending})", user.Id, pendingApproval);
+            logger.LogWarning("Login blocked for inactive user {UserId} (pending center: {Pending}, pending signup: {PendingSignup})",
+                user.Id, pendingApproval, pendingSignup);
+            if (pendingSignup)
+                throw new AuthenticationFailedException(ValidationMessages.L(
+                    "Your signup is awaiting your teacher's approval.",
+                    "طلب تسجيلك في انتظار موافقة معلمك."));
             throw new AuthenticationFailedException(pendingApproval
                 ? ValidationMessages.L(
                     "Your center is awaiting approval by the system administrator.",

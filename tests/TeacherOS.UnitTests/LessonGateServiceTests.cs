@@ -53,7 +53,8 @@ public class LessonGateServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         _service = new LessonGateService(
-            _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
+            _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
+            _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
     }
 
     private void AddAttempt(AttemptStatus status, decimal score)
@@ -77,9 +78,9 @@ public class LessonGateServiceTests : IDisposable
         Assert.Equal(_quiz1.Id, locked[_lesson3.Id].ExamId);
         Assert.Equal("L1", locked[_lesson2.Id].GateLessonTitle);
 
-        await _service.EnsureNotQuizLockedAsync(_student.Id, _lesson1.Id); // no throw
+        await _service.EnsureNotLockedAsync(_student.Id, _lesson1.Id); // no throw
         await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
-            _service.EnsureNotQuizLockedAsync(_student.Id, _lesson2.Id));
+            _service.EnsureNotLockedAsync(_student.Id, _lesson2.Id));
     }
 
     [Fact]
@@ -164,6 +165,79 @@ public class LessonGateServiceTests : IDisposable
         locked = await _service.GetLockedLessonsAsync(_student.Id);
         Assert.False(locked.ContainsKey(_lesson2.Id));
         Assert.Equal(quiz2.Id, locked[_lesson3.Id].ExamId);
+    }
+
+    // --- Video gates ---
+
+    private LessonResource AddVideo(Lesson lesson)
+    {
+        var video = new LessonResource
+        {
+            TenantId = _tenantId, LessonId = lesson.Id, ResourceType = LessonResourceType.Video,
+            FileName = "clip.mp4", StoredPath = "lessons/clip.mp4"
+        };
+        _db.Context.Add(video);
+        _db.Context.SaveChanges();
+        return video;
+    }
+
+    private void CompleteVideo(LessonResource video)
+    {
+        _db.Context.Add(new LessonResourceWatch
+        {
+            TenantId = _tenantId, LessonResourceId = video.Id, StudentId = _student.Id,
+            WatchedSeconds = 100, DurationSeconds = 100, CompletedAtUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task UnwatchedVideos_LockLaterLessons_NotTheirOwn()
+    {
+        AddAttempt(AttemptStatus.Graded, 10); // quiz 1 passed, only videos can gate now
+        var video = AddVideo(_lesson2);
+
+        var locked = await _service.GetLockedLessonsAsync(_student.Id);
+        Assert.False(locked.ContainsKey(_lesson2.Id)); // its own lesson stays open to watch
+        Assert.Equal(LessonGateKind.Videos, locked[_lesson3.Id].Kind);
+        Assert.Equal(_lesson2.Id, locked[_lesson3.Id].GateLessonId);
+        Assert.Null(locked[_lesson3.Id].ExamId);
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.EnsureNotLockedAsync(_student.Id, _lesson3.Id));
+
+        CompleteVideo(video);
+        locked = await _service.GetLockedLessonsAsync(_student.Id);
+        Assert.Empty(locked);
+    }
+
+    [Fact]
+    public async Task SameLessonGatingBothWays_ReportsVideosFirst()
+    {
+        var video = AddVideo(_lesson1); // lesson 1 now has an unpassed quiz AND an unwatched video
+
+        var locked = await _service.GetLockedLessonsAsync(_student.Id);
+        Assert.Equal(LessonGateKind.Videos, locked[_lesson2.Id].Kind);
+        Assert.Equal(_lesson1.Id, locked[_lesson2.Id].GateLessonId);
+
+        // Watching flips the same gate over to the quiz.
+        CompleteVideo(video);
+        locked = await _service.GetLockedLessonsAsync(_student.Id);
+        Assert.Equal(LessonGateKind.Quiz, locked[_lesson2.Id].Kind);
+        Assert.Equal(_quiz1.Id, locked[_lesson2.Id].ExamId);
+    }
+
+    [Fact]
+    public async Task EnsureLessonVideosWatched_GuardsTheLessonsOwnQuiz()
+    {
+        var video = AddVideo(_lesson1);
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.EnsureLessonVideosWatchedAsync(_student.Id, _lesson1.Id));
+        await _service.EnsureLessonVideosWatchedAsync(_student.Id, _lesson2.Id); // no videos → no throw
+
+        CompleteVideo(video);
+        await _service.EnsureLessonVideosWatchedAsync(_student.Id, _lesson1.Id); // no throw
     }
 
     public void Dispose() => _db.Dispose();

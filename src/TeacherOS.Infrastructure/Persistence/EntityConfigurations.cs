@@ -170,7 +170,9 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
         b.Property(x => x.PhoneNumber).HasMaxLength(30);
         b.Property(x => x.Notes).HasMaxLength(2000);
         b.Property(x => x.ExternalCode).HasMaxLength(50);
+        b.Property(x => x.RegistrationStatus).HasConversion<string>().HasMaxLength(20);
         b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.RegistrationStatus });
         b.Ignore(x => x.FullName);
         b.Ignore(x => x.FullNameAr);
     }
@@ -293,6 +295,19 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
         b.HasIndex(x => x.LessonId);
+    }
+}
+
+public class LessonResourceWatchConfiguration : IEntityTypeConfiguration<LessonResourceWatch>
+{
+    public void Configure(EntityTypeBuilder<LessonResourceWatch> b)
+    {
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.LessonResourceId, x.StudentId }).IsUnique();
+        b.HasIndex(x => x.StudentId);
+        // Resources are hard-deleted; their watch records go with them.
+        b.HasOne(x => x.Resource).WithMany().HasForeignKey(x => x.LessonResourceId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -733,6 +748,18 @@ public class StudentQrCodeConfiguration : IEntityTypeConfiguration<StudentQrCode
         b.HasIndex(x => x.Token).IsUnique();
         b.HasIndex(x => new { x.StudentId, x.PeriodYear, x.PeriodMonth });
         b.HasOne(x => x.Student).WithMany(s => s.QrCodes).HasForeignKey(x => x.StudentId);
+    }
+}
+
+public class StudentRegistrationLinkConfiguration : IEntityTypeConfiguration<StudentRegistrationLink>
+{
+    public void Configure(EntityTypeBuilder<StudentRegistrationLink> b)
+    {
+        b.Property(x => x.Token).HasMaxLength(100);
+        b.Property(x => x.Name).HasMaxLength(200);
+        b.Property(x => x.GradeLevel).HasMaxLength(50);
+        b.HasIndex(x => x.Token).IsUnique();
+        b.HasIndex(x => x.TenantId);
     }
 }
 

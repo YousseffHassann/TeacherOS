@@ -16,6 +16,9 @@ public interface ILessonResourceService
     Task<LessonResourceDto> AddLinkAsync(Guid lessonId, AddLinkResourceRequest request, CancellationToken ct = default);
     Task DeleteAsync(Guid lessonId, Guid resourceId, CancellationToken ct = default);
 
+    /// <summary>Staff: sets (or clears) the per-student viewing budget of a video.</summary>
+    Task<LessonResourceDto> SetViewLimitAsync(Guid lessonId, Guid resourceId, SetViewLimitRequest request, CancellationToken ct = default);
+
     /// <summary>Issues a short-lived, user-bound playback grant after authorization checks.</summary>
     Task<ResourceAccessDto> GrantAccessAsync(Guid resourceId, CancellationToken ct = default);
 
@@ -47,6 +50,7 @@ public sealed class LessonResourceService(
     ICurrentUser currentUser,
     IPaymentService payments,
     ILessonGateService lessonGates,
+    ILessonWatchService lessonWatches,
     Microsoft.Extensions.Options.IOptions<AppOptions> appOptions,
     IClock clock) : ILessonResourceService
 {
@@ -173,7 +177,12 @@ public sealed class LessonResourceService(
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
 
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
-        await EnsureCanViewAsync(resource, ct);
+        var student = await EnsureCanViewAsync(resource, ct);
+
+        // Limited videos: opening one costs a viewing sitting (students only) — the check
+        // sits on the grant because that is the only door to the stream.
+        if (student is not null && resource.ResourceType == LessonResourceType.Video)
+            await lessonWatches.RegisterViewAsync(resource, student.Id, ct);
 
         var token = streamTokens.Issue(resource.Id, userId, GrantLifetime);
         return new ResourceAccessDto(
@@ -210,13 +219,16 @@ public sealed class LessonResourceService(
             resource.FileName);
     }
 
-    /// <summary>Teachers/admins: tenant scope suffices. Students: enrollment in the lesson's group.</summary>
-    private async Task EnsureCanViewAsync(LessonResource resource, CancellationToken ct)
+    /// <summary>
+    /// Teachers/admins: tenant scope suffices (returns null). Students: enrollment in the
+    /// lesson's group; the checked student profile is returned for follow-up rules.
+    /// </summary>
+    private async Task<Student?> EnsureCanViewAsync(LessonResource resource, CancellationToken ct)
     {
         if (currentUser.IsInRole(RoleNames.Teacher) ||
             currentUser.IsInRole(RoleNames.CenterAdmin) ||
             currentUser.IsInRole(RoleNames.PlatformAdmin))
-            return;
+            return null;
 
         var lesson = resource.Lesson!;
         if (!lesson.IsPublished)
@@ -240,14 +252,34 @@ public sealed class LessonResourceService(
                 "This lesson is locked until the fees are settled.",
                 "هذا الدرس مقفول حتى سداد المصاريف."));
 
-        // Quiz gate, enforced at grant level too so a locked lesson's media cannot be
-        // streamed through a direct API call.
-        await lessonGates.EnsureNotQuizLockedAsync(student.Id, lesson.Id, ct);
+        // Progression gate (quiz + video), enforced at grant level too so a locked
+        // lesson's media cannot be streamed through a direct API call.
+        await lessonGates.EnsureNotLockedAsync(student.Id, lesson.Id, ct);
 
         var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
 
         if (!enrolled)
             throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));
+        return student;
+    }
+
+    public async Task<LessonResourceDto> SetViewLimitAsync(
+        Guid lessonId, Guid resourceId, SetViewLimitRequest request, CancellationToken ct = default)
+    {
+        var resource = await resources.Query()
+            .FirstOrDefaultAsync(r => r.Id == resourceId && r.LessonId == lessonId, ct)
+            ?? throw new NotFoundException(nameof(LessonResource), resourceId);
+        if (resource.ResourceType != LessonResourceType.Video)
+            throw new ConflictException(ValidationMessages.L(
+                "View limits apply to videos only.", "حد المشاهدات يخص الفيديوهات فقط."));
+        if (request.MaxViews is { } limit && limit is < 1 or > 100)
+            throw new ConflictException(ValidationMessages.L(
+                "The view limit must be between 1 and 100 (or empty for unlimited).",
+                "يجب أن يكون حد المشاهدات بين 1 و100 (أو فارغًا لغير محدود)."));
+
+        resource.MaxViews = request.MaxViews;
+        await unitOfWork.SaveChangesAsync(ct);
+        return ToDto(resource);
     }
 
     private async Task<int> NextSortOrderAsync(Guid lessonId, CancellationToken ct)
@@ -261,5 +293,5 @@ public sealed class LessonResourceService(
 
     private static LessonResourceDto ToDto(LessonResource r) => new(
         r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes, r.ExternalUrl, r.SortOrder,
-        PdfPreview: r.PdfStoredPath is not null);
+        PdfPreview: r.PdfStoredPath is not null, MaxViews: r.MaxViews);
 }

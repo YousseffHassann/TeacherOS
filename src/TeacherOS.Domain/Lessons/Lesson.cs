@@ -71,6 +71,11 @@ public class LessonResource : AuditableEntity, ITenantOwned
     /// <summary>For <see cref="LessonResourceType.Link"/> resources (e.g. YouTube).</summary>
     public string? ExternalUrl { get; set; }
     public int SortOrder { get; set; }
+    /// <summary>
+    /// Videos only: how many viewing sittings each student gets. Null = unlimited.
+    /// Teachers can reset a student's used views when the budget runs out.
+    /// </summary>
+    public int? MaxViews { get; set; }
 
     public Lesson? Lesson { get; set; }
 }

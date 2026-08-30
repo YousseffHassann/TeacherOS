@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
@@ -56,6 +57,7 @@ public sealed class AttendanceService(
     IStudentQrCodeService qrCodeService,
     INotificationService notificationService,
     IPaymentService payments,
+    ILessonWatchService lessonWatch,
     ICurrentUser currentUser,
     IClock clock,
     WhatsAppContactsBuilder whatsAppContacts,
@@ -110,8 +112,11 @@ public sealed class AttendanceService(
             ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
 
         // Full active roster merged with any existing marks: optimized for fast entry.
+        // Online-only students follow the group remotely and never appear on the sheet —
+        // listing them would only accrue "absent" marks and parent alerts.
         var roster = await enrollments.Query()
-            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active)
+            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active
+                        && !e.Student!.IsOnlineOnly)
             .OrderBy(e => e.Student!.FirstName).ThenBy(e => e.Student!.LastName)
             .Select(e => new SessionRosterEntry(
                 e.StudentId,
@@ -154,12 +159,15 @@ public sealed class AttendanceService(
             .ToDictionaryAsync(r => r.StudentId, ct);
 
         var newlyAbsent = new List<Guid>();
+        var newlyAttended = new List<Guid>();
         foreach (var item in request.Records)
         {
             if (existing.TryGetValue(item.StudentId, out var record))
             {
                 if (item.Status == AttendanceStatus.Absent && record.Status != AttendanceStatus.Absent)
                     newlyAbsent.Add(item.StudentId);
+                if (IsAttended(item.Status) && !IsAttended(record.Status))
+                    newlyAttended.Add(item.StudentId);
                 record.Status = item.Status;
                 record.Note = item.Note;
                 record.Method = CheckinMethod.Manual;
@@ -169,6 +177,8 @@ public sealed class AttendanceService(
             {
                 if (item.Status == AttendanceStatus.Absent)
                     newlyAbsent.Add(item.StudentId);
+                if (IsAttended(item.Status))
+                    newlyAttended.Add(item.StudentId);
                 await records.AddAsync(new AttendanceRecord
                 {
                     AttendanceSessionId = sessionId,
@@ -182,6 +192,12 @@ public sealed class AttendanceService(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // A student marked present sat the lesson live, so a lesson-linked session credits
+        // its videos as watched — the watch requirement exists for students following the
+        // recording online. Only transitions credit; re-saving the sheet re-marks nothing.
+        if (session.LessonId is { } lessonId && newlyAttended.Count > 0)
+            await lessonWatch.MarkLessonWatchedAsync(lessonId, newlyAttended, ct);
 
         // Alert parents only on transitions into Absent — re-saving the sheet doesn't spam.
         foreach (var studentId in newlyAbsent)
@@ -243,7 +259,8 @@ public sealed class AttendanceService(
         var matches = await enrollments.Query()
             .Where(e => e.GroupId == session.GroupId &&
                         e.Status == GroupStudentStatus.Active &&
-                        e.Student!.ExternalCode == code)
+                        !e.Student!.IsOnlineOnly &&
+                        e.Student.ExternalCode == code)
             .Select(e => new
             {
                 e.StudentId,
@@ -309,8 +326,17 @@ public sealed class AttendanceService(
         }
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Walking in the door substitutes for watching the recording (see MarkRecordsAsync).
+        if (!alreadyAttended && session.LessonId is { } lessonId)
+            await lessonWatch.MarkLessonWatchedAsync(lessonId, [studentId], ct);
+
         return new QrSessionCheckinResult(true, null, studentId, studentName, studentNameAr, true);
     }
+
+    /// <summary>Present and Late both mean the student was at the lesson.</summary>
+    private static bool IsAttended(AttendanceStatus status) =>
+        status is AttendanceStatus.Present or AttendanceStatus.Late;
 
     public async Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default)
     {

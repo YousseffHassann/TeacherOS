@@ -74,7 +74,9 @@ public interface IPaymentService
     Task<bool> CanAttendSessionAsync(Guid studentId, Guid groupId, bool sessionAlreadyAttended, CancellationToken ct = default);
     /// <summary>The moment the student's payments cover up to, or null when
     /// unrestricted (no payment footprint, or a settled one-time plan). Materials
-    /// dated after this moment are locked until a new payment lands.</summary>
+    /// dated after this moment are locked until a new payment lands. Online-only
+    /// students fail closed instead: with no net-positive payment the result is
+    /// <see cref="DateTime.MinValue"/>, locking every lesson until they pay.</summary>
     Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default);
 }
 
@@ -226,6 +228,15 @@ public sealed class PaymentService(
 
     public async Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default)
     {
+        // Online-only students invert the default posture: a center student with no payment
+        // footprint is unrestricted, but an online-only student's materials stay locked
+        // (paid-through = DateTime.MinValue, so no lesson date can precede it) until a
+        // net-positive payment lands.
+        var isOnlineOnly = await students.Query()
+            .Where(s => s.Id == studentId)
+            .Select(s => s.IsOnlineOnly)
+            .FirstOrDefaultAsync(ct);
+
         // Anchor the paid-through window on the last POSITIVE payment — a refund/void reversal is a
         // negative transaction and must never push coverage forward — and treat coverage as void
         // when payments net to non-positive, so a refund/chargeback re-locks time-based gating.
@@ -241,13 +252,16 @@ public sealed class PaymentService(
             .ToListAsync(ct);
 
         // A positive payment that has since been fully reversed (net ≤ 0) revokes coverage now —
-        // regardless of plan — instead of the negative row extending the window.
+        // regardless of plan — instead of the negative row extending the window. A refunded
+        // online-only student loses everything, not just recent material.
         if (lastPayment is not null && netPaid <= 0)
-            return clock.UtcNow.AddSeconds(-1);
+            return isOnlineOnly ? DateTime.MinValue : clock.UtcNow.AddSeconds(-1);
 
-        // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned are unrestricted.
+        // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned center
+        // students are unrestricted, unpaid online-only students are fully locked.
         if (cycles.Count == 0)
-            return lastPayment is { } paid ? paid.AddMonths(1) : null;
+            return lastPayment is { } paid ? paid.AddMonths(1)
+                : isOnlineOnly ? DateTime.MinValue : null;
 
         // One-time plans: a single net-positive payment settles everything permanently.
         if (cycles.Contains(BillingCycle.OneTime) && netPaid > 0)
@@ -256,12 +270,17 @@ public sealed class PaymentService(
         // Window follows the most lenient recurring cycle; for PerSession the real
         // gate is the attended-session balance in IsPaymentCurrentAsync — this window
         // only applies when a per-session plan is mixed with another active plan.
+        // A subscription alone opens nothing for an online-only student — only the
+        // first payment does — while a center student is covered from its start date.
         var months = cycles.Contains(BillingCycle.Quarterly) ? 3 : 1;
         var reference = lastPayment
-            ?? await subscriptions.Query()
-                .Where(s => s.StudentId == studentId)
-                .MinAsync(s => (DateTime?)s.StartDateUtc, ct);
-        return reference is { } r ? r.AddMonths(months) : null;
+            ?? (isOnlineOnly
+                ? null
+                : await subscriptions.Query()
+                    .Where(s => s.StudentId == studentId)
+                    .MinAsync(s => (DateTime?)s.StartDateUtc, ct));
+        return reference is { } r ? r.AddMonths(months)
+            : isOnlineOnly ? DateTime.MinValue : null;
     }
 
     public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>

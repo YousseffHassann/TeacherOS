@@ -120,11 +120,16 @@ export class FamilyShell {
             </div>
           </div>
 
-          @if (child.canPayOnline && child.outstandingBalance > 0) {
-            <a class="btn btn-primary pay-btn" [routerLink]="['/family/pay', child.studentId]">
-              {{ 'opay.now' | t }} · {{ child.outstandingBalance | number: '1.0-2' }} EGP
+          <div class="pay-links">
+            @if (child.canPayOnline && child.outstandingBalance > 0) {
+              <a class="btn btn-primary" [routerLink]="['/family/pay', child.studentId]">
+                {{ 'opay.now' | t }} · {{ child.outstandingBalance | number: '1.0-2' }} EGP
+              </a>
+            }
+            <a class="btn btn-outline" [routerLink]="['/family/payments', child.studentId]">
+              {{ 'opay.paymentsTitle' | t }}
             </a>
-          }
+          </div>
 
           @if (child.latestGrades.length > 0) {
             <h3 class="grades-title">{{ 'fportal.latestGrades' | t }}</h3>
@@ -156,7 +161,7 @@ export class FamilyShell {
     .metric-value.warn { color: var(--warn); }
     .small { font-size: 0.8rem; }
     .grades-title { margin-top: 1rem; font-size: 0.95rem; }
-    .pay-btn { display: inline-block; margin-top: 1rem; }
+    .pay-links { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
   `,
 })
 export class FamilyHomePage {

@@ -24,7 +24,8 @@ public sealed record CreateStudentRequest(
     string? Gender,
     string? Notes,
     string? ExternalCode,
-    IReadOnlyList<CreateStudentParentLink>? Parents = null);
+    IReadOnlyList<CreateStudentParentLink>? Parents = null,
+    bool IsOnlineOnly = false);
 
 public sealed record UpdateStudentRequest(
     string FirstName,
@@ -37,7 +38,8 @@ public sealed record UpdateStudentRequest(
     string? Gender,
     string? Notes,
     string? ExternalCode,
-    bool IsActive);
+    bool IsActive,
+    bool IsOnlineOnly = false);
 
 public sealed record StudentDto(
     Guid Id,
@@ -54,7 +56,8 @@ public sealed record StudentDto(
     string? Notes,
     string? ExternalCode,
     bool IsActive,
-    DateTime EnrollmentDateUtc);
+    DateTime EnrollmentDateUtc,
+    bool IsOnlineOnly = false);
 
 /// <summary>Returned once when a student is created: the student plus the login that was
 /// auto-provisioned. The temporary password is present only in this create response (it is
@@ -80,7 +83,8 @@ public sealed record StudentListItemDto(
     string? FullNameAr,
     string? GradeLevel,
     string? PhoneNumber,
-    bool IsActive);
+    bool IsActive,
+    bool IsOnlineOnly = false);
 
 /// <summary>The student's QR pass for one calendar month.</summary>
 public sealed record StudentQrCodeDto(

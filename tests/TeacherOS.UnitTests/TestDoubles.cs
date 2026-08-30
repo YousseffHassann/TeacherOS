@@ -27,6 +27,33 @@ public sealed class FakeTenantProvider : ITenantProvider
     public bool BypassTenantScope { get; set; }
 }
 
+/// <summary>
+/// Test stand-in for the anonymous-request scope switch: in production
+/// <c>CurrentUserService</c>/<c>TenantProvider</c> consult the override, so Set() re-scopes
+/// the tenant query filter mid-request. The fakes don't consult it, so this double pushes
+/// the values into them directly to reproduce the same effect.
+/// </summary>
+public sealed class FakeExecutionContextOverride(
+    FakeCurrentUser currentUser, FakeTenantProvider tenantProvider) : IExecutionContextOverride
+{
+    public bool IsActive { get; private set; }
+    public Guid? TenantId { get; private set; }
+    public Guid? UserId { get; private set; }
+    public IReadOnlyCollection<string> Roles { get; private set; } = [];
+
+    public void Set(Guid tenantId, Guid? userId, IReadOnlyCollection<string>? roles = null)
+    {
+        TenantId = tenantId;
+        UserId = userId;
+        Roles = roles ?? [];
+        IsActive = true;
+        currentUser.TenantId = tenantId;
+        currentUser.UserId = userId;
+        currentUser.Roles = Roles;
+        tenantProvider.TenantId = tenantId;
+    }
+}
+
 public sealed class FakeJwtTokenService : IJwtTokenService
 {
     public AccessTokenResult CreateAccessToken(User user, IReadOnlyCollection<string> roles) =>
@@ -125,6 +152,18 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {
         Receipts.Add((studentId, amount, referenceNumber));
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class FakeNotificationDispatcher : TeacherOS.Application.Notifications.INotificationDispatcher
+{
+    public List<(TeacherOS.Domain.Notifications.Notification Notification, IReadOnlyCollection<Guid> UserIds)> Dispatched { get; } = [];
+
+    public Task DispatchAsync(
+        TeacherOS.Domain.Notifications.Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        Dispatched.Add((notification, userIds));
         return Task.CompletedTask;
     }
 }
