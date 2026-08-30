@@ -67,12 +67,16 @@ public sealed class ReportService(
                     .CountAsync(s => published.Contains(s.AssignmentId) && studentIds.Contains(s.StudentId), ct);
             var homeworkSlots = published.Count * studentIds.Count;
 
-            var examPercents = await attempts.Query()
-                .Where(a => a.Status == AttemptStatus.Graded &&
-                    studentIds.Contains(a.StudentId) &&
-                    (a.Exam!.GroupId == group.Id || (a.Exam.GroupId == null && a.Exam.CourseId == group.CourseId)))
-                .Select(a => new { Score = a.TotalScore ?? 0, Max = a.Exam!.Questions.Sum(q => q.Points) })
-                .ToListAsync(ct);
+            // Retaken quizzes leave several graded attempts; count each student's best per exam.
+            var examPercents = (await attempts.Query()
+                    .Where(a => a.Status == AttemptStatus.Graded &&
+                        studentIds.Contains(a.StudentId) &&
+                        (a.Exam!.GroupId == group.Id || (a.Exam.GroupId == null && a.Exam.CourseId == group.CourseId)))
+                    .Select(a => new { a.ExamId, a.StudentId, Score = a.TotalScore ?? 0, Max = a.Exam!.Questions.Sum(q => q.Points) })
+                    .ToListAsync(ct))
+                .GroupBy(a => new { a.ExamId, a.StudentId })
+                .Select(g => g.OrderByDescending(a => a.Score).First())
+                .ToList();
 
             reports.Add(new GroupReportDto(
                 group.Id, group.Name, group.CourseTitle,

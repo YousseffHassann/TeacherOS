@@ -26,7 +26,10 @@ public sealed record ExamPayload(
     DateTime? AvailableFromUtc,
     DateTime? AvailableToUtc,
     AssessmentStatus Status,
-    IReadOnlyList<ExamQuestionPayload> Questions);
+    IReadOnlyList<ExamQuestionPayload> Questions,
+    // Linking a lesson makes this exam its quiz: later lessons stay locked until PassPercent is reached.
+    Guid? LessonId = null,
+    decimal? PassPercent = null);
 
 public sealed record ExamOptionDto(Guid Id, string OptionText, bool IsCorrect, int SortOrder);
 
@@ -38,12 +41,14 @@ public sealed record ExamDto(
     Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
     string Title, string? Description, int DurationMinutes,
     DateTime? AvailableFromUtc, DateTime? AvailableToUtc, AssessmentStatus Status,
-    decimal MaxScore, IReadOnlyList<ExamQuestionDto> Questions);
+    decimal MaxScore, IReadOnlyList<ExamQuestionDto> Questions,
+    Guid? LessonId, string? LessonTitle, decimal PassPercent);
 
 public sealed record ExamListItemDto(
     Guid Id, string Title, string CourseTitle, string? GroupName,
     DateTime? AvailableFromUtc, DateTime? AvailableToUtc, AssessmentStatus Status,
-    int QuestionCount, decimal MaxScore, int AttemptCount);
+    int QuestionCount, decimal MaxScore, int AttemptCount,
+    string? LessonTitle);
 
 public interface IExamService
 {
@@ -59,6 +64,7 @@ public sealed class ExamService(
     IRepository<Exam> exams,
     IRepository<ExamQuestion> questions,
     IRepository<Course> courses,
+    IRepository<Domain.Lessons.Lesson> lessons,
     IRepository<ExamAttempt> attempts,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
@@ -75,7 +81,8 @@ public sealed class ExamService(
             .Select(e => new ExamListItemDto(
                 e.Id, e.Title, e.Course!.Title, e.Group!.Name,
                 e.AvailableFromUtc, e.AvailableToUtc, e.Status,
-                e.Questions.Count, e.Questions.Sum(q => q.Points), e.Attempts.Count))
+                e.Questions.Count, e.Questions.Sum(q => q.Points), e.Attempts.Count,
+                e.Lesson!.Title))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 
@@ -84,6 +91,7 @@ public sealed class ExamService(
         var exam = await exams.Query()
             .Include(e => e.Course)
             .Include(e => e.Group)
+            .Include(e => e.Lesson)
             .Include(e => e.Questions.OrderBy(q => q.SortOrder))
             .ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
             .FirstOrDefaultAsync(e => e.Id == id, ct)
@@ -96,18 +104,21 @@ public sealed class ExamService(
         await validator.ValidateAndThrowAsync(payload, ct);
         _ = await courses.GetByIdAsync(payload.CourseId, ct)
             ?? throw new NotFoundException(nameof(Course), payload.CourseId);
+        await EnsureLessonBelongsToCourseAsync(payload.LessonId, payload.CourseId, ct);
 
         var exam = new Exam
         {
             TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
             CourseId = payload.CourseId,
             GroupId = payload.GroupId,
+            LessonId = payload.LessonId,
             Title = payload.Title.Trim(),
             Description = payload.Description,
             DurationMinutes = payload.DurationMinutes,
             AvailableFromUtc = payload.AvailableFromUtc,
             AvailableToUtc = payload.AvailableToUtc,
-            Status = payload.Status
+            Status = payload.Status,
+            PassPercent = payload.PassPercent ?? 50
         };
         ApplyQuestions(exam, payload.Questions);
         await exams.AddAsync(exam, ct);
@@ -129,13 +140,17 @@ public sealed class ExamService(
         if (hasAttempts && payload.Questions.Count > 0)
             throw new ConflictException(ValidationMessages.L("Questions cannot be changed after students have started the exam.", "لا يمكن تعديل الأسئلة بعد أن بدأ الطلاب الامتحان."));
 
+        await EnsureLessonBelongsToCourseAsync(payload.LessonId, exam.CourseId, ct);
+
         exam.GroupId = payload.GroupId;
+        exam.LessonId = payload.LessonId;
         exam.Title = payload.Title.Trim();
         exam.Description = payload.Description;
         exam.DurationMinutes = payload.DurationMinutes;
         exam.AvailableFromUtc = payload.AvailableFromUtc;
         exam.AvailableToUtc = payload.AvailableToUtc;
         exam.Status = payload.Status;
+        exam.PassPercent = payload.PassPercent ?? exam.PassPercent;
 
         if (!hasAttempts)
         {
@@ -199,6 +214,16 @@ public sealed class ExamService(
         }
     }
 
+    private async Task EnsureLessonBelongsToCourseAsync(Guid? lessonId, Guid courseId, CancellationToken ct)
+    {
+        if (lessonId is not { } id) return;
+        var ok = await lessons.Query().AnyAsync(l => l.Id == id && l.CourseId == courseId, ct);
+        if (!ok)
+            throw new ConflictException(ValidationMessages.L(
+                "The linked lesson must belong to the exam's course.",
+                "يجب أن يكون الدرس المرتبط تابعًا لكورس الامتحان."));
+    }
+
     private static ExamDto ToDto(Exam e) => new(
         e.Id, e.CourseId, e.Course!.Title, e.GroupId, e.Group?.Name,
         e.Title, e.Description, e.DurationMinutes,
@@ -209,7 +234,8 @@ public sealed class ExamService(
             q.CorrectAnswer, q.Explanation,
             q.Options.OrderBy(o => o.SortOrder)
                 .Select(o => new ExamOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder))
-                .ToList())).ToList());
+                .ToList())).ToList(),
+        e.LessonId, e.Lesson?.Title, e.PassPercent);
 }
 
 public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
@@ -219,6 +245,12 @@ public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
         RuleFor(x => x.CourseId).NotEmpty();
         RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
         RuleFor(x => x.DurationMinutes).InclusiveBetween(1, 600);
+        RuleFor(x => x.PassPercent)
+            .InclusiveBetween(1, 100)
+            .When(x => x.PassPercent is not null)
+            .WithMessage(_ => ValidationMessages.L(
+                "The passing percentage must be between 1 and 100.",
+                "يجب أن تكون نسبة النجاح بين 1 و100."));
         RuleFor(x => x.AvailableToUtc)
             .GreaterThan(x => x.AvailableFromUtc!.Value)
             .When(x => x.AvailableFromUtc is not null && x.AvailableToUtc is not null)

@@ -36,6 +36,7 @@ export const routes: Routes = [
       { path: 'assignments', loadComponent: () => import('./portal/portal-assignments').then((m) => m.PortalAssignmentsPage) },
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
+      { path: 'exams/:id/review', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamReviewPage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
       { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
       { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },

@@ -73,7 +73,9 @@ public class LessonCommentServiceTests : IDisposable
     private LessonCommentService Create(FakeCurrentUser user) => new(
         _db.Repo<Lesson>(), _db.Repo<LessonComment>(), _db.Repo<LessonCommentReaction>(),
         _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.Repo<User>(),
-        _payments, _db.UnitOfWork, user, _clock,
+        _payments,
+        new LessonGateService(_db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<TeacherOS.Domain.Assessments.Exam>(), _db.Repo<TeacherOS.Domain.Assessments.ExamAttempt>(), _clock),
+        _db.UnitOfWork, user, _clock,
         new AddLessonCommentRequestValidator(), new SetReactionRequestValidator());
 
     [Fact]

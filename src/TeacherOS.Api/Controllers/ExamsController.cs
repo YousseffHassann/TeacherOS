@@ -91,4 +91,9 @@ public sealed class ExamsController(
     [Authorize(Roles = RoleNames.Student)]
     public async Task<ActionResult<AttemptResultDto>> Submit(Guid examId, SubmitAttemptRequest request, CancellationToken ct) =>
         Ok(await attemptService.SubmitAsync(examId, request, ct));
+
+    [HttpGet("{examId:guid}/my-review")]
+    [Authorize(Roles = RoleNames.Student)]
+    public async Task<ActionResult<AttemptReviewDto>> MyReview(Guid examId, CancellationToken ct) =>
+        Ok(await attemptService.GetMyPassedAttemptAsync(examId, ct));
 }

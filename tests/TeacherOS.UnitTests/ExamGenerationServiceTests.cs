@@ -25,7 +25,8 @@ public class ExamGenerationServiceTests : IDisposable
 
         var currentUser = new FakeCurrentUser { TenantId = _tenantId };
         var examService = new ExamService(
-            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(), _db.Repo<ExamAttempt>(),
+            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(),
+            _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
             _db.UnitOfWork, currentUser, new ExamPayloadValidator());
         _service = new ExamGenerationService(_db.Repo<Question>(), examService, new GenerateExamRequestValidator());
     }

@@ -107,7 +107,7 @@ export interface QrCheckinResult {
   gradeLevel: string | null;
 }
 
-/** Where the center stands with its monthly Muthabr subscription. */
+/** Where the center stands with its monthly TeacherOS subscription. */
 export interface SubscriptionState {
   state: 'Active' | 'Grace' | 'Expired';
   paidUntilUtc: string | null;
@@ -230,8 +230,8 @@ export interface StudentImportRow {
   firstNameAr: string | null;
   lastNameAr: string | null;
   gradeLevel: string | null;
-  gender: string | null;
   phoneNumber: string | null;
+  gender: string | null;
   externalCode: string | null;
   /** The name was generated to fill the missing script — flagged for checking. */
   nameEnTransliterated: boolean;
@@ -401,6 +401,9 @@ export interface LessonListItem {
   isPublished: boolean;
   resourceCount: number;
   sessions?: LessonSession[];
+  /** Student portal only: an earlier lesson's quiz has not been passed yet. */
+  isLocked?: boolean;
+  lockedByExamTitle?: string | null;
 }
 
 export interface LessonSession {
@@ -547,6 +550,10 @@ export interface Exam {
   status: AssessmentStatus;
   maxScore: number;
   questions: ExamQuestion[];
+  /** Set when this exam is a lesson's quiz: later lessons stay locked until passPercent is reached. */
+  lessonId: string | null;
+  lessonTitle: string | null;
+  passPercent: number;
 }
 
 export interface ExamListItem {
@@ -560,6 +567,7 @@ export interface ExamListItem {
   questionCount: number;
   maxScore: number;
   attemptCount: number;
+  lessonTitle: string | null;
 }
 
 export interface AttemptSummary {
@@ -661,6 +669,11 @@ export interface MyExam {
   maxScore: number;
   myStatus: MyExamStatus;
   totalScore: number | null;
+  lessonTitle: string | null;
+  passPercent: number;
+  passed: boolean | null;
+  canRetake: boolean;
+  canReview: boolean;
 }
 
 export interface TakeOption {

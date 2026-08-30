@@ -22,7 +22,8 @@ public class ExamServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         _service = new ExamService(
-            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(), _db.Repo<ExamAttempt>(),
+            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(),
+            _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },
             new ExamPayloadValidator());
     }

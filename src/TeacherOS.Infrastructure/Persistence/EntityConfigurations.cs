@@ -411,6 +411,9 @@ public class ExamConfiguration : IEntityTypeConfiguration<Exam>
         b.HasIndex(x => x.GroupId);
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.PassPercent).HasPrecision(5, 2);
+        // Deleting a lesson only detaches its quiz; the exam and its attempts stay.
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.SetNull);
         b.HasMany(x => x.Questions).WithOne(q => q.Exam).HasForeignKey(q => q.ExamId);
         b.HasMany(x => x.Attempts).WithOne(a => a.Exam).HasForeignKey(a => a.ExamId);
     }

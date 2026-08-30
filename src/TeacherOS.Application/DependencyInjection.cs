@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IGroupService, GroupService>();
         services.AddScoped<ILessonService, LessonService>();
         services.AddScoped<ILessonResourceService, LessonResourceService>();
+        services.AddScoped<ILessonGateService, LessonGateService>();
         services.AddScoped<ILessonCommentService, LessonCommentService>();
         services.AddScoped<IChatService, ChatService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.

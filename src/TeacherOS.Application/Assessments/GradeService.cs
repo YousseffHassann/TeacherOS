@@ -39,12 +39,16 @@ public sealed class GradeService(
                 s.SubmittedAtUtc, s.Score, s.Assignment.MaxScore))
             .ToListAsync(ct);
 
-        var examEntries = await attempts.Query()
-            .Where(a => a.StudentId == studentId && a.Status == AttemptStatus.Graded)
-            .Select(a => new GradeEntryDto(
-                "Exam", a.ExamId, a.Exam!.Title,
-                a.SubmittedAtUtc, a.TotalScore, a.Exam.Questions.Sum(q => q.Points)))
-            .ToListAsync(ct);
+        // Retaken quizzes leave several graded attempts per exam; the best one counts.
+        var examEntries = (await attempts.Query()
+                .Where(a => a.StudentId == studentId && a.Status == AttemptStatus.Graded)
+                .Select(a => new GradeEntryDto(
+                    "Exam", a.ExamId, a.Exam!.Title,
+                    a.SubmittedAtUtc, a.TotalScore, a.Exam.Questions.Sum(q => q.Points)))
+                .ToListAsync(ct))
+            .GroupBy(e => e.SourceId)
+            .Select(g => g.OrderByDescending(e => e.Score ?? 0).ThenByDescending(e => e.DateUtc).First())
+            .ToList();
 
         var entries = assignmentEntries.Concat(examEntries)
             .OrderByDescending(e => e.DateUtc)

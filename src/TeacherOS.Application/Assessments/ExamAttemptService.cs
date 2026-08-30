@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Academics;
@@ -50,6 +51,8 @@ public interface IExamAttemptService
 
     Task<ExamResultsDto> GetResultsAsync(Guid examId, CancellationToken ct = default);
     Task<AttemptReviewDto> GetAttemptAsync(Guid attemptId, CancellationToken ct = default);
+    /// <summary>Student: review their own answers on a lesson quiz once they have passed it.</summary>
+    Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default);
     /// <summary>Teacher: score a subjective answer; totals and status recompute.</summary>
     Task<AttemptReviewDto> GradeAnswerAsync(Guid attemptId, Guid questionId, GradeAnswerRequest request, CancellationToken ct = default);
 }
@@ -81,10 +84,26 @@ public sealed class ExamAttemptService(
         if (exam.AvailableToUtc is { } to && now >= to)
             throw new ForbiddenAccessException(ValidationMessages.L("This exam is no longer available.", "لم يعد هذا الامتحان متاحًا."));
 
-        var attempt = await attempts.Query()
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct);
-        if (attempt is { Status: not AttemptStatus.InProgress })
-            throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        var myAttempts = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .ToListAsync(ct);
+        var attempt = myAttempts.FirstOrDefault(a => a.Status == AttemptStatus.InProgress);
+        if (attempt is null && myAttempts.Count > 0)
+        {
+            if (myAttempts.Any(a => a.Status == AttemptStatus.Submitted))
+                throw new ConflictException(ValidationMessages.L(
+                    "Your previous attempt is still being graded.",
+                    "محاولتك السابقة لا تزال قيد التصحيح."));
+
+            // Lesson quizzes gate progression, so a failed (fully graded) attempt may be
+            // retaken until the student passes; standalone exams keep the single attempt.
+            var maxScore = exam.Questions.Sum(q => q.Points);
+            var passed = myAttempts.Any(a =>
+                a.Status == AttemptStatus.Graded && Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore));
+            if (exam.LessonId is null || passed)
+                throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        }
 
         if (attempt is null)
         {
@@ -99,11 +118,20 @@ public sealed class ExamAttemptService(
             await unitOfWork.SaveChangesAsync(ct);
         }
 
+        var shuffledQuestions = OrderQuestions(exam.Questions, attempt.Id);
+        var priorAttempt = myAttempts.FirstOrDefault(a => a.Id != attempt.Id);
+        if (priorAttempt is not null && shuffledQuestions.Count > 1)
+        {
+            var priorOrder = OrderQuestions(exam.Questions, priorAttempt.Id);
+            if (shuffledQuestions.Select(q => q.Id).SequenceEqual(priorOrder.Select(q => q.Id)))
+                shuffledQuestions = [.. shuffledQuestions.Skip(1), shuffledQuestions[0]];
+        }
+
         return new AttemptDto(
             attempt.Id, exam.Id, exam.Title, exam.DurationMinutes,
             attempt.StartedAtUtc,
             Deadline(exam, attempt),
-            exam.Questions.Select(q => new TakeQuestionDto(
+            shuffledQuestions.Select(q => new TakeQuestionDto(
                 q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
                 q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList())).ToList());
     }
@@ -117,9 +145,12 @@ public sealed class ExamAttemptService(
 
         var student = await RequireEnrolledStudentAsync(exam, ct);
 
+        // Retakes mean several attempts can exist; only the latest can be in progress.
         var attempt = await attempts.Query()
             .Include(a => a.Answers)
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct)
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Attempt", examId);
         if (attempt.Status != AttemptStatus.InProgress)
             throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
@@ -209,6 +240,38 @@ public sealed class ExamAttemptService(
         return ToReview(attempt);
     }
 
+    public async Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default)
+    {
+        var exam = await exams.Query()
+            .Include(e => e.Questions)
+            .FirstOrDefaultAsync(e => e.Id == examId, ct)
+            ?? throw new NotFoundException(nameof(Exam), examId);
+
+        var student = await RequireEnrolledStudentAsync(exam, ct);
+
+        // Only lesson quizzes carry a pass mark and allow retakes, so only they unlock review —
+        // and only after a pass: a failed student meets the same questions again, so the
+        // answers must stay hidden until then.
+        if (exam.LessonId is null)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Answer review is not available for this exam.",
+                "مراجعة الإجابات غير متاحة لهذا الامتحان."));
+
+        var maxScore = exam.Questions.Sum(q => q.Points);
+        var graded = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id && a.Status == AttemptStatus.Graded)
+            .OrderByDescending(a => a.TotalScore).ThenByDescending(a => a.SubmittedAtUtc)
+            .Select(a => new { a.Id, a.TotalScore })
+            .ToListAsync(ct);
+        var passingAttemptId = graded
+            .FirstOrDefault(a => Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore))?.Id
+            ?? throw new ForbiddenAccessException(ValidationMessages.L(
+                "Answer review unlocks after you pass this quiz.",
+                "تتاح مراجعة الإجابات بعد اجتياز هذا الاختبار."));
+
+        return await GetAttemptAsync(passingAttemptId, ct);
+    }
+
     public async Task<AttemptReviewDto> GradeAnswerAsync(
         Guid attemptId, Guid questionId, GradeAnswerRequest request, CancellationToken ct = default)
     {
@@ -270,6 +333,19 @@ public sealed class ExamAttemptService(
         return exam.AvailableToUtc is { } to && to < byDuration ? to : byDuration;
     }
 
+    private static ulong ShuffleKey(Guid attemptId, Guid questionId)
+    {
+        Span<byte> input = stackalloc byte[32];
+        attemptId.TryWriteBytes(input[..16]);
+        questionId.TryWriteBytes(input[16..]);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(input, hash);
+        return BitConverter.ToUInt64(hash);
+    }
+
+    private static List<ExamQuestion> OrderQuestions(IEnumerable<ExamQuestion> questions, Guid attemptId) =>
+        questions.OrderBy(q => ShuffleKey(attemptId, q.Id)).ThenBy(q => q.Id).ToList();
+
     private async Task<Student> RequireEnrolledStudentAsync(Exam exam, CancellationToken ct)
     {
         var student = await students.Query()
@@ -296,6 +372,11 @@ public sealed class ExamAttemptService(
                 a.ExamQuestionId, a.Question!.QuestionType, a.Question.QuestionText, a.Question.Points,
                 a.AnswerText, a.SelectedOptionId,
                 a.Question.Options.FirstOrDefault(o => o.Id == a.SelectedOptionId)?.OptionText,
-                a.IsCorrect, a.AwardedPoints, a.TeacherComment, a.Question.CorrectAnswer))
+                a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question)))
             .ToList());
+
+    private static string? CorrectAnswerText(ExamQuestion question) =>
+        question.QuestionType == QuestionType.Mcq
+            ? question.Options.FirstOrDefault(o => o.IsCorrect)?.OptionText
+            : question.CorrectAnswer;
 }

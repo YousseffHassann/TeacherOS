@@ -492,6 +492,8 @@ export interface ExamPayload {
   availableToUtc: string | null;
   status: AssessmentStatus;
   questions: ExamQuestionPayload[];
+  lessonId?: string | null;
+  passPercent?: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -546,6 +548,10 @@ export class ExamsApi {
     answers: { questionId: string; answerText: string | null; selectedOptionId: string | null }[],
   ): Observable<AttemptResult> {
     return this.http.post<AttemptResult>(`${this.base}/${examId}/submit`, { answers });
+  }
+
+  reviewMyAttempt(examId: string): Observable<AttemptReview> {
+    return this.http.get<AttemptReview>(`${this.base}/${examId}/my-review`);
   }
 }
 
@@ -874,8 +880,8 @@ export class StudentImportApi {
       firstNameAr: row.firstNameAr,
       lastNameAr: row.lastNameAr,
       gradeLevel: row.gradeLevel,
-      gender: row.gender,
       phoneNumber: row.phoneNumber,
+      gender: row.gender,
       externalCode: row.externalCode,
     });
   }

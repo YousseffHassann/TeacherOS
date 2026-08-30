@@ -37,7 +37,10 @@ public sealed record MyExamDto(
     DateTime? AvailableFromUtc, DateTime? AvailableToUtc,
     int QuestionCount, decimal MaxScore,
     string MyStatus, // NotStarted | InProgress | Submitted | Graded
-    decimal? TotalScore);
+    decimal? TotalScore,
+    string? LessonTitle, decimal PassPercent,
+    bool? Passed, // lesson quizzes only; null until an attempt is fully graded
+    bool CanRetake, bool CanReview);
 
 public interface IStudentPortalQueries
 {
@@ -70,6 +73,7 @@ public sealed class StudentPortalQueries(
     IStudentQrCodeService qrCodes,
     IPaymentService payments,
     IPaymobConfigService paymobConfig,
+    ILessonGateService lessonGates,
     IClock clock) : IStudentPortalQueries
 {
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
@@ -106,16 +110,14 @@ public sealed class StudentPortalQueries(
         var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
 
         var query = lessons.Query()
-            .Where(l => l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))));
+            .Where(l => l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds));
 
         // Payment lapsed: only the lessons from the paid period stay accessible.
         if (paidThrough is { } limit && clock.UtcNow > limit)
             query = query.Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) <= limit);
 
-        return await query
+        var list = await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
@@ -123,6 +125,15 @@ public sealed class StudentPortalQueries(
                 l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
                     .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
             .ToListAsync(ct);
+
+        // Locked lessons stay listed (the student should see what is coming) but carry the
+        // quiz that unlocks them instead of being openable.
+        var locked = await lessonGates.GetLockedLessonsAsync(student.Id, ct);
+        return list
+            .Select(l => locked.TryGetValue(l.Id, out var gate)
+                ? l with { IsLocked = true, LockedByExamTitle = gate.ExamTitle }
+                : l)
+            .ToList();
     }
 
     public async Task<LessonDto> GetMyLessonAsync(Guid lessonId, CancellationToken ct = default)
@@ -133,13 +144,12 @@ public sealed class StudentPortalQueries(
                 "Your account is inactive — contact your center.",
                 "حسابك غير نشط — تواصل مع السنتر."));
         await EnsureLessonNotPaymentLockedAsync(student.Id, lessonId, ct);
+        await lessonGates.EnsureNotQuizLockedAsync(student.Id, lessonId, ct);
         var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
 
         var dto = await lessons.Query()
-            .Where(l => l.Id == lessonId && l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
+            .Where(l => l.Id == lessonId && l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
             .Select(l => new LessonDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
@@ -194,22 +204,38 @@ public sealed class StudentPortalQueries(
             {
                 e.Id, e.Title, CourseTitle = e.Course!.Title, e.DurationMinutes,
                 e.AvailableFromUtc, e.AvailableToUtc,
-                QuestionCount = e.Questions.Count, MaxScore = e.Questions.Sum(q => q.Points)
+                QuestionCount = e.Questions.Count, MaxScore = e.Questions.Sum(q => q.Points),
+                e.LessonId, LessonTitle = e.Lesson != null ? e.Lesson.Title : null, e.PassPercent
             })
             .ToListAsync(ct);
 
-        var myAttempts = await attempts.Query()
+        var myAttempts = (await attempts.Query()
             .Where(a => a.StudentId == student.Id)
-            .ToDictionaryAsync(a => a.ExamId, ct);
+            .OrderByDescending(a => a.StartedAtUtc)
+            .ToListAsync(ct))
+            .GroupBy(a => a.ExamId)
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         return list.Select(e =>
         {
-            myAttempts.TryGetValue(e.Id, out var attempt);
-            var status = attempt is null ? "NotStarted" : attempt.Status.ToString();
+            myAttempts.TryGetValue(e.Id, out var examAttempts);
+            var latest = examAttempts?.FirstOrDefault();
+            var gradedScores = examAttempts?
+                .Where(a => a.Status == AttemptStatus.Graded)
+                .Select(a => a.TotalScore)
+                .ToList();
+            // Pass/fail exists only for lesson quizzes: they carry the pass mark, may be
+            // retaken until passed, and unlock answer review once passed.
+            bool? passed = e.LessonId is not null && e.MaxScore > 0 && gradedScores is { Count: > 0 }
+                ? gradedScores.Any(s => Exam.IsPassing(e.PassPercent, s, e.MaxScore))
+                : null;
+            var status = latest is null ? "NotStarted" : latest.Status.ToString();
+            var canRetake = latest?.Status == AttemptStatus.Graded && passed == false;
             return new MyExamDto(
                 e.Id, e.Title, e.CourseTitle, e.DurationMinutes,
                 e.AvailableFromUtc, e.AvailableToUtc, e.QuestionCount, e.MaxScore,
-                status, attempt?.Status == AttemptStatus.Graded ? attempt.TotalScore : null);
+                status, latest?.Status == AttemptStatus.Graded ? latest.TotalScore : null,
+                e.LessonTitle, e.PassPercent, passed, canRetake, passed == true);
         }).ToList();
     }
 

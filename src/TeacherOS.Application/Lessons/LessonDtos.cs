@@ -37,7 +37,10 @@ public sealed record LessonListItemDto(
     DateTime? LessonDateUtc,
     bool IsPublished,
     int ResourceCount,
-    IReadOnlyList<LessonSessionDto>? Sessions = null);
+    IReadOnlyList<LessonSessionDto>? Sessions = null,
+    // Student portal only: an earlier lesson's quiz has not been passed yet.
+    bool IsLocked = false,
+    string? LockedByExamTitle = null);
 
 public sealed record LessonDto(
     Guid Id,

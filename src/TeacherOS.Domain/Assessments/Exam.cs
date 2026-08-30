@@ -1,5 +1,6 @@
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Assessments;
@@ -10,18 +11,31 @@ public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
     public Guid CourseId { get; set; }
     /// <summary>Null means the exam targets every group of the course.</summary>
     public Guid? GroupId { get; set; }
+    /// <summary>When set, this exam is the lesson's quiz: students must pass it before the lessons that follow unlock.</summary>
+    public Guid? LessonId { get; set; }
     public required string Title { get; set; }
     public string? Description { get; set; }
     public int DurationMinutes { get; set; } = 30;
     public DateTime? AvailableFromUtc { get; set; }
     public DateTime? AvailableToUtc { get; set; }
     public AssessmentStatus Status { get; set; } = AssessmentStatus.Draft;
+    /// <summary>Minimum score percentage that counts as passing (drives the lesson gate).</summary>
+    public decimal PassPercent { get; set; } = 50;
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }
     public Group? Group { get; set; }
+    public Lesson? Lesson { get; set; }
     public ICollection<ExamQuestion> Questions { get; set; } = new List<ExamQuestion>();
     public ICollection<ExamAttempt> Attempts { get; set; } = new List<ExamAttempt>();
+
+    /// <summary>
+    /// Whether <paramref name="score"/> out of <paramref name="maxScore"/> reaches
+    /// <paramref name="passPercent"/>. The lesson gate, retakes and answer review all use this
+    /// so "passed" means one thing. An exam without points can never be passed.
+    /// </summary>
+    public static bool IsPassing(decimal passPercent, decimal? score, decimal maxScore) =>
+        maxScore > 0 && (score ?? 0) * 100 >= passPercent * maxScore;
 }
 
 public enum QuestionType

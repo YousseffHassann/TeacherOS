@@ -2,9 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { CoursesApi, ExamsApi, GroupsApi } from '../../core/api.services';
+import { CoursesApi, ExamsApi, GroupsApi, LessonsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
-import { ApiProblem, AssessmentStatus, Course, Group, QuestionType } from '../../core/models';
+import { ApiProblem, AssessmentStatus, Course, Group, LessonListItem, QuestionType } from '../../core/models';
 
 interface OptionDraft {
   optionText: string;
@@ -41,7 +41,7 @@ interface QuestionDraft {
       @if (!id()) {
         <div class="field">
           <label for="courseId">{{ 'groups.course' | t }}</label>
-          <select id="courseId" [(ngModel)]="courseId" (ngModelChange)="groupId = null">
+          <select id="courseId" [(ngModel)]="courseId" (ngModelChange)="onCourseChange()">
             <option value="" disabled>{{ 'groups.selectCourse' | t }}</option>
             @for (course of courses(); track course.id) {
               <option [value]="course.id">{{ course.title }}</option>
@@ -59,6 +59,27 @@ interface QuestionDraft {
           }
         </select>
       </div>
+
+      <div class="grid">
+        <div class="field">
+          <label for="lessonId">{{ 'exams.linkedLesson' | t }}</label>
+          <select id="lessonId" [(ngModel)]="lessonId">
+            <option [ngValue]="null">{{ 'exams.notLinked' | t }}</option>
+            @for (lesson of courseLessons(); track lesson.id) {
+              <option [ngValue]="lesson.id">{{ lesson.title }}</option>
+            }
+          </select>
+        </div>
+        @if (lessonId) {
+          <div class="field">
+            <label for="passPercent">{{ 'exams.passPercent' | t }}</label>
+            <input id="passPercent" type="number" min="1" max="100" [(ngModel)]="passPercent" />
+          </div>
+        }
+      </div>
+      @if (lessonId) {
+        <p class="muted small">{{ 'exams.linkedLessonHint' | t }}</p>
+      }
 
       <div class="grid">
         <div class="field">
@@ -188,17 +209,21 @@ export class ExamFormPage {
   private readonly api = inject(ExamsApi);
   private readonly coursesApi = inject(CoursesApi);
   private readonly groupsApi = inject(GroupsApi);
+  private readonly lessonsApi = inject(LessonsApi);
   private readonly router = inject(Router);
 
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly courses = signal<Course[]>([]);
   protected readonly allGroups = signal<Group[]>([]);
+  protected readonly courseLessons = signal<LessonListItem[]>([]);
   protected readonly questions = signal<QuestionDraft[]>([]);
   protected readonly frozen = signal(false);
 
   protected courseId = '';
   protected groupId: string | null = null;
+  protected lessonId: string | null = null;
+  protected passPercent = 50;
   protected title = '';
   protected description: string | null = null;
   protected durationMinutes = 30;
@@ -238,6 +263,9 @@ export class ExamFormPage {
       this.api.get(examId).subscribe((exam) => {
         this.courseId = exam.courseId;
         this.groupId = exam.groupId;
+        this.lessonId = exam.lessonId;
+        this.passPercent = exam.passPercent;
+        this.loadLessons();
         this.title = exam.title;
         this.description = exam.description;
         this.durationMinutes = exam.durationMinutes;
@@ -255,6 +283,20 @@ export class ExamFormPage {
       });
       this.api.results(examId).subscribe((r) => this.frozen.set(r.attemptCount > 0));
     });
+  }
+
+  onCourseChange(): void {
+    this.groupId = null;
+    this.lessonId = null;
+    this.loadLessons();
+  }
+
+  private loadLessons(): void {
+    if (!this.courseId) {
+      this.courseLessons.set([]);
+      return;
+    }
+    this.lessonsApi.list(1, 100, this.courseId).subscribe((r) => this.courseLessons.set(r.items));
   }
 
   addQuestion(): void {
@@ -301,6 +343,8 @@ export class ExamFormPage {
     const payload = {
       courseId: this.courseId,
       groupId: this.groupId,
+      lessonId: this.lessonId,
+      passPercent: Number(this.passPercent) || 50,
       title: this.title.trim(),
       description: this.description,
       durationMinutes: Number(this.durationMinutes),
