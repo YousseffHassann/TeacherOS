@@ -9,11 +9,11 @@ public interface IEmailSender
     Task<bool> SendAsync(string to, string subject, string body, CancellationToken ct = default);
 }
 
-/// <summary>Live state of a Green-API instance, plus the pairing QR while unlinked.</summary>
+/// <summary>Live state of a linked-number instance, plus the pairing QR while unlinked.</summary>
 public sealed record WhatsAppInstanceState(string State, string? QrBase64, string? Phone);
 
-/// <summary>Direct WhatsApp messages through a linked-number gateway (Green-API).
-/// Credentials are per-center (the teacher links their own number); the
+/// <summary>Direct WhatsApp messages through a linked-number gateway (WaPilot, or the
+/// NexusWa pilot). Credentials are per-center (the teacher links their own number); the
 /// parameterless overload uses the server-level fallback instance, if any.</summary>
 public interface IWhatsAppSender
 {

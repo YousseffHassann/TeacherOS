@@ -33,7 +33,7 @@ public class StudentServiceTests : IDisposable
             _db.Repo<Student>(), _db.Repo<User>(), _db.Repo<Role>(), _db.Repo<UserRole>(),
             _db.Repo<Parent>(), _db.Repo<StudentParent>(), _db.Repo<Tenant>(), _db.Repo<RefreshToken>(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId }, _clock,
-            new PasswordHasherService(), _whatsApp,
+            new PasswordHasherService(), new FakeWhatsAppSenderResolver(_whatsApp),
             Options.Create(new AppOptions { PublicWebUrl = "https://app.test", DefaultPhoneCountryCode = "20" }),
             NullLogger<StudentService>.Instance,
             new CreateStudentRequestValidator(), new UpdateStudentRequestValidator());

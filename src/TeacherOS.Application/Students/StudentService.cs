@@ -54,7 +54,7 @@ public sealed class StudentService(
     ICurrentUser currentUser,
     IClock clock,
     IPasswordHasherService passwordHasher,
-    IWhatsAppSender whatsApp,
+    IWhatsAppSenderResolver whatsAppResolver,
     IOptions<AppOptions> appOptions,
     ILogger<StudentService> logger,
     IValidator<CreateStudentRequest> createValidator,
@@ -307,9 +307,11 @@ public sealed class StudentService(
             "يرجى تغيير كلمة المرور بعد أول تسجيل دخول.";
         try
         {
-            if (!string.IsNullOrWhiteSpace(tenant.WhatsAppIdInstance) && !string.IsNullOrWhiteSpace(tenant.WhatsAppApiToken))
-                return await whatsApp.SendAsync(tenant.WhatsAppIdInstance, tenant.WhatsAppApiToken, digits, text, ct);
-            return whatsApp.IsConfigured && await whatsApp.SendAsync(digits, text, ct);
+            // Center instance first (via the center's chosen gateway), server fallback
+            // second — the route reproduces the historical branch exactly.
+            var route = whatsAppResolver.Resolve(tenant.WhatsAppGateway,
+                tenant.WhatsAppIdInstance, tenant.WhatsAppApiToken, tenant.NexusWaInstanceId);
+            return await route.SendAsync(digits, text, ct);
         }
         catch (Exception ex)
         {

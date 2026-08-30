@@ -45,6 +45,16 @@ public sealed class AdminTenantsController(ITenantAdminService service) : Contro
         return NoContent();
     }
 
+    /// <summary>Flips the per-center NexusWa pilot flag. Body gateway: "NexusWa" moves the
+    /// center onto the pilot, "WaPilot" or null restores the classic path untouched.</summary>
+    [HttpPut("{id:guid}/whatsapp-gateway")]
+    public async Task<IActionResult> SetWhatsAppGateway(
+        Guid id, SetTenantWhatsAppGatewayRequest request, CancellationToken ct)
+    {
+        await service.SetWhatsAppGatewayAsync(id, request.Gateway, ct);
+        return NoContent();
+    }
+
     // --- Platform billing ---
 
     /// <summary>Records a manual subscription payment (InstaPay/wallet/bank) and extends the
