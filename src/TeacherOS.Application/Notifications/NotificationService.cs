@@ -9,6 +9,7 @@ using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Notifications;
 
@@ -49,6 +50,8 @@ public interface INotificationService
     Task<ReminderResultDto> SendHomeworkRemindersAsync(Guid assignmentId, CancellationToken ct = default);
     /// <summary>Absence alert to a student's parents; called by attendance marking.</summary>
     Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default);
+    /// <summary>Exam grade to a student's parents; called once an attempt is fully graded.</summary>
+    Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default);
     /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
     /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
     Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
@@ -63,6 +66,9 @@ public sealed class NotificationService(
     IRepository<GroupStudent> enrollments,
     IRepository<Assignment> assignments,
     IRepository<AssignmentSubmission> submissions,
+    IRepository<Tenant> tenants,
+    IWhatsAppSenderResolver whatsAppResolver,
+    IOptions<AppOptions> appOptions,
     IPaymentService paymentService,
     INotificationDispatcher dispatcher,
     IUnitOfWork unitOfWork,
@@ -185,19 +191,88 @@ public sealed class NotificationService(
         if (student is null) return;
 
         // Parents only — the student was absent, telling them adds nothing.
-        var parentUserIds = await studentParents.Query()
-            .Where(l => l.StudentId == studentId)
-            .Join(parents.Query(), l => l.ParentId, p => p.Id, (l, p) => p.UserId)
-            .Where(userId => userId != null)
-            .Select(userId => userId!.Value)
-            .ToListAsync(ct);
-        if (parentUserIds.Count == 0) return;
-
-        await CreateAndDispatchAsync(
+        await NotifyParentsAsync(
+            studentId,
             NotificationType.AbsenceAlert,
-            "Absence alert",
-            $"{student.FullName} was marked absent on {sessionDateUtc:yyyy-MM-dd}.",
-            parentUserIds, ct);
+            ValidationMessages.L("Absence alert", "تنبيه غياب"),
+            ValidationMessages.L(
+                $"{student.FullName} was marked absent on {sessionDateUtc:yyyy-MM-dd}.",
+                $"تغيّب {ArabicOr(student)} عن حصة يوم {sessionDateUtc:yyyy-MM-dd}."),
+            ct);
+    }
+
+    public async Task NotifyExamGradedAsync(
+        Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct);
+        if (student is null) return;
+
+        // Parents only — the student sees the score in their own portal.
+        await NotifyParentsAsync(
+            studentId,
+            NotificationType.GradePosted,
+            ValidationMessages.L("Exam grade posted", "نتيجة الامتحان"),
+            ValidationMessages.L(
+                $"{student.FullName} scored {score:0.##}/{maxScore:0.##} in \"{examTitle}\".",
+                $"حصل {ArabicOr(student)} على {score:0.##}/{maxScore:0.##} في امتحان \"{examTitle}\"."),
+            ct);
+    }
+
+    /// <summary>
+    /// A student's parents split into two disjoint groups: those with portal accounts get a
+    /// stored notification (and every dispatcher channel with it); those with only a phone
+    /// number on file get the same text straight to WhatsApp, since the dispatcher addresses
+    /// user ids and would silently skip them.
+    /// </summary>
+    private async Task NotifyParentsAsync(
+        Guid studentId, NotificationType type, string title, string message, CancellationToken ct)
+    {
+        var parentUserIds = await ParentUserIdsAsync(studentId, ct);
+        if (parentUserIds.Count > 0)
+            await CreateAndDispatchAsync(type, title, message, parentUserIds, ct);
+
+        await WhatsAppParentsWithoutAccountsAsync(studentId, $"📢 {title}\n\n{message}", ct);
+    }
+
+    /// <summary>Detached, paced send — same ban-avoidance as WhatsAppNotificationDispatcher.</summary>
+    private async Task WhatsAppParentsWithoutAccountsAsync(Guid studentId, string text, CancellationToken ct)
+    {
+        if (currentUser.TenantId is not { } tenantId) return;
+
+        var phones = await studentParents.Query()
+            .Where(l => l.StudentId == studentId)
+            .Join(parents.Query(), l => l.ParentId, p => p.Id, (l, p) => p)
+            .Where(p => p.UserId == null && p.PhoneNumber != null && p.PhoneNumber != "")
+            .Select(p => p.PhoneNumber!)
+            .ToListAsync(ct);
+
+        var countryCode = appOptions.Value.DefaultPhoneCountryCode;
+        var numbers = phones
+            .Select(phone => WhatsAppLink.TryNormalize(phone, countryCode))
+            .Where(digits => digits is not null)
+            .Select(digits => digits!)
+            .Distinct()
+            .ToList();
+        if (numbers.Count == 0) return;
+
+        var creds = await tenants.Query()
+            .Where(t => t.Id == tenantId)
+            .Select(t => new { t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId })
+            .FirstOrDefaultAsync(ct);
+        var route = whatsAppResolver.Resolve(creds?.WhatsAppGateway,
+            creds?.WhatsAppIdInstance, creds?.WhatsAppApiToken, creds?.NexusWaInstanceId);
+        if (!route.CanSend) return;
+
+        // Delay comes first so concurrent per-student calls (a whole class marked absent)
+        // spread out instead of bursting. Only captured data crosses the boundary.
+        _ = Task.Run(async () =>
+        {
+            foreach (var number in numbers)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(2500, 4500)));
+                await route.SendAsync(number, text, CancellationToken.None);
+            }
+        }, CancellationToken.None);
     }
 
     public async Task SendPaymentReceiptAsync(
@@ -216,6 +291,19 @@ public sealed class NotificationService(
     private Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(
         IReadOnlyCollection<Guid> studentIds, string message, CancellationToken ct) =>
         whatsAppContacts.ForFamiliesAsync(studentIds, message, ct);
+
+    /// <summary>Arabic name when the student has one; used inside Arabic message bodies.</summary>
+    private static string ArabicOr(Student student) =>
+        string.IsNullOrWhiteSpace(student.FullNameAr) ? student.FullName : student.FullNameAr;
+
+    /// <summary>Portal user ids of the student's linked parents only.</summary>
+    private async Task<List<Guid>> ParentUserIdsAsync(Guid studentId, CancellationToken ct) =>
+        await studentParents.Query()
+            .Where(l => l.StudentId == studentId)
+            .Join(parents.Query(), l => l.ParentId, p => p.Id, (l, p) => p.UserId)
+            .Where(userId => userId != null)
+            .Select(userId => userId!.Value)
+            .ToListAsync(ct);
 
     /// <summary>Portal user ids of the students themselves plus their linked parents.</summary>
     private async Task<List<Guid>> FamilyUserIdsAsync(IReadOnlyCollection<Guid> studentIds, CancellationToken ct)

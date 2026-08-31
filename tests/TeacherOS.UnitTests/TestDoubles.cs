@@ -148,6 +148,13 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(Guid StudentId, string ExamTitle, decimal Score, decimal MaxScore)> GradeAlerts { get; } = [];
+    public Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default)
+    {
+        GradeAlerts.Add((studentId, examTitle, score, maxScore));
+        return Task.CompletedTask;
+    }
+
     public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {
