@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -67,6 +68,7 @@ public sealed class ExamAttemptService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     ILessonGateService lessonGates,
+    INotificationService notificationService,
     IClock clock) : IExamAttemptService
 {
     public async Task<AttemptDto> StartAsync(Guid examId, CancellationToken ct = default)
@@ -199,6 +201,12 @@ public sealed class ExamAttemptService(
 
         await unitOfWork.SaveChangesAsync(ct);
 
+        // A fully auto-graded standalone exam is final right here — tell the parents.
+        // Lesson quizzes are retakeable practice gates, so their attempts stay quiet.
+        if (attempt.Status == AttemptStatus.Graded && exam.LessonId is null)
+            await notificationService.NotifyExamGradedAsync(
+                student.Id, exam.Title, attempt.TotalScore ?? 0, exam.Questions.Sum(q => q.Points), ct);
+
         return new AttemptResultDto(
             attempt.Id, attempt.Status, attempt.TotalScore,
             exam.Questions.Sum(q => q.Points), pendingManual > 0);
@@ -287,6 +295,7 @@ public sealed class ExamAttemptService(
     {
         var attempt = await attempts.Query()
             .Include(a => a.Student)
+            .Include(a => a.Exam!).ThenInclude(e => e.Questions)
             .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Options)
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
@@ -301,12 +310,21 @@ public sealed class ExamAttemptService(
         answer.IsCorrect = request.AwardedPoints >= maxPoints;
         answer.TeacherComment = request.TeacherComment;
 
+        var wasGraded = attempt.Status == AttemptStatus.Graded;
         attempt.TotalScore = attempt.Answers.Sum(a => a.AwardedPoints ?? 0);
         attempt.Status = attempt.Answers.All(a => a.AwardedPoints is not null)
             ? AttemptStatus.Graded
             : AttemptStatus.Submitted;
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Scoring the last pending answer finalizes the attempt — tell the parents once.
+        // Regrading an already-final attempt doesn't re-notify (see SubmitAsync for quizzes).
+        if (!wasGraded && attempt.Status == AttemptStatus.Graded && attempt.Exam!.LessonId is null)
+            await notificationService.NotifyExamGradedAsync(
+                attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
+                attempt.Exam.Questions.Sum(q => q.Points), ct);
+
         return ToReview(attempt);
     }
 

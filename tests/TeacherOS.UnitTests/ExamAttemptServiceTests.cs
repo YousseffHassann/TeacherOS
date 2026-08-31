@@ -14,6 +14,7 @@ public class ExamAttemptServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
+    private readonly FakeNotificationService _notifications = new();
     private readonly ExamAttemptService _service;
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Student _student;
@@ -83,7 +84,7 @@ public class ExamAttemptServiceTests : IDisposable
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
-            lessonGates, _clock);
+            lessonGates, _notifications, _clock);
     }
 
     [Fact]
@@ -156,6 +157,60 @@ public class ExamAttemptServiceTests : IDisposable
         Assert.Equal(6m, review.Summary.TotalScore); // 2 auto + 4 manual
         var essay = review.Answers.Single(a => a.QuestionType == QuestionType.Essay);
         Assert.Equal("Good, missed one point", essay.TeacherComment);
+    }
+
+    [Fact]
+    public async Task Submit_FullyAutoGraded_NotifiesParentsOfGrade()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null)
+        ]));
+
+        var alert = Assert.Single(_notifications.GradeAlerts);
+        Assert.Equal((_student.Id, _exam.Title, 3m, 10m), alert);
+    }
+
+    [Fact]
+    public async Task Submit_PendingManualGrading_DoesNotNotifyParentsYet()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)
+        ]));
+
+        Assert.Empty(_notifications.GradeAlerts);
+    }
+
+    [Fact]
+    public async Task ManualGrading_FinalGradeNotifiesParentsOnce()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),   // +2
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)   // manual
+        ]));
+
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+        var alert = Assert.Single(_notifications.GradeAlerts);
+        Assert.Equal((_student.Id, _exam.Title, 6m, 10m), alert);
+
+        // Regrading an already-final attempt must not re-notify.
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(5, null));
+        Assert.Single(_notifications.GradeAlerts);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_GradedAttempt_DoesNotNotifyParents()
+    {
+        LinkLesson(); // retakeable practice, not a reportable exam
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id)]));
+
+        Assert.Empty(_notifications.GradeAlerts);
     }
 
     [Fact]

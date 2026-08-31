@@ -1001,7 +1001,9 @@ export type NotificationKind =
   | 'HomeworkReminder'
   | 'AbsenceAlert'
   | 'GradePosted'
-  | 'System';
+  | 'System'
+  | 'PaymentReceipt'
+  | 'StudentSignup';
 
 export interface MyNotification {
   id: string;
