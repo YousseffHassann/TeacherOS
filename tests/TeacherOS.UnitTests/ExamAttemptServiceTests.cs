@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
@@ -84,7 +85,8 @@ public class ExamAttemptServiceTests : IDisposable
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
-            lessonGates, _notifications, _clock);
+            new FakeStreamTokenService(),
+            lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
     }
 
     [Fact]
@@ -97,6 +99,29 @@ public class ExamAttemptServiceTests : IDisposable
         // verify options come through for MCQ.
         var mcq = attempt.Questions.Single(q => q.QuestionType == QuestionType.Mcq);
         Assert.Equal(2, mcq.Options.Count);
+    }
+
+    [Fact]
+    public async Task Start_QuestionsCarryImages_WithTokenedUrls()
+    {
+        // Explicit DbSet add: on a tracked parent, navigation discovery would mark the
+        // client-id'd child Modified instead of Added (same rule ExamService follows).
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _mcq.Id, StoragePath = "question-images/fig.png", Caption = "diagram", SortOrder = 0
+        });
+        _db.Context.SaveChanges();
+
+        var attempt = await _service.StartAsync(_exam.Id);
+
+        var mcq = attempt.Questions.Single(q => q.QuestionType == QuestionType.Mcq);
+        var image = Assert.Single(mcq.Images);
+        Assert.Equal("diagram", image.Caption);
+        // Tokened url on the exam stream route — never a storage path.
+        Assert.Equal(
+            $"/api/v1/exams/question-images/{image.Id}/stream?token={FakeStreamTokenService.TokenFor(image.Id)}",
+            image.Url);
+        Assert.Empty(attempt.Questions.Single(q => q.QuestionType == QuestionType.Essay).Images);
     }
 
     [Fact]
@@ -388,6 +413,48 @@ public class ExamAttemptServiceTests : IDisposable
 
         Assert.Equal(retake.AttemptId, review.Summary.AttemptId);
         Assert.Equal(5m, review.Summary.TotalScore);
+    }
+
+    [Fact]
+    public async Task GradeAnswer_ReviewCarriesQuestionImages()
+    {
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _essay.Id, StoragePath = "question-images/essay.png", Caption = "chart", SortOrder = 0
+        });
+        _db.Context.SaveChanges();
+
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)]));
+
+        var review = await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+
+        var essay = review.Answers.Single(a => a.QuestionId == _essay.Id);
+        var image = Assert.Single(essay.Images);
+        Assert.Equal("chart", image.Caption);
+        Assert.StartsWith($"/api/v1/exams/question-images/{image.Id}/stream?token=", image.Url);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_MyReviewCarriesQuestionImages()
+    {
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _mcq.Id, StoragePath = "question-images/fig.png", Caption = "diagram", SortOrder = 0
+        });
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // passes
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
+        var image = Assert.Single(mcqAnswer.Images);
+        Assert.Equal("diagram", image.Caption);
     }
 
     [Fact]

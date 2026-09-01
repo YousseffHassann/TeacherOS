@@ -2,9 +2,17 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { CoursesApi, ExamsApi, GroupsApi, LessonsApi } from '../../core/api.services';
+import { CoursesApi, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
-import { ApiProblem, AssessmentStatus, Course, Group, LessonListItem, QuestionType } from '../../core/models';
+import {
+  ApiProblem,
+  AssessmentStatus,
+  Course,
+  Group,
+  LessonListItem,
+  QuestionImageInfo,
+  QuestionType,
+} from '../../core/models';
 
 interface OptionDraft {
   optionText: string;
@@ -18,6 +26,9 @@ interface QuestionDraft {
   correctAnswer: string | null;
   explanation: string | null;
   options: OptionDraft[];
+  /** Snapshot figures already on the exam question; removing one just drops the reference
+   *  (images are attached in the question bank, not here). */
+  images: QuestionImageInfo[];
 }
 
 /** Exam builder: template-driven drafts keep the dynamic question list simple. */
@@ -137,6 +148,19 @@ interface QuestionDraft {
             </button>
           </div>
 
+          @if (q.images.length) {
+            <div class="q-images">
+              @for (img of q.images; track img.id; let ii = $index) {
+                <div class="q-image-item">
+                  <img [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" />
+                  <button class="btn btn-outline btn-small danger remove-img" type="button"
+                          [attr.aria-label]="'qbank.form.removeImage' | t"
+                          (click)="removeImage(q, ii)">×</button>
+                </div>
+              }
+            </div>
+          }
+
           <textarea rows="2" [(ngModel)]="q.questionText" [placeholder]="'exams.questionText' | t"></textarea>
 
           @switch (q.questionType) {
@@ -198,6 +222,12 @@ interface QuestionDraft {
     .option-text { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .danger { color: var(--danger); border-color: var(--danger); }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .q-image-item { position: relative; }
+    .q-image-item img { display: block; max-height: 160px; max-width: 240px; object-fit: contain;
+                        border: 1px solid var(--line); border-radius: 8px; }
+    .q-image-item .remove-img { position: absolute; inset-block-start: 0.25rem; inset-inline-end: 0.25rem;
+                                background: var(--card, #fff); }
     .inline { margin: 0; }
     .small { font-size: 0.8rem; }
     .save-row { max-width: 780px; display: flex; justify-content: flex-end; margin-top: 0.5rem; }
@@ -212,6 +242,7 @@ export class ExamFormPage {
   private readonly lessonsApi = inject(LessonsApi);
   private readonly router = inject(Router);
 
+  protected readonly mediaUrl = mediaUrl;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly courses = signal<Course[]>([]);
@@ -279,6 +310,7 @@ export class ExamFormPage {
           correctAnswer: q.correctAnswer,
           explanation: q.explanation,
           options: q.options.map((o) => ({ optionText: o.optionText, isCorrect: o.isCorrect })),
+          images: q.images,
         })));
       });
       this.api.results(examId).subscribe((r) => this.frozen.set(r.attemptCount > 0));
@@ -312,6 +344,7 @@ export class ExamFormPage {
           { optionText: '', isCorrect: true },
           { optionText: '', isCorrect: false },
         ],
+        images: [],
       },
     ]);
   }
@@ -333,6 +366,10 @@ export class ExamFormPage {
 
   setCorrect(question: QuestionDraft, optionIndex: number): void {
     question.options = question.options.map((o, i) => ({ ...o, isCorrect: i === optionIndex }));
+  }
+
+  removeImage(question: QuestionDraft, imageIndex: number): void {
+    question.images = question.images.filter((_, i) => i !== imageIndex);
   }
 
   submit(): void {
@@ -358,6 +395,7 @@ export class ExamFormPage {
         correctAnswer: q.correctAnswer,
         explanation: q.explanation,
         options: q.questionType === 'Mcq' ? q.options : [],
+        imageIds: q.images.map((img) => img.id),
       })),
     };
     const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);

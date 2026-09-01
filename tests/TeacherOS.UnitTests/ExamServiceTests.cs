@@ -1,6 +1,9 @@
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Assessments;
+using TeacherOS.Application.Common;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.QuestionBank;
 using Xunit;
 
 namespace TeacherOS.UnitTests;
@@ -9,23 +12,28 @@ public class ExamServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly ExamService _service;
+    private readonly FakeFileStorage _storage = new();
     private readonly Guid _tenantId = Guid.NewGuid();
+    private readonly Subject _subject;
     private readonly Course _course;
 
     public ExamServiceTests()
     {
         _db = new TestDb(new FakeTenantProvider { TenantId = _tenantId });
 
-        var subject = new Subject { TenantId = _tenantId, Name = "Biology" };
-        _course = new Course { TenantId = _tenantId, SubjectId = subject.Id, Title = "Grade 11 Biology" };
-        _db.Context.AddRange(subject, _course);
+        _subject = new Subject { TenantId = _tenantId, Name = "Biology" };
+        _course = new Course { TenantId = _tenantId, SubjectId = _subject.Id, Title = "Grade 11 Biology" };
+        _db.Context.AddRange(_subject, _course);
         _db.Context.SaveChanges();
 
         _service = new ExamService(
-            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(),
+            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
             _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
+            _db.Repo<Question>(),
+            new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), _storage),
+            _storage, new FakeStreamTokenService(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },
-            new ExamPayloadValidator());
+            new ExamPayloadValidator(), Options.Create(new AppOptions()));
     }
 
     private ExamPayload Payload(params ExamQuestionPayload[] questions) => new(
@@ -36,6 +44,27 @@ public class ExamServiceTests : IDisposable
 
     private static ExamQuestionPayload TrueFalse(string text) =>
         new(QuestionType.TrueFalse, text, 1, "true", null, []);
+
+    /// <summary>Seeds a bank question holding one figure whose file exists in the fake storage.</summary>
+    private QuestionImage AddBankImage(Guid? tenantId = null, string? caption = "The figure")
+    {
+        var question = new Question
+        {
+            TenantId = tenantId ?? _tenantId, SubjectId = _subject.Id,
+            QuestionText = $"Bank {Guid.NewGuid():N}"
+        };
+        var image = new QuestionImage
+        {
+            StoragePath = $"question-images/{Guid.NewGuid():N}.png",
+            Caption = caption,
+            DisplayOrder = 1
+        };
+        question.Images.Add(image);
+        _db.Context.Questions.Add(question);
+        _db.Context.SaveChanges();
+        _storage.Files[image.StoragePath] = [1, 2, 3];
+        return image;
+    }
 
     [Fact]
     public async Task Update_CanAddQuestionsToExamCreatedWithoutAny()
@@ -63,6 +92,105 @@ public class ExamServiceTests : IDisposable
         Assert.DoesNotContain(updated.Questions, q => q.QuestionText == "old question");
         // The replaced question is really gone, not orphaned.
         Assert.Equal(2, _db.Context.ExamQuestions.Count());
+    }
+
+    [Fact]
+    public async Task Create_WithBankImageIds_SnapshotsImageRows()
+    {
+        var bankImage = AddBankImage();
+
+        var created = await _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [bankImage.Id] }));
+
+        var question = Assert.Single(created.Questions);
+        var image = Assert.Single(question.Images);
+        Assert.NotEqual(bankImage.Id, image.Id); // a fresh exam-side snapshot row, not the bank row
+        Assert.Equal("The figure", image.Caption);
+        Assert.Equal(
+            $"/api/v1/exams/question-images/{image.Id}/stream?token={FakeStreamTokenService.TokenFor(image.Id)}",
+            image.Url);
+
+        var row = Assert.Single(_db.Context.ExamQuestionImages.ToList());
+        Assert.Equal(image.Id, row.Id);
+        Assert.Equal(bankImage.StoragePath, row.StoragePath); // path copied, FILE shared
+    }
+
+    [Fact]
+    public async Task Create_UnknownOrForeignTenantImageId_Throws()
+    {
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [Guid.NewGuid()] })));
+
+        // A bank image of another tenant is invisible through the filtered parent question.
+        var foreignImage = AddBankImage(tenantId: Guid.NewGuid());
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [foreignImage.Id] })));
+
+        Assert.Equal(0, _db.Context.ExamQuestionImages.Count());
+    }
+
+    [Fact]
+    public async Task Create_MoreThanFourImagesOnOneQuestion_Throws()
+    {
+        var ids = Enumerable.Range(0, 5).Select(_ => AddBankImage().Id).ToList();
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = ids })));
+    }
+
+    [Fact]
+    public async Task Update_EchoedExamImageIds_PreserveTheSnapshot()
+    {
+        var bankImage = AddBankImage();
+        var created = await _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [bankImage.Id] }));
+        var examImageId = created.Questions.Single().Images.Single().Id;
+
+        // The edit form echoes the exam's OWN image ids back (the bank rows may be long gone).
+        var updated = await _service.UpdateAsync(
+            created.Id, Payload(TrueFalse("edited") with { ImageIds = [examImageId] }));
+
+        var image = Assert.Single(Assert.Single(updated.Questions).Images);
+        Assert.Equal("The figure", image.Caption);
+        var row = Assert.Single(_db.Context.ExamQuestionImages.ToList());
+        Assert.Equal(bankImage.StoragePath, row.StoragePath);
+        Assert.True(_storage.Exists(bankImage.StoragePath)); // still referenced — never deleted
+    }
+
+    [Fact]
+    public async Task Update_DroppedImage_DeletesFileOnlyWhenUnreferenced()
+    {
+        var bankImage = AddBankImage();
+        var path = bankImage.StoragePath;
+        var created = await _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [bankImage.Id] }));
+
+        // Dropping the exam's reference while the bank still holds one keeps the shared file.
+        await _service.UpdateAsync(created.Id, Payload(TrueFalse("no image")));
+        Assert.Equal(0, _db.Context.ExamQuestionImages.Count());
+        Assert.True(_storage.Exists(path));
+
+        // Re-attach, then remove the bank row so the exam holds the LAST reference…
+        await _service.UpdateAsync(created.Id, Payload(TrueFalse("q") with { ImageIds = [bankImage.Id] }));
+        _db.Context.QuestionImages.Remove(bankImage);
+        _db.Context.SaveChanges();
+
+        // …now dropping it must reclaim the file.
+        await _service.UpdateAsync(created.Id, Payload(TrueFalse("done")));
+        Assert.False(_storage.Exists(path));
+        Assert.Contains(path, _storage.Deleted);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesImageRows_AndReclaimsUnreferencedFiles()
+    {
+        var bankImage = AddBankImage();
+        var path = bankImage.StoragePath;
+        var created = await _service.CreateAsync(Payload(TrueFalse("q") with { ImageIds = [bankImage.Id] }));
+        _db.Context.QuestionImages.Remove(bankImage); // the exam snapshot holds the last reference
+        _db.Context.SaveChanges();
+
+        await _service.DeleteAsync(created.Id);
+
+        Assert.Equal(0, _db.Context.ExamQuestionImages.Count());
+        Assert.False(_storage.Exists(path));
     }
 
     public void Dispose() => _db.Dispose();

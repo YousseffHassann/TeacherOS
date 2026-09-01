@@ -654,6 +654,7 @@ export interface ExamQuestion {
   correctAnswer: string | null;
   explanation: string | null;
   options: ExamOption[];
+  images: QuestionImageInfo[];
 }
 
 export interface Exam {
@@ -733,6 +734,7 @@ export interface AnswerReview {
   awardedPoints: number | null;
   teacherComment: string | null;
   correctAnswer: string | null;
+  images: QuestionImageInfo[];
 }
 
 export interface AttemptReview {
@@ -811,6 +813,7 @@ export interface TakeQuestion {
   points: number;
   sortOrder: number;
   options: TakeOption[];
+  images: QuestionImageInfo[];
 }
 
 export interface Attempt {
@@ -1102,6 +1105,14 @@ export interface QuestionChoiceInfo {
   displayOrder: number;
 }
 
+/** A figure attached to a question; `url` is a short-lived tokened path relative to the API host. */
+export interface QuestionImageInfo {
+  id: string;
+  caption: string | null;
+  displayOrder: number;
+  url: string;
+}
+
 export interface QuestionSummary {
   id: string;
   questionText: string;
@@ -1113,6 +1124,7 @@ export interface QuestionSummary {
   subjectName: string;
   topicName: string | null;
   tags: string[];
+  imageCount: number;
 }
 
 export interface QuestionDetail {
@@ -1135,6 +1147,7 @@ export interface QuestionDetail {
   documentUploadId: string | null;
   choices: QuestionChoiceInfo[];
   tags: string[];
+  images: QuestionImageInfo[];
 }
 
 export interface QuestionSearchFilters {

@@ -2,7 +2,7 @@ import { Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ExamsApi } from '../../core/api.services';
+import { ExamsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
 
@@ -85,6 +85,13 @@ import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
                 @else if (answer.isCorrect === false) { <span class="badge badge-danger">✗</span> }
                 @else { <span class="badge badge-warn">{{ 'exams.pending' | t }}</span> }
               </div>
+              @if (answer.images.length) {
+                <div class="q-images">
+                  @for (img of answer.images; track img.id) {
+                    <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" />
+                  }
+                </div>
+              }
               <p class="student-answer">{{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
               @if (answer.correctAnswer && answer.isCorrect === false) {
                 <p class="muted small">{{ 'exams.correctAnswer' | t }}: {{ answer.correctAnswer }}</p>
@@ -123,6 +130,9 @@ import { AnswerReview, AttemptReview, ExamResults } from '../../core/models';
     .answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 1rem; margin-top: 0.7rem; }
     .answer.pending { border-color: var(--warn); background: var(--warn-bg); }
     .answer-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
+    .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+               border: 1px solid var(--line); border-radius: 8px; }
     .student-answer { margin: 0.4rem 0; white-space: pre-wrap; }
     .small { font-size: 0.82rem; }
     .grade-inputs { display: flex; gap: 0.8rem; align-items: end; flex-wrap: wrap; margin-top: 0.5rem; }
@@ -136,6 +146,7 @@ export class ExamResultsPage {
 
   private readonly api = inject(ExamsApi);
   protected readonly i18n = inject(I18n);
+  protected readonly mediaUrl = mediaUrl;
 
   protected readonly results = signal<ExamResults | null>(null);
   protected readonly attempt = signal<AttemptReview | null>(null);

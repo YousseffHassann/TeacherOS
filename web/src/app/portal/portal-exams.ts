@@ -3,7 +3,7 @@ import { Component, OnDestroy, effect, inject, input, signal } from '@angular/co
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ExamsApi, StudentPortalApi } from '../core/api.services';
+import { ExamsApi, StudentPortalApi, mediaUrl } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
 import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../core/models';
@@ -117,6 +117,13 @@ export class PortalExamsPage {
               <span class="badge badge-danger">{{ 'sportal.incorrect' | t }}</span>
             }
           </div>
+          @if (answer.images.length) {
+            <div class="q-images">
+              @for (img of answer.images; track img.id) {
+                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              }
+            </div>
+          }
           <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span> {{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
           @if (answer.correctAnswer) {
             <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> {{ answer.correctAnswer }}</p>
@@ -139,6 +146,9 @@ export class PortalExamsPage {
     .review-answer.incorrect { border-inline-start-color: var(--danger); }
     .answer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
     .review-answer p { margin: 0.55rem 0 0; white-space: pre-wrap; }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.55rem; }
+    .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+               border: 1px solid var(--line); border-radius: 8px; }
   `,
 })
 export class PortalExamReviewPage {
@@ -146,6 +156,7 @@ export class PortalExamReviewPage {
 
   private readonly api = inject(ExamsApi);
   private readonly i18n = inject(I18n);
+  protected readonly mediaUrl = mediaUrl;
   protected readonly review = signal<AttemptReview | null>(null);
   protected readonly error = signal<string | null>(null);
 
@@ -195,6 +206,14 @@ export class PortalExamReviewPage {
             <strong>{{ qi + 1 }}. {{ question.questionText }}</strong>
             <span class="muted">({{ question.points }})</span>
           </div>
+
+          @if (question.images.length) {
+            <div class="q-images">
+              @for (img of question.images; track img.id) {
+                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              }
+            </div>
+          }
 
           @switch (question.questionType) {
             @case ('Mcq') {
@@ -246,6 +265,9 @@ export class PortalExamReviewPage {
     .timer.urgent { color: var(--danger); border-color: var(--danger); }
     .question { margin-bottom: 0.9rem; display: grid; gap: 0.5rem; }
     .q-title { display: flex; gap: 0.5rem; align-items: baseline; }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+               border: 1px solid var(--line); border-radius: 8px; }
     .option { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
     .option:hover { border-color: var(--brand); }
     .text-answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; width: 100%; font-family: inherit; }
@@ -262,6 +284,7 @@ export class PortalExamTakePage implements OnDestroy {
   private readonly i18n = inject(I18n);
   private readonly dialog = inject(DialogService);
 
+  protected readonly mediaUrl = mediaUrl;
   protected readonly attempt = signal<Attempt | null>(null);
   protected readonly result = signal<AttemptResult | null>(null);
   protected readonly busy = signal(false);

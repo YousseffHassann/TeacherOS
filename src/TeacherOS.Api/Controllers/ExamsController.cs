@@ -96,4 +96,19 @@ public sealed class ExamsController(
     [Authorize(Roles = RoleNames.Student)]
     public async Task<ActionResult<AttemptReviewDto>> MyReview(Guid examId, CancellationToken ct) =>
         Ok(await attemptService.GetMyPassedAttemptAsync(examId, ct));
+
+    // --- Question figures (images) ---
+
+    /// <summary>
+    /// Serves an exam question image authorized by its stream token (img elements cannot send
+    /// JWTs; the short-lived tokened URL arrives inside the exam and attempt DTOs).
+    /// </summary>
+    [HttpGet("question-images/{imageId:guid}/stream")]
+    [AllowAnonymous]
+    public async Task<IActionResult> StreamQuestionImage(Guid imageId, [FromQuery] string token, CancellationToken ct)
+    {
+        var image = await examService.OpenQuestionImageStreamAsync(imageId, token, ct);
+        Response.Headers.CacheControl = "private, no-store";
+        return PhysicalFile(image.PhysicalPath, image.ContentType, enableRangeProcessing: true);
+    }
 }

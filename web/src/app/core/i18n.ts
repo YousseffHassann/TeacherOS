@@ -804,6 +804,11 @@ const EN: Record<string, string> = {
   'qbank.form.explanation': 'Explanation (optional)',
   'qbank.form.explanationPlaceholder': 'Shown after grading — optional',
   'qbank.form.save': 'Save question',
+  'qbank.form.images': 'Images',
+  'qbank.form.addImage': 'Add image',
+  'qbank.form.removeImage': 'Remove',
+  'qbank.imageUploadFailed': 'The question was saved but an image failed to upload.',
+  'qbank.imageTooLarge': 'Images must be 5 MB or smaller.',
 
   'ai.title': 'AI Tools',
   'ai.tab.exam': 'Exam generator',
@@ -1852,6 +1857,11 @@ const AR: Record<string, string> = {
   'qbank.form.explanation': 'الشرح (اختياري)',
   'qbank.form.explanationPlaceholder': 'يظهر بعد التصحيح — اختياري',
   'qbank.form.save': 'حفظ السؤال',
+  'qbank.form.images': 'الصور',
+  'qbank.form.addImage': 'إضافة صورة',
+  'qbank.form.removeImage': 'إزالة',
+  'qbank.imageUploadFailed': 'تم حفظ السؤال لكن تعذّر رفع صورة.',
+  'qbank.imageTooLarge': 'يجب ألا يتجاوز حجم الصورة 5 ميجابايت.',
 
   'ai.title': 'أدوات الذكاء الاصطناعي',
   'ai.tab.exam': 'مولّد الامتحانات',

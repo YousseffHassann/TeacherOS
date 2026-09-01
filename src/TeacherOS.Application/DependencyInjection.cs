@@ -8,6 +8,7 @@ using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
 using TeacherOS.Application.Billing;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
@@ -107,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<IQuestionValidationService, QuestionValidationService>();
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();
+        services.AddScoped<QuestionImageFileCleaner>();
         services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
         services.AddScoped<IExamGenerationService, ExamGenerationService>();
 
