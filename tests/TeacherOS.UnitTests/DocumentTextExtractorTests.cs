@@ -1,9 +1,15 @@
 using System.Text;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Ai;
 using TeacherOS.Domain.QuestionBank;
-using TeacherOS.Infrastructure.Ai;
 using TeacherOS.Infrastructure.Documents;
 using Xunit;
+using A = DocumentFormat.OpenXml.Drawing;
+using Pic = DocumentFormat.OpenXml.Drawing.Pictures;
+using W = DocumentFormat.OpenXml.Wordprocessing;
+using Wp = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 
 namespace TeacherOS.UnitTests;
 
@@ -51,5 +57,137 @@ public class DocumentTextExtractorTests
         var text = await Extractor.ExtractTextAsync(stream, DocumentType.Image, "scan.png");
 
         Assert.Equal(MarkerOcrProvider.Marker, text);
+    }
+
+    // --- Rich extraction (text + figures) ---
+
+    [Fact]
+    public async Task ExtractAsync_Docx_EmbeddedImage_MarksItsParagraph_AndBytesRoundTrip()
+    {
+        var png = FakePng(3000);
+        var docx = BuildDocx(("First question text", null), ("Look at the figure:", png), ("Last paragraph", null));
+        using var stream = new MemoryStream(docx);
+
+        var result = await Extractor.ExtractAsync(stream, DocumentType.Docx, "exam.docx");
+
+        var lines = result.Text.Split('\n');
+        Assert.Equal("First question text", lines[0]);
+        Assert.Equal("Look at the figure: [IMAGE:1]", lines[1]); // marker lands in ITS paragraph
+        Assert.Equal("Last paragraph", lines[2]);
+
+        var image = Assert.Single(result.Images);
+        Assert.Equal(1, image.Marker);
+        Assert.Equal(".png", image.Extension);
+        Assert.Equal(png, image.Content); // bytes round-trip untouched
+    }
+
+    [Fact]
+    public async Task ExtractAsync_Docx_TinyImage_IsFilteredOutAsDecoration()
+    {
+        var docx = BuildDocx(("Question with a small icon", FakePng(1024))); // under the 2 KB floor
+        using var stream = new MemoryStream(docx);
+
+        var result = await Extractor.ExtractAsync(stream, DocumentType.Docx, "exam.docx");
+
+        Assert.DoesNotContain("[IMAGE:", result.Text);
+        Assert.Empty(result.Images);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_Docx_SameImageTwice_KeepsOneImageWithOneMarkerNumber()
+    {
+        var png = FakePng(2500);
+        var docx = BuildDocx(("Question one", png), ("Question two", png));
+        using var stream = new MemoryStream(docx);
+
+        var result = await Extractor.ExtractAsync(stream, DocumentType.Docx, "exam.docx");
+
+        // Identical bytes dedupe by hash: one stored image, the same marker in both paragraphs.
+        var lines = result.Text.Split('\n');
+        Assert.Equal("Question one [IMAGE:1]", lines[0]);
+        Assert.Equal("Question two [IMAGE:1]", lines[1]);
+        Assert.Equal(1, Assert.Single(result.Images).Marker);
+    }
+
+    [Fact]
+    public async Task ExtractTextAsync_Docx_StaysMarkerFree_ForKnowledgeImport()
+    {
+        var docx = BuildDocx(("Notes paragraph", FakePng(3000)));
+        using var stream = new MemoryStream(docx);
+
+        var text = await Extractor.ExtractTextAsync(stream, DocumentType.Docx, "notes.docx");
+
+        Assert.Equal("Notes paragraph", text); // the RAG import path sees no [IMAGE:n] noise
+    }
+
+    [Fact]
+    public async Task ExtractAsync_TextAndOcrPaths_CarryNoImages()
+    {
+        using (var text = new MemoryStream(Encoding.UTF8.GetBytes("plain questions")))
+        {
+            var result = await Extractor.ExtractAsync(text, DocumentType.Text, "exam.txt");
+            Assert.Equal("plain questions", result.Text);
+            Assert.Empty(result.Images);
+        }
+
+        using (var image = new MemoryStream([0x89, 0x50, 0x4E, 0x47]))
+        {
+            // Vision OCR transcribes text only — it cannot crop figures out of a photo.
+            var result = await Extractor.ExtractAsync(image, DocumentType.Image, "scan.png");
+            Assert.Equal(MarkerOcrProvider.Marker, result.Text);
+            Assert.Empty(result.Images);
+        }
+    }
+
+    [Fact]
+    public async Task ExtractAsync_DigitalPdfWithoutFigures_MatchesTextOnlyPath()
+    {
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-exam.pdf"));
+        using var stream = new MemoryStream(bytes);
+
+        var result = await Extractor.ExtractAsync(stream, DocumentType.Pdf, "sample-exam.pdf");
+
+        Assert.Contains("polymorphism", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[IMAGE:", result.Text);
+        Assert.Empty(result.Images);
+    }
+
+    /// <summary>PNG signature followed by deterministic filler, sized to order.</summary>
+    private static byte[] FakePng(int totalLength, byte seed = 0)
+    {
+        var bytes = new byte[totalLength];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(bytes, 0);
+        for (var i = 8; i < bytes.Length; i++) bytes[i] = (byte)((i + seed) % 251);
+        return bytes;
+    }
+
+    /// <summary>Builds an in-memory .docx: one paragraph per entry, optionally embedding an
+    /// image part referenced by an a:blip drawing inside that paragraph.</summary>
+    private static byte[] BuildDocx(params (string Text, byte[]? ImageBytes)[] paragraphs)
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            var body = new W.Body();
+            foreach (var (text, imageBytes) in paragraphs)
+            {
+                var paragraph = new W.Paragraph(new W.Run(new W.Text(text)));
+                if (imageBytes is not null)
+                {
+                    var part = main.AddImagePart("image/png");
+                    using (var image = new MemoryStream(imageBytes)) part.FeedData(image);
+                    // The wp:inline wrapper matters: without it the reopened SDK tree treats
+                    // the drawing's children as unknown elements and Descendants<Blip> is empty.
+                    paragraph.Append(new W.Run(new W.Drawing(
+                        new Wp.Inline(new A.Graphic(new A.GraphicData(
+                            new Pic.Picture(new Pic.BlipFill(new A.Blip { Embed = main.GetIdOfPart(part) }))))))));
+                }
+                body.Append(paragraph);
+            }
+            main.Document = new W.Document(body);
+            main.Document.Save();
+        }
+        return stream.ToArray();
     }
 }

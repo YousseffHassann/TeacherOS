@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.QuestionBank;
@@ -57,11 +58,16 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
           "lesson": "best guess or null",
           "topic": "best guess or null",
           "tags": ["short", "keywords"],
-          "choices": [{"text": "option text", "isCorrect": true|false}]
+          "choices": [{"text": "option text", "isCorrect": true|false}],
+          "imageMarkers": [figure marker numbers belonging to this question, e.g. 1]
         }]}
 
         Rules: choices is [] for non-choice questions. For MCQ, mark exactly the correct option(s)
         isCorrect=true and include all options. Preserve the original wording of each question.
+        The document text may contain figure markers like [IMAGE:1] — each marks where a
+        figure/diagram appeared in the source. When a figure belongs to a question, list its
+        number(s) in that question's "imageMarkers" array; do NOT copy the marker text into the
+        question or choice text. Use "imageMarkers": [] for questions with no figure.
         """;
 
     public async Task<QuestionExtractionResult> ExtractFromTextAsync(string documentText, CancellationToken ct = default)
@@ -157,7 +163,7 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
         return (envelope?.Questions ?? [])
             .Where(q => !string.IsNullOrWhiteSpace(q.Question))
             .Select(q => new ExtractedQuestionDto(
-                q.Question!.Trim(),
+                StripImageMarkers(q.Question!),
                 MapType(q.QuestionType),
                 MapDifficulty(q.Difficulty),
                 q.Marks is > 0 ? q.Marks.Value : 1,
@@ -170,13 +176,24 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 Clean(q.Topic),
                 (q.Tags ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Distinct().ToList(),
                 (q.Choices ?? [])
-                    .Where(c => !string.IsNullOrWhiteSpace(c.Text))
-                    .Select(c => new ExtractedChoiceDto(c.Text!.Trim(), c.IsCorrect))
-                    .ToList()))
+                    .Select(c => new ExtractedChoiceDto(StripImageMarkers(c.Text ?? string.Empty), c.IsCorrect))
+                    .Where(c => c.Text.Length > 0)
+                    .ToList(),
+                (q.ImageMarkers ?? []).Distinct().ToList()))
+            .Where(dto => dto.QuestionText.Length > 0)
             .ToList();
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static readonly Regex ImageMarkerPattern = new(@"\[IMAGE:\d+\]", RegexOptions.Compiled);
+    private static readonly Regex DoubledSpaces = new(@" {2,}", RegexOptions.Compiled);
+
+    /// <summary>The model is told to reference figures via "imageMarkers", never inline — but a
+    /// marker it still echoes into question/choice text is stripped here so no [IMAGE:n]
+    /// artifact ever reaches teachers or students.</summary>
+    internal static string StripImageMarkers(string text) =>
+        DoubledSpaces.Replace(ImageMarkerPattern.Replace(text, " "), " ").Trim();
 
     internal static BankQuestionType MapType(string? raw) => Normalize(raw) switch
     {
@@ -239,6 +256,7 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
         [JsonPropertyName("topic")] public string? Topic { get; set; }
         [JsonPropertyName("tags")] public List<string>? Tags { get; set; }
         [JsonPropertyName("choices")] public List<ExtractionChoice>? Choices { get; set; }
+        [JsonPropertyName("imageMarkers")] public List<int>? ImageMarkers { get; set; }
     }
 
     private sealed class ExtractionChoice

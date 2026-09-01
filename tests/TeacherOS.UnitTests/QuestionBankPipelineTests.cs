@@ -35,6 +35,23 @@ public sealed class ThrowingOcrProvider : IOcrProvider
         throw new InvalidOperationException("OCR failed.");
 }
 
+/// <summary>Extractor whose rich path yields two figures: marker 1 (which the stub extraction
+/// assigns to its MCQ via "imageMarkers":[1]) and marker 2, which no question ever claims —
+/// exercising both the attach path and the unclaimed-file cleanup.</summary>
+public sealed class ImageSupplyingExtractor : IDocumentTextExtractor
+{
+    public static readonly byte[] ClaimedPng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    public static readonly byte[] UnclaimedPng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9, 9];
+
+    public Task<string> ExtractTextAsync(Stream content, DocumentType documentType, string fileName, CancellationToken ct = default) =>
+        Task.FromResult("Q1. What does the figure show? [IMAGE:1]");
+
+    public Task<DocumentExtractionResult> ExtractAsync(Stream content, DocumentType documentType, string fileName, CancellationToken ct = default) =>
+        Task.FromResult(new DocumentExtractionResult(
+            "Q1. What does the figure show? [IMAGE:1] [IMAGE:2]",
+            [new ExtractedDocumentImage(1, ClaimedPng, ".png"), new ExtractedDocumentImage(2, UnclaimedPng, ".png")]));
+}
+
 public class QuestionBankPipelineTests : IDisposable
 {
     private readonly TestDb _db;
@@ -60,9 +77,12 @@ public class QuestionBankPipelineTests : IDisposable
         var currentUser = new FakeCurrentUser { TenantId = _tenantId };
         _semantic = new QuestionSemanticService(new StubEmbeddingProvider(), _db.Repo<Question>());
         _bank = new QuestionBankService(
-            _db.Repo<Question>(), _db.Repo<Topic>(), _db.Repo<Tag>(), _db.Repo<DocumentUpload>(),
-            _db.Repo<Subject>(), _storage, _db.UnitOfWork, currentUser,
-            new CreateQuestionRequestValidator(), _semantic, NullLogger<QuestionBankService>.Instance);
+            _db.Repo<Question>(), _db.Repo<QuestionImage>(), _db.Repo<Topic>(), _db.Repo<Tag>(),
+            _db.Repo<DocumentUpload>(), _db.Repo<Subject>(), _storage, new FakeStreamTokenService(),
+            new QuestionImageFileCleaner(
+                _db.Repo<QuestionImage>(), _db.Repo<TeacherOS.Domain.Assessments.ExamQuestionImage>(), _storage),
+            _db.UnitOfWork, currentUser, new CreateQuestionRequestValidator(), _semantic,
+            Options.Create(new AppOptions()), NullLogger<QuestionBankService>.Instance);
 
         _ingestion = Ingestion(new DocumentTextExtractor(new StubOcrProvider()));
     }
@@ -182,6 +202,52 @@ public class QuestionBankPipelineTests : IDisposable
         var reloaded = await _bank.GetDocumentAsync(doc.Id);
         Assert.Equal(DocumentProcessingStatus.Failed, reloaded.Status);
         Assert.Equal(DocumentProcessingStatus.Failed, _notifier.Updates[^1].Status);
+    }
+
+    [Fact]
+    public async Task Pipeline_ExtractorFigure_AttachesToFlaggedQuestion_AndUnclaimedFileIsRemoved()
+    {
+        var ingestion = Ingestion(new ImageSupplyingExtractor());
+        var doc = await UploadTextAsync("exam with a figure");
+
+        await ingestion.ProcessAsync(doc.Id);
+
+        var saved = await _db.Context.Questions.Include(q => q.Images)
+            .Where(q => q.DocumentUploadId == doc.Id).ToListAsync();
+        Assert.Equal(3, saved.Count); // stub counts unchanged
+
+        // Only the MCQ carries "imageMarkers":[1] in the stub output — it gets the row.
+        var mcq = saved.Single(q => q.QuestionType == BankQuestionType.Mcq);
+        var image = Assert.Single(mcq.Images);
+        Assert.StartsWith("question-images", image.StoragePath);
+        Assert.EndsWith(".png", image.StoragePath);
+        Assert.Equal(0, image.DisplayOrder);
+        Assert.True(_storage.Exists(image.StoragePath));
+        Assert.Equal(
+            ImageSupplyingExtractor.ClaimedPng,
+            await File.ReadAllBytesAsync(_storage.GetPhysicalPath(image.StoragePath)));
+        Assert.All(saved.Where(q => q.QuestionType != BankQuestionType.Mcq), q => Assert.Empty(q.Images));
+
+        // Marker 2 was stored during parsing but claimed by nobody — its file is cleaned up,
+        // leaving exactly the one claimed figure on disk.
+        Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "question-images")));
+    }
+
+    [Fact]
+    public async Task Pipeline_RerunWithFigures_ReplacesImageRows_AndLeavesNoOrphanedFiles()
+    {
+        var ingestion = Ingestion(new ImageSupplyingExtractor());
+        var doc = await UploadTextAsync("figure exam");
+
+        await ingestion.ProcessAsync(doc.Id);
+        await ingestion.ProcessAsync(doc.Id); // simulates a Hangfire retry / re-enqueue
+
+        // Idempotent for figures too: one row for the re-saved question, and the first
+        // run's file was ref-count-deleted once its row went away — no orphans pile up.
+        Assert.Equal(1, await _db.Context.QuestionImages.CountAsync());
+        var image = await _db.Context.QuestionImages.SingleAsync();
+        Assert.True(_storage.Exists(image.StoragePath));
+        Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "question-images")));
     }
 
     [Fact]

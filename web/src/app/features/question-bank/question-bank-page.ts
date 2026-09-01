@@ -1,9 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { QuestionBankApi, SubjectsApi } from '../../core/api.services';
+import { QuestionBankApi, SubjectsApi, mediaUrl } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import {
+  ApiProblem,
   BankQuestionType,
   PagedResult,
   QuestionDetail,
@@ -79,6 +81,7 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
                 <tr class="row" (click)="toggle(q.id)">
                   <td>
                     {{ q.questionText }}
+                    @if (q.imageCount > 0) { <span class="img-badge">🖼️ {{ q.imageCount }}</span> }
                     @if (q.tags.length) {
                       <div class="tags">@for (t of q.tags; track t) { <span class="tag">{{ t }}</span> }</div>
                     }
@@ -99,6 +102,24 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
                 @if (expanded() === q.id && detail(); as d) {
                   <tr class="detail-row">
                     <td colspan="6">
+                      @if (detailError()) { <div class="alert alert-danger">{{ detailError() }}</div> }
+                      <div class="q-images">
+                        @for (img of d.images; track img.id) {
+                          <div class="q-image-item">
+                            <img class="q-img" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" />
+                            <button class="btn btn-outline btn-small danger remove-img" type="button"
+                                    [attr.aria-label]="'qbank.form.removeImage' | t"
+                                    (click)="deleteImage(d, img.id)">×</button>
+                          </div>
+                        }
+                        @if (d.images.length < 4) {
+                          <label class="btn btn-outline btn-small file-btn">
+                            {{ 'qbank.form.addImage' | t }}
+                            <input type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif"
+                                   (change)="attachImage(d, $event)" />
+                          </label>
+                        }
+                      </div>
                       @if (d.choices.length) {
                         <ul class="choices">
                           @for (c of d.choices; track c.id) {
@@ -144,6 +165,14 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
     .rs-Approved { background: color-mix(in srgb, #16a34a 20%, transparent); }
     .rs-Rejected { background: color-mix(in srgb, #dc2626 20%, transparent); }
     .detail-row td { background: var(--surface-2, rgba(0,0,0,0.03)); }
+    .img-badge { font-size: 0.75rem; white-space: nowrap; margin-inline-start: 0.35rem; }
+    .q-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; margin: 0.3rem 0; }
+    .q-image-item { position: relative; }
+    .q-img { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+             border: 1px solid var(--line); border-radius: 8px; }
+    .q-image-item .remove-img { position: absolute; inset-block-start: 0.25rem; inset-inline-end: 0.25rem;
+                                background: var(--card, #fff); }
+    .file-btn { align-self: center; }
     .choices { margin: 0.3rem 0; padding-inline-start: 1.2rem; }
     .choices li.correct { font-weight: 700; }
     .choices li.correct::after { content: ' ✓'; color: #16a34a; }
@@ -166,6 +195,8 @@ export class QuestionBankPage implements OnInit {
   protected readonly semantic = signal(false);
   protected readonly expanded = signal<string | null>(null);
   protected readonly detail = signal<QuestionDetail | null>(null);
+  protected readonly detailError = signal<string | null>(null);
+  protected readonly mediaUrl = mediaUrl;
 
   protected search = '';
   protected subjectId = '';
@@ -221,7 +252,41 @@ export class QuestionBankPage implements OnInit {
     }
     this.expanded.set(id);
     this.detail.set(null);
+    this.detailError.set(null);
     this.api.get(id).subscribe((d) => this.detail.set(d));
+  }
+
+  protected attachImage(detail: QuestionDetail, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.detailError.set(null);
+    this.api.uploadImage(detail.id, file, null).subscribe({
+      next: () => this.refreshDetail(detail.id),
+      error: (response: HttpErrorResponse) => this.setDetailError(response),
+    });
+  }
+
+  protected deleteImage(detail: QuestionDetail, imageId: string): void {
+    this.detailError.set(null);
+    this.api.deleteImage(detail.id, imageId).subscribe({
+      next: () => this.refreshDetail(detail.id),
+      error: (response: HttpErrorResponse) => this.setDetailError(response),
+    });
+  }
+
+  /** Re-fetch the expanded detail and the list, so the row's image badge stays honest. */
+  private refreshDetail(id: string): void {
+    this.api.get(id).subscribe((d) => {
+      if (this.expanded() === id) this.detail.set(d);
+    });
+    this.load();
+  }
+
+  private setDetailError(response: HttpErrorResponse): void {
+    const problem = response.error as ApiProblem | null;
+    this.detailError.set(problem?.detail ?? problem?.title ?? 'Request failed.');
   }
 
   protected review(question: QuestionSummary, approve: boolean): void {

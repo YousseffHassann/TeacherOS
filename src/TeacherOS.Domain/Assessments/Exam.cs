@@ -59,6 +59,7 @@ public class ExamQuestion : BaseEntity
 
     public Exam? Exam { get; set; }
     public ICollection<ExamOption> Options { get; set; } = new List<ExamOption>();
+    public ICollection<ExamQuestionImage> Images { get; set; } = new List<ExamQuestionImage>();
 }
 
 public class ExamOption : BaseEntity
@@ -67,6 +68,23 @@ public class ExamOption : BaseEntity
     public required string OptionText { get; set; }
     public bool IsCorrect { get; set; }
     public int SortOrder { get; set; }
+}
+
+/// <summary>
+/// A figure snapshot on an exam question. The row is a copy (exam questions are frozen
+/// snapshots of bank questions), but the underlying FILE on disk is shared with the bank
+/// image it was copied from — file deletion is ref-counted by StoragePath.
+/// </summary>
+public class ExamQuestionImage : BaseEntity
+{
+    public Guid ExamQuestionId { get; set; }
+
+    /// <summary>Storage-relative path returned by <c>IFileStorage.SaveAsync</c> — never a public URL.</summary>
+    public required string StoragePath { get; set; }
+    public string? Caption { get; set; }
+    public int SortOrder { get; set; }
+
+    public ExamQuestion? ExamQuestion { get; set; }
 }
 
 public enum AttemptStatus

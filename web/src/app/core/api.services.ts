@@ -81,6 +81,7 @@ import {
   DocumentUpload,
   QuestionSummary,
   QuestionDetail,
+  QuestionImageInfo,
   QuestionSearchFilters,
   CreateQuestionPayload,
   GenerateExamRequest,
@@ -90,6 +91,13 @@ import {
   LessonComment,
   PayerPayments,
 } from './models';
+
+/** Media `url` values from the API (question images etc.) are host-relative tokened paths
+ *  ("/api/v1/.../stream?token=..."); prefix the API host so plain <img> tags can load them
+ *  (they bypass the auth interceptor — same approach as ProtectedPlayer's grant URLs). */
+export function mediaUrl(relative: string): string {
+  return environment.apiUrl.replace(/\/api\/v1$/, '') + relative;
+}
 
 export interface StudentParentLinkPayload {
   parentId: string | null;
@@ -577,6 +585,8 @@ export interface ExamQuestionPayload {
   correctAnswer: string | null;
   explanation: string | null;
   options: { optionText: string; isCorrect: boolean }[];
+  /** Figures to snapshot onto the question: existing exam image ids (echoed on edit) or bank image ids. */
+  imageIds?: string[];
 }
 
 export interface ExamPayload {
@@ -1113,6 +1123,17 @@ export class QuestionBankApi {
 
   review(id: string, approve: boolean): Observable<void> {
     return this.http.post<void>(`${this.questions}/${id}/review`, { approve });
+  }
+
+  uploadImage(questionId: string, file: File, caption: string | null): Observable<QuestionImageInfo> {
+    const form = new FormData();
+    form.append('file', file);
+    if (caption) form.append('caption', caption);
+    return this.http.post<QuestionImageInfo>(`${this.questions}/${questionId}/images`, form);
+  }
+
+  deleteImage(questionId: string, imageId: string): Observable<void> {
+    return this.http.delete<void>(`${this.questions}/${questionId}/images/${imageId}`);
   }
 }
 

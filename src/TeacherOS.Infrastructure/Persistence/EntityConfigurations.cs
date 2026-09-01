@@ -445,6 +445,7 @@ public class ExamQuestionConfiguration : IEntityTypeConfiguration<ExamQuestion>
         b.Property(x => x.Points).HasPrecision(9, 2);
         b.HasIndex(x => x.ExamId);
         b.HasMany(x => x.Options).WithOne().HasForeignKey(o => o.ExamQuestionId);
+        b.HasMany(x => x.Images).WithOne(i => i.ExamQuestion).HasForeignKey(i => i.ExamQuestionId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 
@@ -453,6 +454,16 @@ public class ExamOptionConfiguration : IEntityTypeConfiguration<ExamOption>
     public void Configure(EntityTypeBuilder<ExamOption> b)
     {
         b.Property(x => x.OptionText).HasMaxLength(1000);
+    }
+}
+
+public class ExamQuestionImageConfiguration : IEntityTypeConfiguration<ExamQuestionImage>
+{
+    public void Configure(EntityTypeBuilder<ExamQuestionImage> b)
+    {
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.Caption).HasMaxLength(500);
+        b.HasIndex(x => x.ExamQuestionId);
     }
 }
 

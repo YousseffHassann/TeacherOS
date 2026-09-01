@@ -30,12 +30,23 @@ public sealed class DocumentIngestionService(
         var document = await documents.GetByIdAsync(documentUploadId, ct)
             ?? throw new NotFoundException(nameof(DocumentUpload), documentUploadId);
 
+        // Figure files this run stores, keyed by their [IMAGE:n] marker. Ownership passes to
+        // the saved question rows on success; until then a failure must delete them so a
+        // crashed (or retried) pipeline never leaks storage.
+        var pendingImageFiles = new Dictionary<int, string>();
         try
         {
             await SetStatusAsync(document, DocumentProcessingStatus.Parsing, "Reading the document…", ct);
-            string text;
+            DocumentExtractionResult parsed;
             await using (var stream = File.OpenRead(fileStorage.GetPhysicalPath(document.StoragePath)))
-                text = await textExtractor.ExtractTextAsync(stream, document.DocumentType, document.FileName, ct);
+                parsed = await textExtractor.ExtractAsync(stream, document.DocumentType, document.FileName, ct);
+            var text = parsed.Text;
+
+            foreach (var image in parsed.Images)
+            {
+                using var imageContent = new MemoryStream(image.Content);
+                pendingImageFiles[image.Marker] = await fileStorage.SaveAsync("question-images", image.Extension, imageContent, ct);
+            }
 
             await SetStatusAsync(document, DocumentProcessingStatus.Extracting, "Extracting questions…", ct);
             var extraction = await extractionService.ExtractFromTextAsync(text, ct);
@@ -71,7 +82,30 @@ public sealed class DocumentIngestionService(
             await SetStatusAsync(document, DocumentProcessingStatus.Deduplicating, "Checking for duplicates…", ct);
             var screened = await semanticService.ScreenAsync(questions, embeddings, subjectId, document.Id, ct);
 
-            var result = await questionBank.SaveScreenedAsync(document.Id, screened, ct);
+            var result = await questionBank.SaveScreenedAsync(document.Id, screened, pendingImageFiles, ct);
+
+            // The save is committed: the rows own their files now. Hand ownership off BEFORE any
+            // further cleanup so no later throw can land in the catch blocks with claimed paths
+            // still pending (which would delete files committed rows reference).
+            // (Duplicates are not saved, so their markers don't count as claims.)
+            var claimedMarkers = screened
+                .Where(s => !s.IsDuplicate)
+                .SelectMany(s => s.Question.ImageMarkers)
+                .ToHashSet();
+            var unclaimedFiles = pendingImageFiles
+                .Where(kv => !claimedMarkers.Contains(kv.Key))
+                .Select(kv => kv.Value)
+                .ToList();
+            pendingImageFiles.Clear();
+
+            // A stored figure no saved question claimed would sit orphaned on disk — delete it,
+            // best-effort: an orphan is reaped by a later re-run, and cleanup must never fail a
+            // save that already committed.
+            foreach (var path in unclaimedFiles)
+            {
+                try { fileStorage.Delete(path); }
+                catch { /* best-effort cleanup */ }
+            }
 
             if (result.Saved == 0)
             {
@@ -94,6 +128,7 @@ public sealed class DocumentIngestionService(
             // would trigger the job's automatic retries, each re-running the whole pipeline and
             // burning more tokens against an already-spent quota. The teacher can re-run once it
             // resets (or once the bank pipeline is pointed at a provider with headroom).
+            DeletePendingImageFiles(pendingImageFiles);
             unitOfWork.DiscardChanges();
             var fresh = await documents.GetByIdAsync(documentUploadId, ct);
             if (fresh is not null)
@@ -104,12 +139,26 @@ public sealed class DocumentIngestionService(
             // Drop any half-saved batch so the failure-status write below (same DbContext)
             // doesn't re-flush entities from the save that just threw; then re-load the
             // document fresh to record the failure.
+            DeletePendingImageFiles(pendingImageFiles);
             unitOfWork.DiscardChanges();
             var fresh = await documents.GetByIdAsync(documentUploadId, ct);
             if (fresh is not null)
                 await SetStatusAsync(fresh, DocumentProcessingStatus.Failed, ex.Message, ct);
             throw;
         }
+    }
+
+    /// <summary>Deletes figure files whose ownership never passed to saved rows (the pipeline
+    /// failed before or during the save). Nothing references them yet, so plain deletes suffice;
+    /// cleanup must never mask the original failure.</summary>
+    private void DeletePendingImageFiles(Dictionary<int, string> pendingImageFiles)
+    {
+        foreach (var path in pendingImageFiles.Values)
+        {
+            try { fileStorage.Delete(path); }
+            catch { /* best-effort cleanup */ }
+        }
+        pendingImageFiles.Clear();
     }
 
     private async Task SetStatusAsync(DocumentUpload document, DocumentProcessingStatus status, string? detail, CancellationToken ct)

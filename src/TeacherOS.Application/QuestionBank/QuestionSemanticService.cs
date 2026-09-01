@@ -93,6 +93,7 @@ public sealed class QuestionSemanticService(
                 q.Id, q.Embedding, q.QuestionText, q.QuestionType, q.Difficulty, q.Marks, q.ReviewStatus,
                 q.SubjectId, SubjectName = q.Subject!.Name, TopicName = q.Topic!.Name,
                 Tags = q.Tags.Select(t => t.Tag!.Name).ToList(),
+                ImageCount = q.Images.Count,
             })
             .ToListAsync(ct);
 
@@ -103,7 +104,7 @@ public sealed class QuestionSemanticService(
             .Select(x => new QuestionSummaryDto(
                 x.Candidate.Id, x.Candidate.QuestionText, x.Candidate.QuestionType, x.Candidate.Difficulty,
                 x.Candidate.Marks, x.Candidate.ReviewStatus, x.Candidate.SubjectId, x.Candidate.SubjectName,
-                x.Candidate.TopicName, x.Candidate.Tags))
+                x.Candidate.TopicName, x.Candidate.Tags, x.Candidate.ImageCount))
             .ToList();
 
         return new PagedResult<QuestionSummaryDto>(ranked, 1, topK, ranked.Count);

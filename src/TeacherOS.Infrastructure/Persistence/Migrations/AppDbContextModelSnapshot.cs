@@ -17,7 +17,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -723,6 +723,34 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExamId");
 
                     b.ToTable("ExamQuestions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestionImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ExamQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExamQuestionId");
+
+                    b.ToTable("ExamQuestionImages");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Attendance.AttendanceRecord", b =>
@@ -3365,6 +3393,17 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Navigation("Exam");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestionImage", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Assessments.ExamQuestion", "ExamQuestion")
+                        .WithMany("Images")
+                        .HasForeignKey("ExamQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ExamQuestion");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Attendance.AttendanceRecord", b =>
                 {
                     b.HasOne("TeacherOS.Domain.Attendance.AttendanceSession", "Session")
@@ -3831,6 +3870,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestion", b =>
                 {
+                    b.Navigation("Images");
+
                     b.Navigation("Options");
                 });
 

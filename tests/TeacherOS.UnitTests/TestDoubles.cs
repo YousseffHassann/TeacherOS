@@ -175,6 +175,51 @@ public sealed class FakeNotificationDispatcher : TeacherOS.Application.Notificat
     }
 }
 
+/// <summary>In-memory <see cref="IFileStorage"/>: no disk, records deletions for assertions.</summary>
+public sealed class FakeFileStorage : IFileStorage
+{
+    public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
+    public List<string> Deleted { get; } = [];
+
+    public async Task<string> SaveAsync(string category, string extension, Stream content, CancellationToken ct = default)
+    {
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        var path = $"{category}/{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+        Files[path] = buffer.ToArray();
+        return path;
+    }
+
+    public string GetPhysicalPath(string storedPath) => "/fake-storage/" + storedPath;
+    public Stream OpenRead(string storedPath) => new MemoryStream(Files[storedPath]);
+    public bool Exists(string storedPath) => Files.ContainsKey(storedPath);
+
+    public void Delete(string storedPath)
+    {
+        Files.Remove(storedPath);
+        Deleted.Add(storedPath);
+    }
+}
+
+/// <summary>Deterministic stream tokens: "tok-{resourceId:N}" validates only for that resource.</summary>
+public sealed class FakeStreamTokenService : IStreamTokenService
+{
+    public List<(Guid ResourceId, Guid UserId, TimeSpan Lifetime)> Issued { get; } = [];
+
+    public string Issue(Guid resourceId, Guid userId, TimeSpan lifetime)
+    {
+        Issued.Add((resourceId, userId, lifetime));
+        return TokenFor(resourceId);
+    }
+
+    public StreamTokenValidation Validate(string token, Guid resourceId) =>
+        token == TokenFor(resourceId)
+            ? new StreamTokenValidation(true, Guid.NewGuid(), null)
+            : new StreamTokenValidation(false, null, "Stream token is invalid.");
+
+    public static string TokenFor(Guid resourceId) => $"tok-{resourceId:N}";
+}
+
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>
 public sealed class TestDb : IDisposable
 {

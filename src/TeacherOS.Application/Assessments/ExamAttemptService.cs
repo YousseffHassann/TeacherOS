@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Notifications;
+using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -13,7 +15,7 @@ namespace TeacherOS.Application.Assessments;
 // --- Student-facing shapes (never expose correct answers) ---
 
 public sealed record TakeOptionDto(Guid Id, string OptionText);
-public sealed record TakeQuestionDto(Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder, IReadOnlyList<TakeOptionDto> Options);
+public sealed record TakeQuestionDto(Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder, IReadOnlyList<TakeOptionDto> Options, IReadOnlyList<QuestionImageDto> Images);
 public sealed record AttemptDto(
     Guid AttemptId, Guid ExamId, string ExamTitle, int DurationMinutes,
     DateTime StartedAtUtc, DateTime DeadlineUtc, IReadOnlyList<TakeQuestionDto> Questions);
@@ -38,7 +40,8 @@ public sealed record ExamResultsDto(
 public sealed record AnswerReviewDto(
     Guid QuestionId, QuestionType QuestionType, string QuestionText, decimal Points,
     string? AnswerText, Guid? SelectedOptionId, string? SelectedOptionText,
-    bool? IsCorrect, decimal? AwardedPoints, string? TeacherComment, string? CorrectAnswer);
+    bool? IsCorrect, decimal? AwardedPoints, string? TeacherComment, string? CorrectAnswer,
+    IReadOnlyList<QuestionImageDto> Images);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -67,14 +70,20 @@ public sealed class ExamAttemptService(
     IRepository<GroupStudent> enrollments,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
+    IStreamTokenService streamTokens,
     ILessonGateService lessonGates,
     INotificationService notificationService,
-    IClock clock) : IExamAttemptService
+    IClock clock,
+    IOptions<AppOptions> appOptions) : IExamAttemptService
 {
+    // Same lifetime as lesson-file grants (App:LessonGrantHours, default 24h, floor 1h).
+    private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
+
     public async Task<AttemptDto> StartAsync(Guid examId, CancellationToken ct = default)
     {
         var exam = await exams.Query()
             .Include(e => e.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
+            .Include(e => e.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Images.OrderBy(i => i.SortOrder))
             .FirstOrDefaultAsync(e => e.Id == examId, ct)
             ?? throw new NotFoundException(nameof(Exam), examId);
 
@@ -145,7 +154,10 @@ public sealed class ExamAttemptService(
             Deadline(exam, attempt),
             shuffledQuestions.Select(q => new TakeQuestionDto(
                 q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
-                q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList())).ToList());
+                q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList(),
+                // Sanitized like the rest of the shape: id/caption/tokened url only.
+                q.Images.OrderBy(i => i.SortOrder)
+                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList())).ToList());
     }
 
     public async Task<AttemptResultDto> SubmitAsync(Guid examId, SubmitAttemptRequest request, CancellationToken ct = default)
@@ -252,6 +264,7 @@ public sealed class ExamAttemptService(
         var attempt = await attempts.Query()
             .Include(a => a.Student)
             .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Options)
+            .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Images)
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
 
@@ -297,6 +310,7 @@ public sealed class ExamAttemptService(
             .Include(a => a.Student)
             .Include(a => a.Exam!).ThenInclude(e => e.Questions)
             .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Options)
+            .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Images)
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
 
@@ -390,7 +404,7 @@ public sealed class ExamAttemptService(
         return student;
     }
 
-    private static AttemptReviewDto ToReview(ExamAttempt attempt) => new(
+    private AttemptReviewDto ToReview(ExamAttempt attempt) => new(
         new AttemptSummaryDto(
             attempt.Id, attempt.StudentId, attempt.Student!.FullName, attempt.Student.FullNameAr,
             attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore),
@@ -400,8 +414,20 @@ public sealed class ExamAttemptService(
                 a.ExamQuestionId, a.Question!.QuestionType, a.Question.QuestionText, a.Question.Points,
                 a.AnswerText, a.SelectedOptionId,
                 a.Question.Options.FirstOrDefault(o => o.Id == a.SelectedOptionId)?.OptionText,
-                a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question)))
+                a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question),
+                a.Question.Images.OrderBy(i => i.SortOrder)
+                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList()))
             .ToList());
+
+    /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the
+    /// CURRENT user — the storage path itself never appears in any DTO.</summary>
+    private QuestionImageDto BuildImageDto(Guid imageId, string? caption, int sortOrder)
+    {
+        var token = streamTokens.Issue(imageId, currentUser.UserId ?? Guid.Empty, GrantLifetime);
+        return new QuestionImageDto(
+            imageId, caption, sortOrder,
+            $"/api/v1/exams/question-images/{imageId}/stream?token={Uri.EscapeDataString(token)}");
+    }
 
     private static string? CorrectAnswerText(ExamQuestion question) =>
         question.QuestionType == QuestionType.Mcq

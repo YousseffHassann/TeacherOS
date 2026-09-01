@@ -69,6 +69,48 @@ public class QuestionExtractionServiceTests
 
         Assert.Equal(BankQuestionType.TrueFalse, result.Questions[1].QuestionType);
         Assert.Equal("true", result.Questions[1].CorrectAnswer);
+
+        // The stub flags its MCQ with figure marker 1; the others carry none.
+        Assert.Equal(new[] { 1 }, mcq.ImageMarkers);
+        Assert.Empty(result.Questions[1].ImageMarkers);
+        Assert.Empty(result.Questions[2].ImageMarkers);
+    }
+
+    [Fact]
+    public void ParseExtractionJson_MapsImageMarkers_DistinctAndOrderPreserving()
+    {
+        const string json = """
+            {"questions":[
+              {"question":"Which organelle is shown?","questionType":"MCQ","imageMarkers":[2,2,1],"choices":[{"text":"Nucleus","isCorrect":true},{"text":"Ribosome","isCorrect":false}]},
+              {"question":"No figure here.","questionType":"Essay"}
+            ]}
+            """;
+
+        var questions = QuestionExtractionService.ParseExtractionJson(json);
+
+        Assert.Equal(new[] { 2, 1 }, questions[0].ImageMarkers); // deduped, original order kept
+        Assert.Empty(questions[1].ImageMarkers);                 // absent field → empty list
+    }
+
+    [Fact]
+    public void ParseExtractionJson_StripsResidualMarkerText_FromQuestionAndChoices()
+    {
+        // The model is told to use "imageMarkers" — but if it still echoes the marker text
+        // inline, it must be stripped so students never see [IMAGE:n] artifacts.
+        const string json = """
+            {"questions":[
+              {"question":"[IMAGE:1] Look at the figure. [IMAGE:2] What does it show?","questionType":"MCQ","imageMarkers":[1,2],
+               "choices":[{"text":"A cell [IMAGE:1]","isCorrect":true},{"text":"A wall","isCorrect":false},{"text":"[IMAGE:2]","isCorrect":false}]}
+            ]}
+            """;
+
+        var question = Assert.Single(QuestionExtractionService.ParseExtractionJson(json));
+
+        Assert.Equal("Look at the figure. What does it show?", question.QuestionText); // no doubled spaces left
+        Assert.Equal(new[] { 1, 2 }, question.ImageMarkers);
+        Assert.Equal(2, question.Choices.Count); // the marker-only choice is dropped entirely
+        Assert.Equal("A cell", question.Choices[0].Text);
+        Assert.Equal("A wall", question.Choices[1].Text);
     }
 
     [Fact]
