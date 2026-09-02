@@ -621,6 +621,21 @@ export class ExamsApi {
     return this.http.post<Exam>(this.base, payload);
   }
 
+  uploadQuestionImage(
+    examId: string,
+    questionId: string,
+    file: File,
+    caption: string | null,
+  ): Observable<QuestionImageInfo> {
+    const form = new FormData();
+    form.append('file', file);
+    if (caption) form.append('caption', caption);
+    return this.http.post<QuestionImageInfo>(
+      `${this.base}/${examId}/questions/${questionId}/images`,
+      form,
+    );
+  }
+
   generateFromBank(request: GenerateExamRequest): Observable<Exam> {
     return this.http.post<Exam>(`${this.base}/generate`, request);
   }
