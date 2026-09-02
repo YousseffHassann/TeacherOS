@@ -70,6 +70,10 @@ public interface IExamService
     Task<ExamDto> UpdateAsync(Guid id, ExamPayload payload, CancellationToken ct = default);
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>Uploads a figure (circuit, diagram, anatomy…) directly onto a saved exam
+    /// question. Frozen once the exam has attempts, like every other question edit.</summary>
+    Task<QuestionImageDto> AddQuestionImageAsync(Guid examId, Guid questionId, FileUpload upload, string? caption, CancellationToken ct = default);
+
     /// <summary>Resolves an exam-image stream request authorized by a token (img elements can't send JWTs).</summary>
     Task<ResourceStream> OpenQuestionImageStreamAsync(Guid imageId, string token, CancellationToken ct = default);
 }
@@ -96,6 +100,8 @@ public sealed class ExamService(
     private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
 
     private const int MaxImagesPerQuestion = 4;
+    private const long MaxImageBytes = 5 * 1024 * 1024;
+    private const int MaxImageCaption = 500;
 
     /// <summary>Allowed image types with their trusted content types (never the client's header).</summary>
     private static readonly Dictionary<string, string> ImageContentTypes =
@@ -250,6 +256,69 @@ public sealed class ExamService(
 
         foreach (var path in imageRows.Select(i => i.StoragePath).Distinct())
             await imageFileCleaner.DeleteFileIfUnreferencedAsync(path, ct);
+    }
+
+    public async Task<QuestionImageDto> AddQuestionImageAsync(
+        Guid examId, Guid questionId, FileUpload upload, string? caption, CancellationToken ct = default)
+    {
+        // ExamQuestion is not tenant-owned: the tenant-filtered exam query is the authorization
+        // here, and the question must belong to that exam.
+        if (!await exams.Query().AnyAsync(e => e.Id == examId, ct))
+            throw new NotFoundException(nameof(Exam), examId);
+        var question = await questions.Query()
+            .Include(q => q.Images)
+            .FirstOrDefaultAsync(q => q.Id == questionId && q.ExamId == examId, ct)
+            ?? throw new NotFoundException(nameof(ExamQuestion), questionId);
+
+        // A new figure changes what students answer against — frozen with the rest of the
+        // question once anyone has attempted the exam (same rule as UpdateAsync).
+        if (await attempts.Query().AnyAsync(a => a.ExamId == examId, ct))
+            throw new ConflictException(ValidationMessages.L(
+                "Questions cannot be changed after students have started the exam.",
+                "لا يمكن تعديل الأسئلة بعد أن بدأ الطلاب الامتحان."));
+
+        var extension = Path.GetExtension(upload.FileName);
+        if (string.IsNullOrEmpty(extension) || !ImageContentTypes.ContainsKey(extension))
+            throw new ConflictException(ValidationMessages.L(
+                $"File type '{extension}' is not allowed for question images.",
+                $"نوع الملف '{extension}' غير مسموح به في صور الأسئلة."));
+        if (upload.Length <= 0 || upload.Length > MaxImageBytes)
+            throw new ConflictException(ValidationMessages.L(
+                "Image is empty or exceeds the 5 MB limit.",
+                "الصورة فارغة أو تتجاوز الحد الأقصى 5 ميجابايت."));
+        if (question.Images.Count >= MaxImagesPerQuestion)
+            throw new ConflictException(ValidationMessages.L(
+                $"A question can have at most {MaxImagesPerQuestion} images.",
+                $"يمكن أن يحمل السؤال {MaxImagesPerQuestion} صور كحد أقصى."));
+
+        var trimmedCaption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
+        if (trimmedCaption is { Length: > MaxImageCaption })
+            throw new ConflictException(ValidationMessages.L(
+                $"The caption must be at most {MaxImageCaption} characters.",
+                $"يجب ألا يتجاوز التعليق {MaxImageCaption} حرف."));
+
+        var storedPath = await fileStorage.SaveAsync("question-images", extension, upload.Content, ct);
+
+        var image = new ExamQuestionImage
+        {
+            ExamQuestionId = question.Id,
+            StoragePath = storedPath,
+            Caption = trimmedCaption,
+            SortOrder = (question.Images.Count == 0 ? 0 : question.Images.Max(i => i.SortOrder)) + 1,
+        };
+        try
+        {
+            await questionImages.AddAsync(image, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // The file is already on disk but no row references it; delete it so a failed
+            // or cancelled save never leaks storage.
+            fileStorage.Delete(storedPath);
+            throw;
+        }
+        return BuildImageDto(image.Id, image.Caption, image.SortOrder);
     }
 
     /// <summary>A payload image id resolved to the figure it snapshots (see <see cref="ResolveImageIdsAsync"/>).</summary>

@@ -2,12 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { concatMap, from, map } from 'rxjs';
 import { CoursesApi, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
+import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
   AssessmentStatus,
   Course,
+  Exam,
   Group,
   LessonListItem,
   QuestionImageInfo,
@@ -19,6 +21,12 @@ interface OptionDraft {
   isCorrect: boolean;
 }
 
+/** A figure picked in the builder but not uploaded yet (uploads run after the exam is saved). */
+interface PendingImage {
+  file: File;
+  preview: string;
+}
+
 interface QuestionDraft {
   questionType: QuestionType;
   questionText: string;
@@ -26,10 +34,14 @@ interface QuestionDraft {
   correctAnswer: string | null;
   explanation: string | null;
   options: OptionDraft[];
-  /** Snapshot figures already on the exam question; removing one just drops the reference
-   *  (images are attached in the question bank, not here). */
+  /** Figures already saved on the exam question; removing one just drops the reference. */
   images: QuestionImageInfo[];
+  /** Figures picked here, uploaded question-by-question once the exam is saved. */
+  pendingImages: PendingImage[];
 }
+
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
 
 /** Exam builder: template-driven drafts keep the dynamic question list simple. */
 @Component({
@@ -148,7 +160,7 @@ interface QuestionDraft {
             </button>
           </div>
 
-          @if (q.images.length) {
+          @if (q.images.length || q.pendingImages.length) {
             <div class="q-images">
               @for (img of q.images; track img.id; let ii = $index) {
                 <div class="q-image-item">
@@ -158,10 +170,26 @@ interface QuestionDraft {
                           (click)="removeImage(q, ii)">×</button>
                 </div>
               }
+              @for (pending of q.pendingImages; track $index; let pi = $index) {
+                <div class="q-image-item pending">
+                  <img [src]="pending.preview" alt="" />
+                  <button class="btn btn-outline btn-small danger remove-img" type="button"
+                          [attr.aria-label]="'qbank.form.removeImage' | t"
+                          (click)="removePendingImage(q, pi)">×</button>
+                </div>
+              }
             </div>
           }
 
           <textarea rows="2" [(ngModel)]="q.questionText" [placeholder]="'exams.questionText' | t"></textarea>
+
+          @if (q.images.length + q.pendingImages.length < maxImages) {
+            <label class="btn btn-outline btn-small add-image">
+              🖼️ {{ 'qbank.form.addImage' | t }}
+              <input type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif"
+                     (change)="onImagePicked(q, $event)" />
+            </label>
+          }
 
           @switch (q.questionType) {
             @case ('Mcq') {
@@ -228,6 +256,8 @@ interface QuestionDraft {
                         border: 1px solid var(--line); border-radius: 8px; }
     .q-image-item .remove-img { position: absolute; inset-block-start: 0.25rem; inset-inline-end: 0.25rem;
                                 background: var(--card, #fff); }
+    .q-image-item.pending img { opacity: 0.75; border-style: dashed; }
+    .add-image { justify-self: start; cursor: pointer; }
     .inline { margin: 0; }
     .small { font-size: 0.8rem; }
     .save-row { max-width: 780px; display: flex; justify-content: flex-end; margin-top: 0.5rem; }
@@ -241,8 +271,14 @@ export class ExamFormPage {
   private readonly groupsApi = inject(GroupsApi);
   private readonly lessonsApi = inject(LessonsApi);
   private readonly router = inject(Router);
+  private readonly i18n = inject(I18n);
 
   protected readonly mediaUrl = mediaUrl;
+  protected readonly maxImages = MAX_IMAGES;
+
+  /** Set once a create succeeds, so re-submitting (e.g. after a failed image upload)
+   *  updates the same exam instead of creating a duplicate. */
+  private savedExamId: string | null = null;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly courses = signal<Course[]>([]);
@@ -311,6 +347,7 @@ export class ExamFormPage {
           explanation: q.explanation,
           options: q.options.map((o) => ({ optionText: o.optionText, isCorrect: o.isCorrect })),
           images: q.images,
+          pendingImages: [],
         })));
       });
       this.api.results(examId).subscribe((r) => this.frozen.set(r.attemptCount > 0));
@@ -345,6 +382,7 @@ export class ExamFormPage {
           { optionText: '', isCorrect: false },
         ],
         images: [],
+        pendingImages: [],
       },
     ]);
   }
@@ -370,6 +408,28 @@ export class ExamFormPage {
 
   removeImage(question: QuestionDraft, imageIndex: number): void {
     question.images = question.images.filter((_, i) => i !== imageIndex);
+  }
+
+  onImagePicked(question: QuestionDraft, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || question.images.length + question.pendingImages.length >= MAX_IMAGES) return;
+    if (file.size > MAX_IMAGE_BYTES) {
+      this.error.set(this.i18n.t('qbank.imageTooLarge'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      question.pendingImages = [...question.pendingImages, { file, preview: reader.result as string }];
+      // FileReader resolves outside any template event, so poke the signal for zoneless CD.
+      this.questions.update((list) => [...list]);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  removePendingImage(question: QuestionDraft, index: number): void {
+    question.pendingImages = question.pendingImages.filter((_, i) => i !== index);
   }
 
   submit(): void {
@@ -398,10 +458,14 @@ export class ExamFormPage {
         imageIds: q.images.map((img) => img.id),
       })),
     };
-    const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);
+    const targetId = this.id() ?? this.savedExamId;
+    const request = targetId ? this.api.update(targetId, payload) : this.api.create(payload);
 
     request.subscribe({
-      next: (exam) => void this.router.navigate(['/exams', exam.id, 'results']),
+      next: (exam) => {
+        this.savedExamId = exam.id;
+        this.uploadPendingImagesThenLeave(exam);
+      },
       error: (response: HttpErrorResponse) => {
         const problem = response.error as ApiProblem | null;
         const fieldError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : null;
@@ -409,5 +473,38 @@ export class ExamFormPage {
         this.saving.set(false);
       },
     });
+  }
+
+  /** The exam is saved; drafts and the response questions are index-aligned (payload order
+   *  becomes sortOrder). Upload each question's pending figures sequentially, then leave.
+   *  Every success moves the figure from pending into the draft's saved images, so a retry —
+   *  or a later full re-save, which echoes saved image ids — never re-uploads or loses one. */
+  private uploadPendingImagesThenLeave(exam: Exam): void {
+    const uploads = this.questions().flatMap((draft, qi) => {
+      const saved = exam.questions[qi];
+      return saved ? draft.pendingImages.map((pending) => ({ draft, pending, questionId: saved.id })) : [];
+    });
+    if (uploads.length === 0) {
+      void this.router.navigate(['/exams', exam.id, 'results']);
+      return;
+    }
+    from(uploads)
+      .pipe(concatMap((u) =>
+        this.api.uploadQuestionImage(exam.id, u.questionId, u.pending.file, null)
+          .pipe(map((info) => ({ u, info })))))
+      .subscribe({
+        next: ({ u, info }) => {
+          u.draft.pendingImages = u.draft.pendingImages.filter((p) => p !== u.pending);
+          u.draft.images = [...u.draft.images, info];
+          this.questions.update((list) => [...list]);
+        },
+        complete: () => void this.router.navigate(['/exams', exam.id, 'results']),
+        error: (response: HttpErrorResponse) => {
+          const problem = response.error as ApiProblem | null;
+          const detail = problem?.detail ?? problem?.title;
+          this.error.set(this.i18n.t('exams.imageUploadFailed') + (detail ? ` ${detail}` : ''));
+          this.saving.set(false);
+        },
+      });
   }
 }

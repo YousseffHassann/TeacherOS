@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.QuestionBank;
@@ -191,6 +192,95 @@ public class ExamServiceTests : IDisposable
 
         Assert.Equal(0, _db.Context.ExamQuestionImages.Count());
         Assert.False(_storage.Exists(path));
+    }
+
+    private static FileUpload Upload(string fileName = "circuit.png", long? length = null, int bytes = 128) =>
+        new(new MemoryStream(new byte[bytes]), fileName, "image/png", length ?? bytes);
+
+    [Fact]
+    public async Task AddQuestionImage_StoresFileAndRow_ReturnsTokenedUrl()
+    {
+        var created = await _service.CreateAsync(Payload(TrueFalse("q")));
+        var questionId = created.Questions.Single().Id;
+
+        var dto = await _service.AddQuestionImageAsync(created.Id, questionId, Upload(), "  The circuit  ");
+
+        Assert.Equal("The circuit", dto.Caption); // trimmed
+        Assert.Equal(1, dto.DisplayOrder);
+        Assert.Equal(
+            $"/api/v1/exams/question-images/{dto.Id}/stream?token={FakeStreamTokenService.TokenFor(dto.Id)}",
+            dto.Url);
+
+        var row = Assert.Single(_db.Context.ExamQuestionImages.ToList());
+        Assert.Equal(dto.Id, row.Id);
+        Assert.Equal(questionId, row.ExamQuestionId);
+        Assert.StartsWith("question-images/", row.StoragePath);
+        Assert.True(_storage.Exists(row.StoragePath));
+
+        // A second figure appends after the first.
+        var second = await _service.AddQuestionImageAsync(created.Id, questionId, Upload("gates.jpg"), null);
+        Assert.Equal(2, second.DisplayOrder);
+    }
+
+    [Fact]
+    public async Task AddQuestionImage_AfterAnAttempt_IsFrozen()
+    {
+        var created = await _service.CreateAsync(Payload(TrueFalse("q")));
+        var questionId = created.Questions.Single().Id;
+        _db.Context.Add(new ExamAttempt
+        {
+            TenantId = _tenantId, ExamId = created.Id, StudentId = Guid.NewGuid(),
+            StartedAtUtc = new DateTime(2026, 7, 31, 3, 0, 0, DateTimeKind.Utc)
+        });
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddQuestionImageAsync(created.Id, questionId, Upload(), null));
+        Assert.Equal(0, _db.Context.ExamQuestionImages.Count());
+    }
+
+    [Fact]
+    public async Task AddQuestionImage_BadExtensionSizeOrCap_Throws()
+    {
+        var created = await _service.CreateAsync(Payload(TrueFalse("q")));
+        var questionId = created.Questions.Single().Id;
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddQuestionImageAsync(created.Id, questionId, Upload("payload.svg"), null));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddQuestionImageAsync(created.Id, questionId, Upload(length: 0), null));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddQuestionImageAsync(created.Id, questionId, Upload(length: 5 * 1024 * 1024 + 1), null));
+
+        for (var i = 0; i < 4; i++)
+            await _service.AddQuestionImageAsync(created.Id, questionId, Upload($"f{i}.png"), null);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddQuestionImageAsync(created.Id, questionId, Upload("one-too-many.png"), null));
+    }
+
+    [Fact]
+    public async Task AddQuestionImage_WrongExamOrForeignTenant_Throws()
+    {
+        var created = await _service.CreateAsync(Payload(TrueFalse("q")));
+        var questionId = created.Questions.Single().Id;
+        var other = await _service.CreateAsync(Payload(TrueFalse("other")));
+
+        // The question must belong to the addressed exam…
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.AddQuestionImageAsync(other.Id, questionId, Upload(), null));
+
+        // …and a foreign tenant's exam is invisible through the filtered exam query.
+        var foreign = new Exam { TenantId = Guid.NewGuid(), CourseId = _course.Id, Title = "Foreign" };
+        var foreignQuestion = new ExamQuestion
+        {
+            ExamId = foreign.Id, QuestionType = QuestionType.TrueFalse,
+            QuestionText = "fq", CorrectAnswer = "true", SortOrder = 1
+        };
+        foreign.Questions.Add(foreignQuestion);
+        _db.Context.Add(foreign);
+        _db.Context.SaveChanges();
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.AddQuestionImageAsync(foreign.Id, foreignQuestion.Id, Upload(), null));
     }
 
     public void Dispose() => _db.Dispose();
