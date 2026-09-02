@@ -40,6 +40,10 @@ public sealed class AiOptions
     public string Provider { get; set; } = "Auto";
     /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY env variables over putting the key here.</summary>
     public string? ApiKey { get; set; }
+    /// <summary>Several keys for this same provider config. Each becomes its own failover
+    /// candidate (a spent quota on one rolls over to the next), so adding a key is one line here
+    /// instead of a duplicated entry under Fallbacks. When ApiKey is also set it is tried first.</summary>
+    public List<string>? ApiKeys { get; set; }
     public string Model { get; set; } = "claude-opus-4-8";
     /// <summary>Optional OpenAI-compatible endpoint (Groq, OpenRouter, Mistral…).
     /// Null/empty = api.openai.com. Set Model to a name that host serves.</summary>
@@ -53,9 +57,10 @@ public sealed class AiOptions
     public string? EmbeddingApiKey { get; set; }
 
     /// <summary>Ordered failover providers tried when the primary is down or its quota is spent.
-    /// Each entry is a full provider config (Provider/ApiKey/Model/BaseUrl/EmbeddingModel/…), so a
-    /// chain can mix keys and vendors freely (e.g. Gemini → a second Gemini key → Groq). Nested
-    /// Fallbacks on these entries are ignored — failover is a single level deep.</summary>
+    /// Each entry is a full provider config (Provider/ApiKey(s)/Model/BaseUrl/EmbeddingModel/…), so
+    /// a chain can mix vendors freely (e.g. Gemini → Groq); for several keys of the SAME provider
+    /// prefer one entry with ApiKeys over duplicated entries here. Nested Fallbacks on these
+    /// entries are ignored — failover is a single level deep.</summary>
     public List<AiOptions>? Fallbacks { get; set; }
 
     public string? ResolveEmbeddingApiKey()
@@ -70,9 +75,37 @@ public sealed class AiOptions
 
     public string? ResolveApiKey() =>
         !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey
-        : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+        : ApiKeys?.FirstOrDefault(k => !string.IsNullOrWhiteSpace(k))
+            ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
             ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY")
             ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+
+    /// <summary>
+    /// This entry as concrete single-key candidates for the failover rotation: one copy per
+    /// configured key (ApiKey first when set, then each ApiKeys entry; blanks and duplicates
+    /// dropped). With at most one key it returns this instance unchanged, so env-var key
+    /// resolution keeps working. Fallbacks are never carried onto the copies — expanding the
+    /// chain is the caller's job.
+    /// </summary>
+    public IReadOnlyList<AiOptions> ExpandApiKeys()
+    {
+        var keys = new List<string>();
+        if (!string.IsNullOrWhiteSpace(ApiKey)) keys.Add(ApiKey);
+        foreach (var key in ApiKeys ?? [])
+            if (!string.IsNullOrWhiteSpace(key) && !keys.Contains(key))
+                keys.Add(key);
+
+        if (keys.Count <= 1) return [this];
+        return keys.Select(key => new AiOptions
+        {
+            Provider = Provider,
+            ApiKey = key,
+            Model = Model,
+            BaseUrl = BaseUrl,
+            EmbeddingModel = EmbeddingModel,
+            EmbeddingApiKey = EmbeddingApiKey,
+        }).ToList();
+    }
 
     /// <summary>The concrete provider to use: the explicit setting, or inferred from the key
     /// ("anthropic"/"openai"/"gemini"), or "stub" when no key is configured.</summary>
