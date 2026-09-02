@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Assessments;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
@@ -24,9 +26,14 @@ public class ExamGenerationServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         var currentUser = new FakeCurrentUser { TenantId = _tenantId };
+        var storage = new FakeFileStorage();
         var examService = new ExamService(
-            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<Course>(), _db.Repo<ExamAttempt>(),
-            _db.UnitOfWork, currentUser, new ExamPayloadValidator());
+            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
+            _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
+            _db.Repo<Question>(),
+            new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), storage),
+            storage, new FakeStreamTokenService(),
+            _db.UnitOfWork, currentUser, new ExamPayloadValidator(), Options.Create(new AppOptions()));
         _service = new ExamGenerationService(_db.Repo<Question>(), examService, new GenerateExamRequestValidator());
     }
 
@@ -90,6 +97,48 @@ public class ExamGenerationServiceTests : IDisposable
         var exam = await _service.GenerateAsync(Request(total: 10)); // asks for more than approved
 
         Assert.Single(exam.Questions); // only the one approved question
+    }
+
+    [Fact]
+    public async Task Generate_CopiesBankQuestionImages()
+    {
+        var question = Add(BankQuestionType.Mcq, QuestionDifficulty.Easy, choices: [("A", true), ("B", false)]);
+        // Explicit DbSet add: on a tracked parent, navigation discovery would mark the
+        // client-id'd child Modified instead of Added.
+        var bankImage = new QuestionImage
+        {
+            QuestionId = question.Id, StoragePath = "question-images/fig.png", Caption = "The figure", DisplayOrder = 1
+        };
+        _db.Context.QuestionImages.Add(bankImage);
+        _db.Context.SaveChanges();
+
+        var exam = await _service.GenerateAsync(Request(total: 1));
+
+        var dto = Assert.Single(exam.Questions);
+        var image = Assert.Single(dto.Images);
+        Assert.Equal("The figure", image.Caption);
+
+        var row = Assert.Single(_db.Context.ExamQuestionImages.ToList());
+        Assert.NotEqual(bankImage.Id, row.Id); // a fresh exam-side snapshot row…
+        Assert.Equal("question-images/fig.png", row.StoragePath); // …copying the path, sharing the file
+    }
+
+    [Fact]
+    public async Task Generate_EssayDegradation_KeepsImages()
+    {
+        // Multi-correct MCQ degrades to Essay; its figure must survive the degradation.
+        var question = Add(BankQuestionType.Mcq, QuestionDifficulty.Medium, choices: [("A", true), ("B", true), ("C", false)]);
+        _db.Context.QuestionImages.Add(new QuestionImage
+        {
+            QuestionId = question.Id, StoragePath = "question-images/deg.png", DisplayOrder = 1
+        });
+        _db.Context.SaveChanges();
+
+        var exam = await _service.GenerateAsync(Request(total: 1));
+
+        var only = Assert.Single(exam.Questions);
+        Assert.Equal(QuestionType.Essay, only.QuestionType);
+        Assert.Single(only.Images);
     }
 
     [Fact]

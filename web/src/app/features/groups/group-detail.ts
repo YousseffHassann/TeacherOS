@@ -36,15 +36,31 @@ import { I18n, TPipe } from '../../core/i18n';
 
       <div class="card enroll-card">
         <h3>{{ 'groups.enroll' | t }}</h3>
-        <div class="enroll-row">
-          <select [(ngModel)]="selectedStudentId">
-            <option value="" disabled>{{ 'groups.selectStudent' | t }}</option>
-            @for (student of enrollable(); track student.id) {
-              <option [value]="student.id">{{ i18n.name(student.fullName, student.fullNameAr) }}</option>
+        @if (enrollable().length > 0) {
+          <input class="picker-search" type="search" [placeholder]="'common.search' | t" [(ngModel)]="filter" />
+          <label class="pick-all">
+            <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+            {{ 'groups.selectAll' | t }}
+          </label>
+          <div class="student-picker">
+            @for (student of filtered(); track student.id) {
+              <label class="pick-row">
+                <input type="checkbox" [checked]="selected().has(student.id)" (change)="toggle(student.id)" />
+                {{ i18n.name(student.fullName, student.fullNameAr) }}
+                @if (student.gradeLevel) { <span class="muted">· {{ student.gradeLevel | gradeLevel }}</span> }
+              </label>
+            } @empty {
+              <p class="muted">{{ 'groups.noMatches' | t }}</p>
             }
-          </select>
-          <button class="btn" [disabled]="!selectedStudentId || busy()" (click)="enroll()">{{ 'groups.enrollBtn' | t }}</button>
-        </div>
+          </div>
+          <div class="enroll-actions">
+            <button class="btn" [disabled]="selected().size === 0 || busy()" (click)="enroll()">
+              {{ 'groups.enrollBtn' | t }} ({{ selected().size }})
+            </button>
+          </div>
+        } @else {
+          <p class="muted">{{ 'groups.noEnrollable' | t }}</p>
+        }
       </div>
 
       <div class="card">
@@ -91,8 +107,17 @@ import { I18n, TPipe } from '../../core/i18n';
   styles: `
     .head-actions { display: flex; gap: 0.5rem; }
     .enroll-card { margin-bottom: 1rem; }
-    .enroll-row { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
-    .enroll-row select { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem; }
+    .picker-search {
+      width: 100%; box-sizing: border-box; margin: 0.4rem 0 0.5rem;
+      border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem;
+    }
+    .student-picker {
+      max-height: 220px; overflow-y: auto; border: 1px solid var(--line);
+      border-radius: 8px; padding: 0.35rem 0.6rem; display: grid; gap: 0.2rem;
+    }
+    .pick-row, .pick-all { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; cursor: pointer; }
+    .pick-all { margin-bottom: 0.4rem; color: var(--ink-soft); }
+    .enroll-actions { margin-top: 0.6rem; display: flex; justify-content: flex-end; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
   `,
 })
@@ -109,7 +134,8 @@ export class GroupDetailPage {
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly isError = signal(false);
-  protected selectedStudentId = '';
+  protected readonly selected = signal<Set<string>>(new Set());
+  protected readonly filter = signal('');
 
   /** Active students not already actively enrolled. */
   protected readonly enrollable = computed(() => {
@@ -119,23 +145,60 @@ export class GroupDetailPage {
     return this.allStudents().filter((s) => s.isActive && !enrolledIds.has(s.id));
   });
 
+  protected readonly filtered = computed(() => {
+    const term = this.filter().trim().toLowerCase();
+    if (!term) return this.enrollable();
+    return this.enrollable().filter(
+      (s) =>
+        s.fullName.toLowerCase().includes(term) ||
+        (s.fullNameAr?.toLowerCase().includes(term) ?? false),
+    );
+  });
+
+  protected readonly allSelected = computed(() => {
+    const chosen = this.selected();
+    const list = this.filtered();
+    return list.length > 0 && list.every((s) => chosen.has(s.id));
+  });
+
   constructor() {
-    this.studentsApi.list(1, 100).subscribe((r) => this.allStudents.set(r.items));
+    this.loadStudents(1);
     effect(() => this.reload(this.id()));
   }
 
+  toggle(studentId: string): void {
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (!next.delete(studentId)) next.add(studentId);
+      return next;
+    });
+  }
+
+  /** Selects (or clears) every student currently matching the search filter. */
+  toggleAll(): void {
+    const visible = this.filtered().map((s) => s.id);
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (this.allSelected()) visible.forEach((id) => next.delete(id));
+      else visible.forEach((id) => next.add(id));
+      return next;
+    });
+  }
+
   enroll(): void {
-    if (!this.selectedStudentId) return;
+    const ids = [...this.selected()];
+    if (ids.length === 0) return;
     this.busy.set(true);
-    this.api.enroll(this.id(), [this.selectedStudentId]).subscribe({
+    this.api.enroll(this.id(), ids).subscribe({
       next: (result) => {
-        this.notify(`Enrolled ${result.enrolledCount} student(s).`, false);
-        this.selectedStudentId = '';
+        this.notify(`${result.enrolledCount} ${this.i18n.t('groups.enrolledOk')}`, false);
+        this.selected.set(new Set());
+        this.filter.set('');
         this.reload(this.id());
       },
       error: (response: HttpErrorResponse) => {
         const problem = response.error as ApiProblem | null;
-        this.notify(problem?.detail ?? 'Enrollment failed.', true);
+        this.notify(problem?.detail ?? this.i18n.t('groups.enrollFailed'), true);
       },
     });
   }
@@ -148,6 +211,14 @@ export class GroupDetailPage {
         this.reload(this.id());
       },
       error: () => this.notify('Could not drop the student.', true),
+    });
+  }
+
+  /** Loads every page of students so "select all" covers the whole roster pool. */
+  private loadStudents(page: number): void {
+    this.studentsApi.list(page, 100).subscribe((r) => {
+      this.allStudents.update((list) => (page === 1 ? r.items : [...list, ...r.items]));
+      if (page < r.totalPages) this.loadStudents(page + 1);
     });
   }
 

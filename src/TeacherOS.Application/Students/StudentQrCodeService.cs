@@ -39,6 +39,7 @@ public sealed class StudentQrCodeService(
     {
         var student = await students.GetByIdAsync(studentId, ct)
             ?? throw new NotFoundException(nameof(Student), studentId);
+        EnsureNotOnlineOnly(student);
 
         var now = clock.UtcNow;
         var current = await qrCodes.Query()
@@ -61,6 +62,7 @@ public sealed class StudentQrCodeService(
     {
         var student = await students.GetByIdAsync(studentId, ct)
             ?? throw new NotFoundException(nameof(Student), studentId);
+        EnsureNotOnlineOnly(student);
 
         var now = clock.UtcNow;
         var actives = await qrCodes.Query()
@@ -101,6 +103,11 @@ public sealed class StudentQrCodeService(
         if (!code.Student.IsActive)
             return new QrCheckinResult(false, ValidationMessages.L(
                 "Student is inactive.", "الطالب غير نشط."), null, null, null, null);
+        // A leftover pass from before the student was switched to online-only stays dead.
+        if (code.Student.IsOnlineOnly)
+            return new QrCheckinResult(false, ValidationMessages.L(
+                "Online-only student — no entry pass.", "طالب أونلاين فقط — لا توجد بطاقة دخول."),
+                null, null, null, null);
 
         // Payment gate: the token stays as-is, but scanning is refused while fees
         // are more than a month behind — and works again the moment a payment lands.
@@ -111,6 +118,15 @@ public sealed class StudentQrCodeService(
                 code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
 
         return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
+    }
+
+    /// <summary>Online-only students never get an entry pass — reads must not mint one.</summary>
+    private static void EnsureNotOnlineOnly(Student student)
+    {
+        if (student.IsOnlineOnly)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Online-only students have no entry pass.",
+                "طلاب الأونلاين ليس لديهم بطاقة دخول."));
     }
 
     private async Task<StudentQrCode> IssueAsync(Student student, DateTime utcNow, CancellationToken ct)

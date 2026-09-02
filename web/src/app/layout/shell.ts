@@ -34,6 +34,7 @@ import { NotificationBell } from '../core/notification-bell';
         <nav (click)="menuOpen.set(false)">
           <a routerLink="/dashboard" routerLinkActive="active">{{ 'nav.dashboard' | t }}</a>
           <a routerLink="/students" routerLinkActive="active">{{ 'nav.students' | t }}</a>
+          <a routerLink="/registration" routerLinkActive="active">{{ 'reg.navTitle' | t }}</a>
           <a routerLink="/parents" routerLinkActive="active">{{ 'nav.parents' | t }}</a>
           <a routerLink="/courses" routerLinkActive="active">{{ 'nav.courses' | t }}</a>
           <a routerLink="/groups" routerLinkActive="active">{{ 'nav.groups' | t }}</a>

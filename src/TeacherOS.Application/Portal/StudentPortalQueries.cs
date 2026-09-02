@@ -37,10 +37,24 @@ public sealed record MyExamDto(
     DateTime? AvailableFromUtc, DateTime? AvailableToUtc,
     int QuestionCount, decimal MaxScore,
     string MyStatus, // NotStarted | InProgress | Submitted | Graded
-    decimal? TotalScore);
+    decimal? TotalScore,
+    string? LessonTitle, decimal PassPercent,
+    bool? Passed, // lesson quizzes only; null until an attempt is fully graded
+    bool CanRetake, bool CanReview,
+    // Lesson quizzes only: the quiz stays closed until the lesson's videos are watched.
+    Guid? LessonId = null, bool RequiresVideoWatch = false);
+
+/// <summary>Cheap identity facts for the portal chrome (nav, guards) — no aggregates.</summary>
+public sealed record StudentPortalProfileDto(
+    string StudentName,
+    string? StudentNameAr,
+    bool IsOnlineOnly);
 
 public interface IStudentPortalQueries
 {
+    /// <summary>Who the signed-in student is, for the shell — notably whether they are
+    /// online-only (no QR entry pass, so the "My pass" surface is hidden).</summary>
+    Task<StudentPortalProfileDto> GetMyProfileAsync(CancellationToken ct = default);
     Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default);
     Task<IReadOnlyList<LessonListItemDto>> GetMyLessonsAsync(CancellationToken ct = default);
     Task<LessonDto> GetMyLessonAsync(Guid lessonId, CancellationToken ct = default);
@@ -60,6 +74,7 @@ public sealed class StudentPortalQueries(
     IRepository<Student> students,
     IRepository<GroupStudent> enrollments,
     IRepository<Lesson> lessons,
+    IRepository<LessonResourceWatch> resourceWatches,
     IRepository<Assignment> assignments,
     IRepository<AssignmentSubmission> submissions,
     IRepository<Exam> exams,
@@ -70,8 +85,15 @@ public sealed class StudentPortalQueries(
     IStudentQrCodeService qrCodes,
     IPaymentService payments,
     IPaymobConfigService paymobConfig,
+    ILessonGateService lessonGates,
     IClock clock) : IStudentPortalQueries
 {
+    public async Task<StudentPortalProfileDto> GetMyProfileAsync(CancellationToken ct = default)
+    {
+        var student = await RequireStudentAsync(ct);
+        return new StudentPortalProfileDto(student.FullName, student.FullNameAr, student.IsOnlineOnly);
+    }
+
     public async Task<StudentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
     {
         var student = await RequireStudentAsync(ct);
@@ -104,25 +126,72 @@ public sealed class StudentPortalQueries(
 
         var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
         var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
+        var paymentLimit = paidThrough is { } pt && clock.UtcNow > pt ? pt : (DateTime?)null;
 
         var query = lessons.Query()
-            .Where(l => l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))));
+            .Where(l => l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds));
 
-        // Payment lapsed: only the lessons from the paid period stay accessible.
-        if (paidThrough is { } limit && clock.UtcNow > limit)
+        // Payment lapsed: for center students only the lessons from the paid period stay
+        // accessible (the rest vanish). Online-only students keep the full list, with the
+        // unpaid lessons rendered as payment-locked cards — paying online IS their way in,
+        // so the portal must show what a payment would unlock.
+        if (paymentLimit is { } limit && !student.IsOnlineOnly)
             query = query.Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) <= limit);
 
-        return await query
+        var paymentLocked = new HashSet<Guid>();
+        if (paymentLimit is { } cutoff && student.IsOnlineOnly)
+            paymentLocked = (await query
+                .Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) > cutoff)
+                .Select(l => l.Id)
+                .ToListAsync(ct)).ToHashSet();
+
+        var list = await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new LessonListItemDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
                 l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
-                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList(),
+                false, null,
+                l.Resources.Count(r => r.ResourceType == LessonResourceType.Video)))
             .ToListAsync(ct);
+
+        var lessonIds = list.Select(l => l.Id).ToList();
+        var watchedByLesson = await resourceWatches.Query()
+            .Where(w => w.StudentId == student.Id && w.CompletedAtUtc != null &&
+                w.Resource!.ResourceType == LessonResourceType.Video &&
+                lessonIds.Contains(w.Resource!.LessonId))
+            .GroupBy(w => w.Resource!.LessonId)
+            .Select(g => new { LessonId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.LessonId, x => x.Count, ct);
+
+        // Locked lessons stay listed (the student should see what is coming) but carry the
+        // quiz that unlocks them instead of being openable.
+        var locked = await lessonGates.GetLockedLessonsAsync(student.Id, ct);
+        return list
+            .Select(l =>
+            {
+                // Payment wins over progression gates: no amount of watching opens it.
+                if (paymentLocked.Contains(l.Id))
+                    return l with
+                    {
+                        IsLocked = true,
+                        LockKind = "Payment",
+                        WatchedVideoCount = watchedByLesson.GetValueOrDefault(l.Id)
+                    };
+                locked.TryGetValue(l.Id, out var gate);
+                return l with
+                {
+                    IsLocked = gate is not null,
+                    LockedByExamTitle = gate?.ExamTitle,
+                    LockKind = gate?.Kind.ToString(),
+                    LockedByLessonId = gate?.GateLessonId,
+                    LockedByLessonTitle = gate?.GateLessonTitle,
+                    WatchedVideoCount = watchedByLesson.GetValueOrDefault(l.Id)
+                };
+            })
+            .ToList();
     }
 
     public async Task<LessonDto> GetMyLessonAsync(Guid lessonId, CancellationToken ct = default)
@@ -133,23 +202,46 @@ public sealed class StudentPortalQueries(
                 "Your account is inactive — contact your center.",
                 "حسابك غير نشط — تواصل مع السنتر."));
         await EnsureLessonNotPaymentLockedAsync(student.Id, lessonId, ct);
+        await lessonGates.EnsureNotLockedAsync(student.Id, lessonId, ct);
         var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
 
         var dto = await lessons.Query()
-            .Where(l => l.Id == lessonId && l.IsPublished &&
-                (l.Sessions.Any(s => groupIds.Contains(s.GroupId)) ||
-                 (l.GroupId == null && !l.Sessions.Any() && courseIds.Contains(l.CourseId)) ||
-                 (l.GroupId != null && !l.Sessions.Any() && groupIds.Contains(l.GroupId.Value))))
+            .Where(l => l.Id == lessonId && l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
             .Select(l => new LessonDto(
                 l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
                 l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
                 l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
                     r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null)).ToList(),
+                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null, null, r.MaxViews)).ToList(),
                 l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
                     .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
-            .FirstOrDefaultAsync(ct);
-        return dto ?? throw new NotFoundException(nameof(Lesson), lessonId);
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException(nameof(Lesson), lessonId);
+        return await WithMyWatchesAsync(dto, student.Id, ct);
+    }
+
+    /// <summary>Attaches the student's own watch progress to the lesson's video resources.</summary>
+    private async Task<LessonDto> WithMyWatchesAsync(LessonDto dto, Guid studentId, CancellationToken ct)
+    {
+        var videoIds = dto.Resources
+            .Where(r => r.ResourceType == LessonResourceType.Video)
+            .Select(r => r.Id)
+            .ToList();
+        if (videoIds.Count == 0) return dto;
+
+        var myWatches = await resourceWatches.Query()
+            .Where(w => w.StudentId == studentId && videoIds.Contains(w.LessonResourceId))
+            .ToListAsync(ct);
+        if (myWatches.Count == 0) return dto;
+
+        var map = myWatches.ToDictionary(w => w.LessonResourceId, LessonWatchService.ToDto);
+        return dto with
+        {
+            Resources = dto.Resources
+                .Select(r => map.TryGetValue(r.Id, out var watch) ? r with { Watch = watch } : r)
+                .ToList()
+        };
     }
 
     public async Task<IReadOnlyList<MyAssignmentDto>> GetMyAssignmentsAsync(CancellationToken ct = default)
@@ -194,22 +286,43 @@ public sealed class StudentPortalQueries(
             {
                 e.Id, e.Title, CourseTitle = e.Course!.Title, e.DurationMinutes,
                 e.AvailableFromUtc, e.AvailableToUtc,
-                QuestionCount = e.Questions.Count, MaxScore = e.Questions.Sum(q => q.Points)
+                QuestionCount = e.Questions.Count, MaxScore = e.Questions.Sum(q => q.Points),
+                e.LessonId, LessonTitle = e.Lesson != null ? e.Lesson.Title : null, e.PassPercent
             })
             .ToListAsync(ct);
 
-        var myAttempts = await attempts.Query()
+        var myAttempts = (await attempts.Query()
             .Where(a => a.StudentId == student.Id)
-            .ToDictionaryAsync(a => a.ExamId, ct);
+            .OrderByDescending(a => a.StartedAtUtc)
+            .ToListAsync(ct))
+            .GroupBy(a => a.ExamId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // Lesson quizzes stay closed until the lesson's videos are watched.
+        var quizLessonIds = list.Where(e => e.LessonId != null).Select(e => e.LessonId!.Value).Distinct().ToList();
+        var unwatched = (await lessonGates.GetLessonsWithUnwatchedVideosAsync(student.Id, quizLessonIds, ct)).ToHashSet();
 
         return list.Select(e =>
         {
-            myAttempts.TryGetValue(e.Id, out var attempt);
-            var status = attempt is null ? "NotStarted" : attempt.Status.ToString();
+            myAttempts.TryGetValue(e.Id, out var examAttempts);
+            var latest = examAttempts?.FirstOrDefault();
+            var gradedScores = examAttempts?
+                .Where(a => a.Status == AttemptStatus.Graded)
+                .Select(a => a.TotalScore)
+                .ToList();
+            // Pass/fail exists only for lesson quizzes: they carry the pass mark, may be
+            // retaken until passed, and unlock answer review once passed.
+            bool? passed = e.LessonId is not null && e.MaxScore > 0 && gradedScores is { Count: > 0 }
+                ? gradedScores.Any(s => Exam.IsPassing(e.PassPercent, s, e.MaxScore))
+                : null;
+            var status = latest is null ? "NotStarted" : latest.Status.ToString();
+            var canRetake = latest?.Status == AttemptStatus.Graded && passed == false;
             return new MyExamDto(
                 e.Id, e.Title, e.CourseTitle, e.DurationMinutes,
                 e.AvailableFromUtc, e.AvailableToUtc, e.QuestionCount, e.MaxScore,
-                status, attempt?.Status == AttemptStatus.Graded ? attempt.TotalScore : null);
+                status, latest?.Status == AttemptStatus.Graded ? latest.TotalScore : null,
+                e.LessonTitle, e.PassPercent, passed, canRetake, passed == true,
+                e.LessonId, e.LessonId is { } quizLesson && unwatched.Contains(quizLesson));
         }).ToList();
     }
 

@@ -1,0 +1,36 @@
+using FluentValidation;
+using TeacherOS.Application.Auth;
+using TeacherOS.Application.Common;
+
+namespace TeacherOS.Application.Students;
+
+public sealed class CreateRegistrationLinkRequestValidator : AbstractValidator<CreateRegistrationLinkRequest>
+{
+    public CreateRegistrationLinkRequestValidator()
+    {
+        RuleFor(x => x.Name).MaximumLength(200);
+        RuleFor(x => x.GradeLevel).MaximumLength(50);
+        RuleFor(x => x.MaxUses).InclusiveBetween(1, 10_000).When(x => x.MaxUses is not null);
+    }
+}
+
+public sealed class StudentSignupRequestValidator : AbstractValidator<StudentSignupRequest>
+{
+    public StudentSignupRequestValidator()
+    {
+        RuleFor(x => x.FirstName).EnglishName();
+        RuleFor(x => x.LastName).EnglishName();
+        RuleFor(x => x.FirstNameAr).ArabicName();
+        RuleFor(x => x.LastNameAr).ArabicName();
+        RuleFor(x => x.GradeLevel).MaximumLength(50);
+        // The phone is the teacher's only way to reach a pending signup, so unlike the
+        // teacher-facing create form it is required here.
+        RuleFor(x => x.PhoneNumber).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(30)
+            .Must(p => p!.Select(WhatsAppLink.FoldDigit).Count(char.IsAsciiDigit) >= 8)
+            .WithMessage(_ => ValidationMessages.L(
+                "Enter a valid phone number.", "أدخل رقم هاتف صحيحًا."));
+        RuleFor(x => x.ParentName).MaximumLength(200);
+        RuleFor(x => x.ParentPhoneNumber).MaximumLength(30);
+        RuleFor(x => x.Password).StrongPassword();
+    }
+}

@@ -11,7 +11,9 @@ import { StudentQrCode } from '../core/models';
   template: `
     <h1>{{ 'sportal.myPass' | t }}</h1>
 
-    @if (qr(); as pass) {
+    @if (noPass()) {
+      <p class="muted">{{ 'sportal.onlineNoPass' | t }}</p>
+    } @else if (qr(); as pass) {
       <div class="card pass-card">
         @if (!pass.paymentCurrent) {
           <div class="alert alert-warn">{{ 'sportal.passSuspended' | t }}</div>
@@ -46,8 +48,13 @@ export class PortalQrPage {
   private readonly api = inject(StudentPortalApi);
   protected readonly i18n = inject(I18n);
   protected readonly qr = signal<StudentQrCode | null>(null);
+  /** Online-only students have no pass; reached only by a direct URL (the nav link is hidden). */
+  protected readonly noPass = signal(false);
 
   constructor() {
-    this.api.myQrCode().subscribe((pass) => this.qr.set(pass));
+    this.api.myQrCode().subscribe({
+      next: (pass) => this.qr.set(pass),
+      error: () => this.noPass.set(true),
+    });
   }
 }

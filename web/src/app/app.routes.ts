@@ -25,6 +25,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/reset-password').then((m) => m.ResetPasswordPage),
   },
   {
+    // Public student signup via a teacher's registration link. Deliberately unguarded:
+    // the link token is the only credential, and a signed-in teacher may preview it.
+    path: 'join/:token',
+    loadComponent: () => import('./features/auth/student-signup').then((m) => m.StudentSignupPage),
+  },
+  {
     path: 'portal',
     canActivate: [authGuard, roleGuard],
     data: { roles: ['Student'] },
@@ -36,10 +42,12 @@ export const routes: Routes = [
       { path: 'assignments', loadComponent: () => import('./portal/portal-assignments').then((m) => m.PortalAssignmentsPage) },
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
+      { path: 'exams/:id/review', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamReviewPage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
       { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
       { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
       { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
+      { path: 'payments', loadComponent: () => import('./portal/portal-payments').then((m) => m.PortalPaymentsPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
@@ -53,6 +61,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
       { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
       { path: 'pay/:studentId', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
+      { path: 'payments/:studentId', loadComponent: () => import('./portal/portal-payments').then((m) => m.PortalPaymentsPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
     ],
   },
@@ -105,6 +114,13 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/students/student-qr').then((m) => m.StudentQrPage),
+      },
+      {
+        path: 'registration',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/registration-links').then((m) => m.RegistrationLinksPage),
       },
       {
         path: 'checkin',

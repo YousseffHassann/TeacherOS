@@ -42,6 +42,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Parent> Parents => Set<Parent>();
     public DbSet<StudentParent> StudentParents => Set<StudentParent>();
     public DbSet<StudentQrCode> StudentQrCodes => Set<StudentQrCode>();
+    public DbSet<StudentRegistrationLink> StudentRegistrationLinks => Set<StudentRegistrationLink>();
     public DbSet<StudentImportBatch> StudentImportBatches => Set<StudentImportBatch>();
     public DbSet<StudentImportRow> StudentImportRows => Set<StudentImportRow>();
     public DbSet<Subject> Subjects => Set<Subject>();
@@ -49,8 +50,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupStudent> GroupStudents => Set<GroupStudent>();
     public DbSet<Lesson> Lessons => Set<Lesson>();
-    public DbSet<LessonSession> LessonSessions => Set<LessonSession>();
     public DbSet<LessonResource> LessonResources => Set<LessonResource>();
+    public DbSet<LessonSession> LessonSessions => Set<LessonSession>();
+    public DbSet<LessonResourceWatch> LessonResourceWatches => Set<LessonResourceWatch>();
     public DbSet<LessonComment> LessonComments => Set<LessonComment>();
     public DbSet<LessonCommentReaction> LessonCommentReactions => Set<LessonCommentReaction>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
@@ -62,6 +64,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Exam> Exams => Set<Exam>();
     public DbSet<ExamQuestion> ExamQuestions => Set<ExamQuestion>();
     public DbSet<ExamOption> ExamOptions => Set<ExamOption>();
+    public DbSet<ExamQuestionImage> ExamQuestionImages => Set<ExamQuestionImage>();
     public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
     public DbSet<ExamAnswer> ExamAnswers => Set<ExamAnswer>();
     public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();

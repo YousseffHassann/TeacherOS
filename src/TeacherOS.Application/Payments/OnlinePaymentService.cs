@@ -36,6 +36,21 @@ public sealed record PaymentStatusDto(
     string CurrencyCode,
     DateTime? PaidAtUtc);
 
+/// <summary>Payer-facing payment overview: live status plus the recorded transactions, so a
+/// student/parent can see what is owed and what has already been paid — not just pay.</summary>
+public sealed record PayerPaymentsDto(
+    Guid StudentId,
+    string StudentName,
+    string? StudentNameAr,
+    decimal ExpectedTotal,
+    decimal PaidTotal,
+    decimal OutstandingBalance,
+    string Status, // Paid | Partial | Unpaid | NoPlan
+    string CurrencyCode,
+    bool CanPayOnline,
+    IReadOnlyList<SubscriptionStatusDto> Subscriptions,
+    IReadOnlyList<PaymentTransactionDto> Transactions);
+
 /// <summary>
 /// Payer-facing online payment (parent/student portal + teacher pay-link). The amount is ALWAYS
 /// computed server-side from the student's live balance, and every entry point runs through
@@ -48,6 +63,9 @@ public interface IOnlinePaymentService
     Task<PayableContextDto> GetPayableContextAsync(Guid? studentId, CancellationToken ct = default);
     Task<PaymentInitiationDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default);
     Task<PaymentStatusDto> GetStatusAsync(string reference, CancellationToken ct = default);
+    /// <summary>Status + per-subscription breakdown + transaction history for the payer's student,
+    /// behind the same payer-authorization gate as the checkout endpoints.</summary>
+    Task<PayerPaymentsDto> GetPayerPaymentsAsync(Guid? studentId, CancellationToken ct = default);
 }
 
 public sealed class OnlinePaymentService(
@@ -151,6 +169,18 @@ public sealed class OnlinePaymentService(
         await ResolveAndAuthorizePayerAsync(intent.StudentId, ct);
         return new PaymentStatusDto(
             intent.SpecialReference, intent.Status.ToString(), intent.Amount, intent.CurrencyCode, intent.PaidAtUtc);
+    }
+
+    public async Task<PayerPaymentsDto> GetPayerPaymentsAsync(Guid? studentId, CancellationToken ct = default)
+    {
+        var student = await ResolveAndAuthorizePayerAsync(studentId, ct);
+        var status = await paymentService.GetStudentStatusAsync(student.Id, ct);
+        var transactions = await paymentService.GetTransactionsAsync(1, 100, student.Id, ct);
+        var canPay = await IsConfiguredAsync(ct);
+        return new PayerPaymentsDto(
+            student.Id, student.FullName, student.FullNameAr,
+            status.ExpectedTotal, status.PaidTotal, status.Balance, status.Status,
+            "EGP", canPay, status.Subscriptions, transactions.Items);
     }
 
     /// <summary>The single authorization gate for every payer entry point. Returns the student the

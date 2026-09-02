@@ -138,20 +138,32 @@ public static class DependencyInjection
         // Assistant chat (multi-turn + tool calling + streaming). Every real provider is adapted
         // onto Microsoft.Extensions.AI's IChatClient: Anthropic natively, OpenAI-compatible hosts
         // (incl. Gemini via Google's OpenAI endpoint, Groq/OpenRouter via BaseUrl) through the
-        // OpenAI client. Logging + OpenTelemetry wrap every call; no key → offline stub.
+        // OpenAI client. Logging + OpenTelemetry wrap every call; no key → offline stub. The chain
+        // (ApiKeys + Fallbacks) rotates like completions: a spent key rolls to the next candidate.
         services.AddSingleton<IAiChatProvider>(sp =>
         {
             var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            var inner = AiChatClientFactory.Build(o);
-            if (inner is null) return new StubChatProvider();
-
             var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
-            var client = inner
-                .AsBuilder()
-                .UseLogging(loggerFactory)
-                .UseOpenTelemetry(loggerFactory, "TeacherOS.Assistant")
-                .Build();
-            return new ChatClientChatProvider(client, o.Model);
+            var candidates = new List<(string, IAiChatProvider)>();
+            foreach (var (label, entry) in ExpandChain(o))
+            {
+                var inner = AiChatClientFactory.Build(entry);
+                if (inner is null) continue;
+                var client = inner
+                    .AsBuilder()
+                    .UseLogging(loggerFactory)
+                    .UseOpenTelemetry(loggerFactory, "TeacherOS.Assistant")
+                    .Build();
+                candidates.Add((label, new ChatClientChatProvider(client, entry.Model)));
+            }
+
+            return candidates.Count switch
+            {
+                0 => new StubChatProvider(),
+                1 => candidates[0].Item2,
+                _ => new FailoverChatProvider(candidates, sp.GetRequiredService<IClock>(),
+                         sp.GetRequiredService<ILogger<FailoverChatProvider>>())
+            };
         });
 
         // The question-bank document pipeline (extraction + embeddings + OCR) can run on a
@@ -159,19 +171,26 @@ public static class DependencyInjection
         // offers larger free limits and an embeddings API. Absent that section it reuses the
         // shared Ai provider / options.
         var qbOptions = QuestionBankOptions(configuration);
+        // "Configured" means ANY candidate in the chain is real — a section holding only
+        // fallback keys (its primary key still pending) must not be silently ignored.
+        var qbConfigured = qbOptions is not null
+            && ExpandChain(qbOptions).Any(c => c.Options.ResolveProvider() != "stub");
         services.AddKeyedSingleton<IAiCompletionProvider>(AiProviderKeys.QuestionBank, (sp, _) =>
-            qbOptions is not null && qbOptions.ResolveProvider() != "stub"
-                ? BuildCompletion(sp, qbOptions)
+            qbConfigured
+                ? BuildCompletion(sp, qbOptions!)
                 : sp.GetRequiredService<IAiCompletionProvider>());
 
-        // OCR for scanned images/PDFs: a vision-capable model transcribes them; runs on the
-        // question-bank provider (Gemini is vision-capable) or the offline stub.
+        // OCR for scanned images/PDFs: a vision-capable model transcribes them. A single provider
+        // (no rotation): the first real candidate in the chain — the primary whenever its key is
+        // set, as before — or the offline stub.
         services.AddSingleton<IOcrProvider>(sp =>
         {
             var options = qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
-            return options.ResolveProvider() == "stub"
+            var real = ExpandChain(options)
+                .FirstOrDefault(c => c.Options.ResolveProvider() != "stub").Options;
+            return real is null
                 ? new StubOcrProvider()
-                : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp, Microsoft.Extensions.Options.Options.Create(options));
+                : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp, Microsoft.Extensions.Options.Options.Create(real));
         });
 
         // Embeddings: Groq has NO embeddings API, so route strictly by key shape — Google →
@@ -189,18 +208,38 @@ public static class DependencyInjection
         return section.Exists() ? section.Get<AiOptions>() : null;
     }
 
+    /// <summary>
+    /// Flattens a config into its ordered failover chain of concrete single-key configs: the
+    /// primary entry (one candidate per key when ApiKeys holds several), then each Fallbacks
+    /// entry expanded the same way. The one place multi-key entries become rotation candidates —
+    /// the providers themselves stay single-key.
+    /// </summary>
+    private static List<(string Label, AiOptions Options)> ExpandChain(AiOptions o)
+    {
+        var chain = new List<(string, AiOptions)>();
+        Add("primary", o);
+        var fallbacks = o.Fallbacks ?? [];
+        for (var i = 0; i < fallbacks.Count; i++) Add($"fallback{i + 1}", fallbacks[i]);
+        return chain;
+
+        void Add(string label, AiOptions entry)
+        {
+            var expanded = entry.ExpandApiKeys();
+            for (var k = 0; k < expanded.Count; k++)
+                chain.Add((expanded.Count == 1 ? label : $"{label}-key{k + 1}", expanded[k]));
+        }
+    }
+
     private static IAiCompletionProvider BuildCompletion(IServiceProvider sp, AiOptions o)
     {
-        // Primary first, then each configured fallback (skipping unconfigured/stub ones — a stub
-        // would return canned text and mask real fallbacks behind it). With more than one real
-        // provider the calls are wrapped so a spent quota or an outage rolls over to the next
-        // key/vendor instead of failing.
+        // Primary keys first, then each configured fallback (skipping unconfigured/stub ones — a
+        // stub would return canned text and mask real fallbacks behind it). With more than one
+        // real candidate the calls are wrapped so a spent quota or an outage rolls over to the
+        // next key/vendor instead of failing.
         var candidates = new List<(string, IAiCompletionProvider)>();
-        if (o.ResolveProvider() != "stub") candidates.Add(("primary", BuildSingleCompletion(sp, o)));
-        var fallbacks = o.Fallbacks ?? [];
-        for (var i = 0; i < fallbacks.Count; i++)
-            if (fallbacks[i].ResolveProvider() != "stub")
-                candidates.Add(($"fallback{i + 1}", BuildSingleCompletion(sp, fallbacks[i])));
+        foreach (var (label, entry) in ExpandChain(o))
+            if (entry.ResolveProvider() != "stub")
+                candidates.Add((label, BuildSingleCompletion(sp, entry)));
 
         return candidates.Count switch
         {
@@ -225,18 +264,15 @@ public static class DependencyInjection
         // Only embedding-capable providers count — a stub can't add real coverage, and would
         // otherwise "succeed" with offline vectors and hide a genuine fallback behind it.
         var candidates = new List<(string, IEmbeddingProvider)>();
-        var primary = BuildSingleEmbedding(o);
-        if (primary is not StubEmbeddingProvider) candidates.Add(("primary", primary));
-        var fallbacks = o.Fallbacks ?? [];
-        for (var i = 0; i < fallbacks.Count; i++)
+        foreach (var (label, entry) in ExpandChain(o))
         {
-            var provider = BuildSingleEmbedding(fallbacks[i]);
-            if (provider is not StubEmbeddingProvider) candidates.Add(($"fallback{i + 1}", provider));
+            var provider = BuildSingleEmbedding(entry);
+            if (provider is not StubEmbeddingProvider) candidates.Add((label, provider));
         }
 
         return candidates.Count switch
         {
-            0 => primary, // everything is stub — keep the offline stub (behavior unchanged)
+            0 => new StubEmbeddingProvider(), // everything is stub — stay offline (behavior unchanged)
             1 => candidates[0].Item2,
             _ => new FailoverEmbeddingProvider(candidates, sp.GetRequiredService<IClock>(),
                      sp.GetRequiredService<ILogger<FailoverEmbeddingProvider>>())

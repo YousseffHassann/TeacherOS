@@ -3,10 +3,10 @@ import { Component, OnDestroy, effect, inject, input, signal } from '@angular/co
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ExamsApi, StudentPortalApi } from '../core/api.services';
+import { ExamsApi, StudentPortalApi, mediaUrl } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
-import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
+import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../core/models';
 
 @Component({
   selector: 'app-portal-exams',
@@ -24,11 +24,22 @@ import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
               · {{ exam.questionCount }} {{ 'exams.questions' | t }} ({{ exam.maxScore }})
               @if (exam.availableToUtc) { · {{ 'exams.availableTo' | t }} {{ exam.availableToUtc | date: 'medium' }} }
             </p>
+            @if (exam.lessonTitle) {
+              <p class="muted small">
+                🔗 {{ exam.lessonTitle }} · {{ 'sportal.passMark' | t }}: {{ exam.passPercent }}%
+              </p>
+            }
           </div>
           <div class="e-side">
             @switch (exam.myStatus) {
               @case ('NotStarted') {
-                <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.startExam' | t }}</a>
+                @if (exam.requiresVideoWatch) {
+                  <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
+                    🔒 {{ 'sportal.watchVideosFirst' | t }}
+                  </a>
+                } @else {
+                  <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.startExam' | t }}</a>
+                }
               }
               @case ('InProgress') {
                 <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.resumeExam' | t }}</a>
@@ -38,7 +49,25 @@ import { ApiProblem, Attempt, AttemptResult, MyExam } from '../core/models';
               }
               @case ('Graded') {
                 <span class="score">{{ exam.totalScore }} / {{ exam.maxScore }}</span>
-                <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
+                @if (exam.lessonTitle && exam.passed === true) {
+                  <span class="badge badge-ok">{{ 'sportal.passedBadge' | t }}</span>
+                } @else if (exam.lessonTitle && exam.passed === false) {
+                  <span class="badge badge-warn">{{ 'sportal.failedBadge' | t }}</span>
+                } @else {
+                  <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
+                }
+                @if (exam.canRetake) {
+                  @if (exam.requiresVideoWatch) {
+                    <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
+                      🔒 {{ 'sportal.watchVideosFirst' | t }}
+                    </a>
+                  } @else {
+                    <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
+                  }
+                }
+                @if (exam.canReview) {
+                  <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>
+                }
               }
             }
           </div>
@@ -64,6 +93,85 @@ export class PortalExamsPage {
 
   constructor() {
     this.api.exams().subscribe((list) => this.exams.set(list));
+  }
+}
+
+@Component({
+  selector: 'app-portal-exam-review',
+  imports: [RouterLink, TPipe],
+  template: `
+    <div class="page-head">
+      <h1>{{ 'exams.reviewTitle' | t }}</h1>
+      <a class="btn btn-outline" routerLink="/portal/exams">{{ 'common.back' | t }}</a>
+    </div>
+
+    @if (review(); as r) {
+      <p class="muted score-line">{{ 'sportal.yourScore' | t }}: {{ r.summary.totalScore }}</p>
+      @for (answer of r.answers; track answer.questionId; let qi = $index) {
+        <div class="card review-answer" [class.correct]="answer.isCorrect === true" [class.incorrect]="answer.isCorrect === false">
+          <div class="answer-head">
+            <strong>{{ qi + 1 }}. {{ answer.questionText }}</strong>
+            @if (answer.isCorrect === true) {
+              <span class="badge badge-ok">{{ 'exams.correct' | t }}</span>
+            } @else if (answer.isCorrect === false) {
+              <span class="badge badge-danger">{{ 'sportal.incorrect' | t }}</span>
+            }
+          </div>
+          @if (answer.images.length) {
+            <div class="q-images">
+              @for (img of answer.images; track img.id) {
+                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              }
+            </div>
+          }
+          <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span> {{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
+          @if (answer.correctAnswer) {
+            <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> {{ answer.correctAnswer }}</p>
+          }
+          @if (answer.teacherComment) {
+            <p><span class="muted">{{ 'sportal.teacherFeedback' | t }}:</span> {{ answer.teacherComment }}</p>
+          }
+        </div>
+      }
+    } @else if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    } @else {
+      <p class="muted">{{ 'common.loading' | t }}</p>
+    }
+  `,
+  styles: `
+    .score-line { margin-top: -0.5rem; }
+    .review-answer { margin-bottom: 0.8rem; border-inline-start: 4px solid var(--line); }
+    .review-answer.correct { border-inline-start-color: var(--ok); }
+    .review-answer.incorrect { border-inline-start-color: var(--danger); }
+    .answer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+    .review-answer p { margin: 0.55rem 0 0; white-space: pre-wrap; }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.55rem; }
+    .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+               border: 1px solid var(--line); border-radius: 8px; }
+  `,
+})
+export class PortalExamReviewPage {
+  readonly id = input.required<string>();
+
+  private readonly api = inject(ExamsApi);
+  private readonly i18n = inject(I18n);
+  protected readonly mediaUrl = mediaUrl;
+  protected readonly review = signal<AttemptReview | null>(null);
+  protected readonly error = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      this.review.set(null);
+      this.error.set(null);
+      this.api.reviewMyAttempt(this.id()).subscribe({
+        next: (review) => this.review.set(review),
+        error: (response: HttpErrorResponse) => {
+          const problem = response.error as ApiProblem | null;
+          this.error.set(problem?.detail ?? this.i18n.t('common.error'));
+        },
+      });
+    });
   }
 }
 
@@ -98,6 +206,14 @@ export class PortalExamsPage {
             <strong>{{ qi + 1 }}. {{ question.questionText }}</strong>
             <span class="muted">({{ question.points }})</span>
           </div>
+
+          @if (question.images.length) {
+            <div class="q-images">
+              @for (img of question.images; track img.id) {
+                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              }
+            </div>
+          }
 
           @switch (question.questionType) {
             @case ('Mcq') {
@@ -149,6 +265,9 @@ export class PortalExamsPage {
     .timer.urgent { color: var(--danger); border-color: var(--danger); }
     .question { margin-bottom: 0.9rem; display: grid; gap: 0.5rem; }
     .q-title { display: flex; gap: 0.5rem; align-items: baseline; }
+    .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
+               border: 1px solid var(--line); border-radius: 8px; }
     .option { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
     .option:hover { border-color: var(--brand); }
     .text-answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; width: 100%; font-family: inherit; }
@@ -165,6 +284,7 @@ export class PortalExamTakePage implements OnDestroy {
   private readonly i18n = inject(I18n);
   private readonly dialog = inject(DialogService);
 
+  protected readonly mediaUrl = mediaUrl;
   protected readonly attempt = signal<Attempt | null>(null);
   protected readonly result = signal<AttemptResult | null>(null);
   protected readonly busy = signal(false);

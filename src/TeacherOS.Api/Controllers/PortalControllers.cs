@@ -12,6 +12,10 @@ namespace TeacherOS.Api.Controllers;
 [Authorize(Roles = RoleNames.Student)]
 public sealed class StudentPortalController(IStudentPortalQueries queries) : ControllerBase
 {
+    [HttpGet("me")]
+    public async Task<ActionResult<StudentPortalProfileDto>> Me(CancellationToken ct) =>
+        Ok(await queries.GetMyProfileAsync(ct));
+
     [HttpGet("dashboard")]
     public async Task<ActionResult<StudentDashboardDto>> Dashboard(CancellationToken ct) =>
         Ok(await queries.GetDashboardAsync(ct));

@@ -42,7 +42,13 @@ public class AiToolsServiceTests : IDisposable
             new TeacherOS.Application.Students.StudentQrCodeService(
                 _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(),
                 payments, _clock),
-            new FakeNotificationService(), payments, currentUser, _clock,
+            new FakeNotificationService(), payments,
+            new TeacherOS.Application.Lessons.LessonWatchService(
+                _db.Repo<TeacherOS.Domain.Lessons.Lesson>(),
+                _db.Repo<TeacherOS.Domain.Lessons.LessonResource>(),
+                _db.Repo<TeacherOS.Domain.Lessons.LessonResourceWatch>(),
+                _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock),
+            currentUser, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<Student>(),
                 _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),

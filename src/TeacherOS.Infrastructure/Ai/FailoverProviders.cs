@@ -1,3 +1,4 @@
+using System.ClientModel;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
@@ -85,6 +86,86 @@ public sealed class FailoverCompletionProvider(
         // otherwise the last raw failure.
         throw quota ?? last ?? new InvalidOperationException("No AI completion provider is configured.");
     }
+}
+
+/// <summary>
+/// Chat counterpart of <see cref="FailoverCompletionProvider"/> for the assistant seam: same
+/// rotation and cooldown rules across an ordered list of chat providers. Two chat-specific rules:
+/// the underlying vendor SDKs throw their own exception types rather than
+/// <see cref="AiQuotaExceededException"/>, so a daily quota is also recognized from a 429
+/// <see cref="ClientResultException"/>; and a STREAMING call only fails over while nothing has
+/// reached the caller yet — once text has been streamed, replaying from another provider would
+/// duplicate it in the UI, so the failure surfaces as-is (the provider is still parked, so the
+/// next request goes elsewhere).
+/// </summary>
+public sealed class FailoverChatProvider(
+    IReadOnlyList<(string Label, IAiChatProvider Provider)> candidates,
+    IClock clock,
+    ILogger<FailoverChatProvider> logger) : IAiChatProvider
+{
+    private static readonly TimeSpan QuotaCooldown = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan DownCooldown = TimeSpan.FromSeconds(90);
+
+    private readonly ProviderRotation<IAiChatProvider> _rotation = new(candidates, clock);
+
+    public Task<AiChatResponse> ChatAsync(AiChatRequest request, CancellationToken ct = default) =>
+        RunAsync(p => p.ChatAsync(request, ct), ct);
+
+    public Task<AiChatResponse> ChatStreamingAsync(
+        AiChatRequest request, Func<string, CancellationToken, Task> onTextDelta, CancellationToken ct = default)
+    {
+        var streamed = false;
+        return RunAsync(
+            p => p.ChatStreamingAsync(
+                request,
+                async (delta, token) => { streamed = true; await onTextDelta(delta, token); },
+                ct),
+            ct,
+            abortFailover: () => streamed);
+    }
+
+    private async Task<AiChatResponse> RunAsync(
+        Func<IAiChatProvider, Task<AiChatResponse>> call,
+        CancellationToken ct,
+        Func<bool>? abortFailover = null)
+    {
+        AiQuotaExceededException? quota = null;
+        Exception? last = null;
+        foreach (var (label, provider) in _rotation.Ordered())
+        {
+            try
+            {
+                var result = await call(provider);
+                _rotation.Heal(label);
+                return result;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw; // genuine caller cancellation — not a provider fault, don't fail over
+            }
+            catch (Exception ex)
+            {
+                var isQuota = IsQuota(ex);
+                if (isQuota) quota = ex as AiQuotaExceededException ?? new AiQuotaExceededException();
+                last = ex;
+                _rotation.Penalize(label, isQuota ? QuotaCooldown : DownCooldown);
+                if (abortFailover?.Invoke() == true)
+                {
+                    logger.LogWarning(ex,
+                        "AI chat provider '{Label}' failed mid-stream; not failing over (text already reached the caller).",
+                        label);
+                    throw;
+                }
+                logger.LogWarning(ex, "AI chat provider '{Label}' failed; failing over.", label);
+            }
+        }
+
+        throw quota ?? last ?? new InvalidOperationException("No AI chat provider is configured.");
+    }
+
+    private static bool IsQuota(Exception ex) =>
+        ex is AiQuotaExceededException
+        || (ex is ClientResultException { Status: 429 } && AiProviderErrors.IsDailyQuota(ex.Message));
 }
 
 /// <summary>Embedding counterpart of <see cref="FailoverCompletionProvider"/>: same rotation and

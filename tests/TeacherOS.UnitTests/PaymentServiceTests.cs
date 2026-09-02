@@ -441,5 +441,72 @@ public class PaymentServiceTests : IDisposable
         Assert.False(await _service.IsPaymentCurrentAsync(_student.Id));
     }
 
+    // --- Online-only students: materials fail closed until a payment lands ---
+
+    private void MakeOnlineOnly()
+    {
+        _student.IsOnlineOnly = true;
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task OnlineOnly_NoPlanNoPayment_IsFullyLocked()
+    {
+        // A center student with no footprint is unrestricted (null); an online-only
+        // student is locked out of every lesson until they pay.
+        MakeOnlineOnly();
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task OnlineOnly_SubscriptionAlone_OpensNothing_FirstPaymentOpensTheWindow()
+    {
+        MakeOnlineOnly();
+        await Subscribe(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        // A center student is covered from the subscription's start date; the online-only
+        // student stays fully locked until the first payment.
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+
+        await Pay(1200);
+        Assert.Equal(_clock.UtcNow.AddMonths(1), await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task OnlineOnly_RefundReversal_RelocksEverything()
+    {
+        MakeOnlineOnly();
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        await Pay(1200);
+        Assert.NotEqual(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+
+        _db.Context.Add(new PaymentTransaction
+        {
+            TenantId = _tenantId, StudentId = _student.Id, Amount = -1200, PaymentDateUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
+        // A refunded center student keeps material older than "now"; a refunded
+        // online-only student keeps nothing.
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task OnlineOnly_SettledOneTimePlan_IsUnrestricted()
+    {
+        MakeOnlineOnly();
+        var plan = new PaymentPlan { TenantId = _tenantId, Name = "Course", Amount = 500, BillingCycle = BillingCycle.OneTime };
+        _db.Context.Add(plan);
+        _db.Context.Add(new StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = _student.Id, PaymentPlanId = plan.Id, StartDateUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+
+        await Pay(500);
+        Assert.Null(await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
     public void Dispose() => _db.Dispose();
 }

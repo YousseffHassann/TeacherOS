@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Identity;
 
@@ -45,5 +46,44 @@ public sealed class QuestionsController(
     {
         await questionBank.ReviewAsync(questionId, request.Approve, ct);
         return NoContent();
+    }
+
+    // --- Question figures (images) ---
+
+    /// <summary>Attaches a figure image to a question (multipart: file + optional caption).</summary>
+    [HttpPost("{questionId:guid}/images")]
+    [RequestSizeLimit(10_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 10_000_000)]
+    public async Task<ActionResult<QuestionImageDto>> UploadImage(
+        Guid questionId, IFormFile file, [FromForm] string? caption, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            throw new ConflictException(ValidationMessages.L(
+                "Attach an image to upload.", "أرفق صورة للرفع."));
+
+        await using var stream = file.OpenReadStream();
+        var upload = new FileUpload(stream, file.FileName, file.ContentType, file.Length);
+        return Ok(await questionBank.AddImageAsync(questionId, upload, caption, ct));
+    }
+
+    /// <summary>Detaches a figure from a question (its file is deleted once unreferenced).</summary>
+    [HttpDelete("{questionId:guid}/images/{imageId:guid}")]
+    public async Task<IActionResult> DeleteImage(Guid questionId, Guid imageId, CancellationToken ct)
+    {
+        await questionBank.RemoveImageAsync(questionId, imageId, ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Serves an image authorized by its stream token (img elements cannot send JWTs; the
+    /// short-lived tokened URL arrives inside the question DTOs).
+    /// </summary>
+    [HttpGet("images/{imageId:guid}/stream")]
+    [AllowAnonymous]
+    public async Task<IActionResult> StreamImage(Guid imageId, [FromQuery] string token, CancellationToken ct)
+    {
+        var image = await questionBank.OpenImageStreamAsync(imageId, token, ct);
+        Response.Headers.CacheControl = "private, no-store";
+        return PhysicalFile(image.PhysicalPath, image.ContentType, enableRangeProcessing: true);
     }
 }

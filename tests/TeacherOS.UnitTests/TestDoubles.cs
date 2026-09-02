@@ -27,6 +27,33 @@ public sealed class FakeTenantProvider : ITenantProvider
     public bool BypassTenantScope { get; set; }
 }
 
+/// <summary>
+/// Test stand-in for the anonymous-request scope switch: in production
+/// <c>CurrentUserService</c>/<c>TenantProvider</c> consult the override, so Set() re-scopes
+/// the tenant query filter mid-request. The fakes don't consult it, so this double pushes
+/// the values into them directly to reproduce the same effect.
+/// </summary>
+public sealed class FakeExecutionContextOverride(
+    FakeCurrentUser currentUser, FakeTenantProvider tenantProvider) : IExecutionContextOverride
+{
+    public bool IsActive { get; private set; }
+    public Guid? TenantId { get; private set; }
+    public Guid? UserId { get; private set; }
+    public IReadOnlyCollection<string> Roles { get; private set; } = [];
+
+    public void Set(Guid tenantId, Guid? userId, IReadOnlyCollection<string>? roles = null)
+    {
+        TenantId = tenantId;
+        UserId = userId;
+        Roles = roles ?? [];
+        IsActive = true;
+        currentUser.TenantId = tenantId;
+        currentUser.UserId = userId;
+        currentUser.Roles = Roles;
+        tenantProvider.TenantId = tenantId;
+    }
+}
+
 public sealed class FakeJwtTokenService : IJwtTokenService
 {
     public AccessTokenResult CreateAccessToken(User user, IReadOnlyCollection<string> roles) =>
@@ -121,12 +148,76 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(Guid StudentId, string ExamTitle, decimal Score, decimal MaxScore)> GradeAlerts { get; } = [];
+    public Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default)
+    {
+        GradeAlerts.Add((studentId, examTitle, score, maxScore));
+        return Task.CompletedTask;
+    }
+
     public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {
         Receipts.Add((studentId, amount, referenceNumber));
         return Task.CompletedTask;
     }
+}
+
+public sealed class FakeNotificationDispatcher : TeacherOS.Application.Notifications.INotificationDispatcher
+{
+    public List<(TeacherOS.Domain.Notifications.Notification Notification, IReadOnlyCollection<Guid> UserIds)> Dispatched { get; } = [];
+
+    public Task DispatchAsync(
+        TeacherOS.Domain.Notifications.Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        Dispatched.Add((notification, userIds));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory <see cref="IFileStorage"/>: no disk, records deletions for assertions.</summary>
+public sealed class FakeFileStorage : IFileStorage
+{
+    public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
+    public List<string> Deleted { get; } = [];
+
+    public async Task<string> SaveAsync(string category, string extension, Stream content, CancellationToken ct = default)
+    {
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        var path = $"{category}/{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+        Files[path] = buffer.ToArray();
+        return path;
+    }
+
+    public string GetPhysicalPath(string storedPath) => "/fake-storage/" + storedPath;
+    public Stream OpenRead(string storedPath) => new MemoryStream(Files[storedPath]);
+    public bool Exists(string storedPath) => Files.ContainsKey(storedPath);
+
+    public void Delete(string storedPath)
+    {
+        Files.Remove(storedPath);
+        Deleted.Add(storedPath);
+    }
+}
+
+/// <summary>Deterministic stream tokens: "tok-{resourceId:N}" validates only for that resource.</summary>
+public sealed class FakeStreamTokenService : IStreamTokenService
+{
+    public List<(Guid ResourceId, Guid UserId, TimeSpan Lifetime)> Issued { get; } = [];
+
+    public string Issue(Guid resourceId, Guid userId, TimeSpan lifetime)
+    {
+        Issued.Add((resourceId, userId, lifetime));
+        return TokenFor(resourceId);
+    }
+
+    public StreamTokenValidation Validate(string token, Guid resourceId) =>
+        token == TokenFor(resourceId)
+            ? new StreamTokenValidation(true, Guid.NewGuid(), null)
+            : new StreamTokenValidation(false, null, "Stream token is invalid.");
+
+    public static string TokenFor(Guid resourceId) => $"tok-{resourceId:N}";
 }
 
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>

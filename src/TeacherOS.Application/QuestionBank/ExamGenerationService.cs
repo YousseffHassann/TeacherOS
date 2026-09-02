@@ -63,6 +63,7 @@ public sealed class ExamGenerationService(
 
         var selected = await bankQuestions.Query()
             .Include(q => q.Choices)
+            .Include(q => q.Images)
             .Where(q => selectedIds.Contains(q.Id))
             .ToListAsync(ct);
 
@@ -87,29 +88,33 @@ public sealed class ExamGenerationService(
     {
         var points = q.Marks <= 0 ? 1m : Math.Min(q.Marks, 1000m);
         var choices = q.Choices.OrderBy(c => c.DisplayOrder).ToList();
+        // Bank image ids; ExamService resolves them into per-exam snapshot rows. Take only what
+        // its per-question cap accepts — an over-cap bank question (pre-cap data) must degrade,
+        // not abort the whole generation on ExamService's ConflictException.
+        var imageIds = q.Images.OrderBy(i => i.DisplayOrder).Select(i => i.Id).Take(4).ToList();
 
         switch (q.QuestionType)
         {
             case BankQuestionType.Mcq when choices.Count >= 2 && choices.Count(c => c.IsCorrect) == 1:
                 return new ExamQuestionPayload(QuestionType.Mcq, Clamp(q.QuestionText), points, null, q.Explanation,
-                    choices.Select(c => new ExamOptionPayload(c.ChoiceText, c.IsCorrect)).ToList());
+                    choices.Select(c => new ExamOptionPayload(c.ChoiceText, c.IsCorrect)).ToList(), imageIds);
 
             case BankQuestionType.TrueFalse when q.CorrectAnswer?.Trim().ToLowerInvariant() is "true" or "false":
                 return new ExamQuestionPayload(QuestionType.TrueFalse, Clamp(q.QuestionText), points,
-                    q.CorrectAnswer!.Trim().ToLowerInvariant(), q.Explanation, []);
+                    q.CorrectAnswer!.Trim().ToLowerInvariant(), q.Explanation, [], imageIds);
 
             case BankQuestionType.FillBlank or BankQuestionType.ShortAnswer or BankQuestionType.Mathematical:
                 return new ExamQuestionPayload(QuestionType.ShortAnswer, Clamp(q.QuestionText), points,
-                    q.CorrectAnswer, q.Explanation, []);
+                    q.CorrectAnswer, q.Explanation, [], imageIds);
 
             default:
                 // Essay, and anything that can't be a single-answer MCQ or clean true/false —
-                // keep the choices visible by appending them to the prompt.
+                // keep the choices visible by appending them to the prompt (figures come along too).
                 var text = choices.Count == 0
                     ? q.QuestionText
                     : q.QuestionText + "\n\n" + string.Join("\n",
                         choices.Select((c, i) => $"{i + 1}. {c.ChoiceText}"));
-                return new ExamQuestionPayload(QuestionType.Essay, Clamp(text), points, null, q.Explanation, []);
+                return new ExamQuestionPayload(QuestionType.Essay, Clamp(text), points, null, q.Explanation, [], imageIds);
         }
     }
 

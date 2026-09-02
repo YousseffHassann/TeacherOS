@@ -1,5 +1,6 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { StudentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
@@ -20,6 +21,7 @@ import { ThemeService } from '../core/theme';
           <a routerLink="/portal/assignments" routerLinkActive="active">{{ 'sportal.myAssignments' | t }}</a>
           <a routerLink="/portal/exams" routerLinkActive="active">{{ 'sportal.myExams' | t }}</a>
           <a routerLink="/portal/grades" routerLinkActive="active">{{ 'sportal.myGrades' | t }}</a>
+          <a routerLink="/portal/payments" routerLinkActive="active">{{ 'sportal.payments' | t }}</a>
         <a routerLink="/portal/ask" routerLinkActive="active">{{ 'sportal.askAi' | t }} ✨</a>
           <a routerLink="/portal/messages" routerLinkActive="active">
             {{ 'nav.messages' | t }}
@@ -27,7 +29,10 @@ import { ThemeService } from '../core/theme';
               <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
             }
           </a>
-          <a routerLink="/portal/my-pass" routerLinkActive="active">{{ 'sportal.myPass' | t }}</a>
+          <!-- Online-only students carry no QR entry pass. -->
+          @if (!onlineOnly()) {
+            <a routerLink="/portal/my-pass" routerLinkActive="active">{{ 'sportal.myPass' | t }}</a>
+          }
           <a routerLink="/portal/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>
         <div class="user-area">
@@ -87,8 +92,13 @@ export class PortalShell {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
+  private readonly api = inject(StudentPortalApi);
+
+  /** True for online-only students, who have no QR pass to show. */
+  protected readonly onlineOnly = signal(false);
 
   constructor() {
     this.chatUnread.init();
+    this.api.me().subscribe((profile) => this.onlineOnly.set(profile.isOnlineOnly));
   }
 }

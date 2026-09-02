@@ -1,5 +1,6 @@
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Assessments;
@@ -10,18 +11,31 @@ public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
     public Guid CourseId { get; set; }
     /// <summary>Null means the exam targets every group of the course.</summary>
     public Guid? GroupId { get; set; }
+    /// <summary>When set, this exam is the lesson's quiz: students must pass it before the lessons that follow unlock.</summary>
+    public Guid? LessonId { get; set; }
     public required string Title { get; set; }
     public string? Description { get; set; }
     public int DurationMinutes { get; set; } = 30;
     public DateTime? AvailableFromUtc { get; set; }
     public DateTime? AvailableToUtc { get; set; }
     public AssessmentStatus Status { get; set; } = AssessmentStatus.Draft;
+    /// <summary>Minimum score percentage that counts as passing (drives the lesson gate).</summary>
+    public decimal PassPercent { get; set; } = 50;
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }
     public Group? Group { get; set; }
+    public Lesson? Lesson { get; set; }
     public ICollection<ExamQuestion> Questions { get; set; } = new List<ExamQuestion>();
     public ICollection<ExamAttempt> Attempts { get; set; } = new List<ExamAttempt>();
+
+    /// <summary>
+    /// Whether <paramref name="score"/> out of <paramref name="maxScore"/> reaches
+    /// <paramref name="passPercent"/>. The lesson gate, retakes and answer review all use this
+    /// so "passed" means one thing. An exam without points can never be passed.
+    /// </summary>
+    public static bool IsPassing(decimal passPercent, decimal? score, decimal maxScore) =>
+        maxScore > 0 && (score ?? 0) * 100 >= passPercent * maxScore;
 }
 
 public enum QuestionType
@@ -45,6 +59,7 @@ public class ExamQuestion : BaseEntity
 
     public Exam? Exam { get; set; }
     public ICollection<ExamOption> Options { get; set; } = new List<ExamOption>();
+    public ICollection<ExamQuestionImage> Images { get; set; } = new List<ExamQuestionImage>();
 }
 
 public class ExamOption : BaseEntity
@@ -53,6 +68,23 @@ public class ExamOption : BaseEntity
     public required string OptionText { get; set; }
     public bool IsCorrect { get; set; }
     public int SortOrder { get; set; }
+}
+
+/// <summary>
+/// A figure snapshot on an exam question. The row is a copy (exam questions are frozen
+/// snapshots of bank questions), but the underlying FILE on disk is shared with the bank
+/// image it was copied from — file deletion is ref-counted by StoragePath.
+/// </summary>
+public class ExamQuestionImage : BaseEntity
+{
+    public Guid ExamQuestionId { get; set; }
+
+    /// <summary>Storage-relative path returned by <c>IFileStorage.SaveAsync</c> — never a public URL.</summary>
+    public required string StoragePath { get; set; }
+    public string? Caption { get; set; }
+    public int SortOrder { get; set; }
+
+    public ExamQuestion? ExamQuestion { get; set; }
 }
 
 public enum AttemptStatus

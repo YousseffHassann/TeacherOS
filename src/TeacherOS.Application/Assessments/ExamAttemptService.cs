@@ -1,6 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Notifications;
+using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -10,7 +15,7 @@ namespace TeacherOS.Application.Assessments;
 // --- Student-facing shapes (never expose correct answers) ---
 
 public sealed record TakeOptionDto(Guid Id, string OptionText);
-public sealed record TakeQuestionDto(Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder, IReadOnlyList<TakeOptionDto> Options);
+public sealed record TakeQuestionDto(Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder, IReadOnlyList<TakeOptionDto> Options, IReadOnlyList<QuestionImageDto> Images);
 public sealed record AttemptDto(
     Guid AttemptId, Guid ExamId, string ExamTitle, int DurationMinutes,
     DateTime StartedAtUtc, DateTime DeadlineUtc, IReadOnlyList<TakeQuestionDto> Questions);
@@ -35,7 +40,8 @@ public sealed record ExamResultsDto(
 public sealed record AnswerReviewDto(
     Guid QuestionId, QuestionType QuestionType, string QuestionText, decimal Points,
     string? AnswerText, Guid? SelectedOptionId, string? SelectedOptionText,
-    bool? IsCorrect, decimal? AwardedPoints, string? TeacherComment, string? CorrectAnswer);
+    bool? IsCorrect, decimal? AwardedPoints, string? TeacherComment, string? CorrectAnswer,
+    IReadOnlyList<QuestionImageDto> Images);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -50,6 +56,8 @@ public interface IExamAttemptService
 
     Task<ExamResultsDto> GetResultsAsync(Guid examId, CancellationToken ct = default);
     Task<AttemptReviewDto> GetAttemptAsync(Guid attemptId, CancellationToken ct = default);
+    /// <summary>Student: review their own answers on a lesson quiz once they have passed it.</summary>
+    Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default);
     /// <summary>Teacher: score a subjective answer; totals and status recompute.</summary>
     Task<AttemptReviewDto> GradeAnswerAsync(Guid attemptId, Guid questionId, GradeAnswerRequest request, CancellationToken ct = default);
 }
@@ -62,12 +70,20 @@ public sealed class ExamAttemptService(
     IRepository<GroupStudent> enrollments,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
-    IClock clock) : IExamAttemptService
+    IStreamTokenService streamTokens,
+    ILessonGateService lessonGates,
+    INotificationService notificationService,
+    IClock clock,
+    IOptions<AppOptions> appOptions) : IExamAttemptService
 {
+    // Same lifetime as lesson-file grants (App:LessonGrantHours, default 24h, floor 1h).
+    private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
+
     public async Task<AttemptDto> StartAsync(Guid examId, CancellationToken ct = default)
     {
         var exam = await exams.Query()
             .Include(e => e.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
+            .Include(e => e.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Images.OrderBy(i => i.SortOrder))
             .FirstOrDefaultAsync(e => e.Id == examId, ct)
             ?? throw new NotFoundException(nameof(Exam), examId);
 
@@ -81,10 +97,34 @@ public sealed class ExamAttemptService(
         if (exam.AvailableToUtc is { } to && now >= to)
             throw new ForbiddenAccessException(ValidationMessages.L("This exam is no longer available.", "لم يعد هذا الامتحان متاحًا."));
 
-        var attempt = await attempts.Query()
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct);
-        if (attempt is { Status: not AttemptStatus.InProgress })
-            throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        // A lesson quiz is part of the lesson's progression: its lesson must be reachable
+        // (no earlier gate) and its own videos fully watched before the quiz can start.
+        if (exam.LessonId is { } lessonId)
+        {
+            await lessonGates.EnsureNotLockedAsync(student.Id, lessonId, ct);
+            await lessonGates.EnsureLessonVideosWatchedAsync(student.Id, lessonId, ct);
+        }
+
+        var myAttempts = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .ToListAsync(ct);
+        var attempt = myAttempts.FirstOrDefault(a => a.Status == AttemptStatus.InProgress);
+        if (attempt is null && myAttempts.Count > 0)
+        {
+            if (myAttempts.Any(a => a.Status == AttemptStatus.Submitted))
+                throw new ConflictException(ValidationMessages.L(
+                    "Your previous attempt is still being graded.",
+                    "محاولتك السابقة لا تزال قيد التصحيح."));
+
+            // Lesson quizzes gate progression, so a failed (fully graded) attempt may be
+            // retaken until the student passes; standalone exams keep the single attempt.
+            var maxScore = exam.Questions.Sum(q => q.Points);
+            var passed = myAttempts.Any(a =>
+                a.Status == AttemptStatus.Graded && Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore));
+            if (exam.LessonId is null || passed)
+                throw new ConflictException(ValidationMessages.L("You have already submitted this exam.", "لقد سلّمت هذا الامتحان بالفعل."));
+        }
 
         if (attempt is null)
         {
@@ -99,13 +139,25 @@ public sealed class ExamAttemptService(
             await unitOfWork.SaveChangesAsync(ct);
         }
 
+        var shuffledQuestions = OrderQuestions(exam.Questions, attempt.Id);
+        var priorAttempt = myAttempts.FirstOrDefault(a => a.Id != attempt.Id);
+        if (priorAttempt is not null && shuffledQuestions.Count > 1)
+        {
+            var priorOrder = OrderQuestions(exam.Questions, priorAttempt.Id);
+            if (shuffledQuestions.Select(q => q.Id).SequenceEqual(priorOrder.Select(q => q.Id)))
+                shuffledQuestions = [.. shuffledQuestions.Skip(1), shuffledQuestions[0]];
+        }
+
         return new AttemptDto(
             attempt.Id, exam.Id, exam.Title, exam.DurationMinutes,
             attempt.StartedAtUtc,
             Deadline(exam, attempt),
-            exam.Questions.Select(q => new TakeQuestionDto(
+            shuffledQuestions.Select(q => new TakeQuestionDto(
                 q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
-                q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList())).ToList());
+                q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList(),
+                // Sanitized like the rest of the shape: id/caption/tokened url only.
+                q.Images.OrderBy(i => i.SortOrder)
+                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList())).ToList());
     }
 
     public async Task<AttemptResultDto> SubmitAsync(Guid examId, SubmitAttemptRequest request, CancellationToken ct = default)
@@ -117,9 +169,12 @@ public sealed class ExamAttemptService(
 
         var student = await RequireEnrolledStudentAsync(exam, ct);
 
+        // Retakes mean several attempts can exist; only the latest can be in progress.
         var attempt = await attempts.Query()
             .Include(a => a.Answers)
-            .FirstOrDefaultAsync(a => a.ExamId == examId && a.StudentId == student.Id, ct)
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Attempt", examId);
         if (attempt.Status != AttemptStatus.InProgress)
             throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
@@ -157,6 +212,12 @@ public sealed class ExamAttemptService(
         attempt.TotalScore = autoTotal;
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // A fully auto-graded standalone exam is final right here — tell the parents.
+        // Lesson quizzes are retakeable practice gates, so their attempts stay quiet.
+        if (attempt.Status == AttemptStatus.Graded && exam.LessonId is null)
+            await notificationService.NotifyExamGradedAsync(
+                student.Id, exam.Title, attempt.TotalScore ?? 0, exam.Questions.Sum(q => q.Points), ct);
 
         return new AttemptResultDto(
             attempt.Id, attempt.Status, attempt.TotalScore,
@@ -203,10 +264,43 @@ public sealed class ExamAttemptService(
         var attempt = await attempts.Query()
             .Include(a => a.Student)
             .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Options)
+            .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Images)
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
 
         return ToReview(attempt);
+    }
+
+    public async Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default)
+    {
+        var exam = await exams.Query()
+            .Include(e => e.Questions)
+            .FirstOrDefaultAsync(e => e.Id == examId, ct)
+            ?? throw new NotFoundException(nameof(Exam), examId);
+
+        var student = await RequireEnrolledStudentAsync(exam, ct);
+
+        // Only lesson quizzes carry a pass mark and allow retakes, so only they unlock review —
+        // and only after a pass: a failed student meets the same questions again, so the
+        // answers must stay hidden until then.
+        if (exam.LessonId is null)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Answer review is not available for this exam.",
+                "مراجعة الإجابات غير متاحة لهذا الامتحان."));
+
+        var maxScore = exam.Questions.Sum(q => q.Points);
+        var graded = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id && a.Status == AttemptStatus.Graded)
+            .OrderByDescending(a => a.TotalScore).ThenByDescending(a => a.SubmittedAtUtc)
+            .Select(a => new { a.Id, a.TotalScore })
+            .ToListAsync(ct);
+        var passingAttemptId = graded
+            .FirstOrDefault(a => Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore))?.Id
+            ?? throw new ForbiddenAccessException(ValidationMessages.L(
+                "Answer review unlocks after you pass this quiz.",
+                "تتاح مراجعة الإجابات بعد اجتياز هذا الاختبار."));
+
+        return await GetAttemptAsync(passingAttemptId, ct);
     }
 
     public async Task<AttemptReviewDto> GradeAnswerAsync(
@@ -214,7 +308,9 @@ public sealed class ExamAttemptService(
     {
         var attempt = await attempts.Query()
             .Include(a => a.Student)
+            .Include(a => a.Exam!).ThenInclude(e => e.Questions)
             .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Options)
+            .Include(a => a.Answers).ThenInclude(ans => ans.Question!).ThenInclude(q => q.Images)
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
 
@@ -228,12 +324,21 @@ public sealed class ExamAttemptService(
         answer.IsCorrect = request.AwardedPoints >= maxPoints;
         answer.TeacherComment = request.TeacherComment;
 
+        var wasGraded = attempt.Status == AttemptStatus.Graded;
         attempt.TotalScore = attempt.Answers.Sum(a => a.AwardedPoints ?? 0);
         attempt.Status = attempt.Answers.All(a => a.AwardedPoints is not null)
             ? AttemptStatus.Graded
             : AttemptStatus.Submitted;
 
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Scoring the last pending answer finalizes the attempt — tell the parents once.
+        // Regrading an already-final attempt doesn't re-notify (see SubmitAsync for quizzes).
+        if (!wasGraded && attempt.Status == AttemptStatus.Graded && attempt.Exam!.LessonId is null)
+            await notificationService.NotifyExamGradedAsync(
+                attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
+                attempt.Exam.Questions.Sum(q => q.Points), ct);
+
         return ToReview(attempt);
     }
 
@@ -270,6 +375,19 @@ public sealed class ExamAttemptService(
         return exam.AvailableToUtc is { } to && to < byDuration ? to : byDuration;
     }
 
+    private static ulong ShuffleKey(Guid attemptId, Guid questionId)
+    {
+        Span<byte> input = stackalloc byte[32];
+        attemptId.TryWriteBytes(input[..16]);
+        questionId.TryWriteBytes(input[16..]);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(input, hash);
+        return BitConverter.ToUInt64(hash);
+    }
+
+    private static List<ExamQuestion> OrderQuestions(IEnumerable<ExamQuestion> questions, Guid attemptId) =>
+        questions.OrderBy(q => ShuffleKey(attemptId, q.Id)).ThenBy(q => q.Id).ToList();
+
     private async Task<Student> RequireEnrolledStudentAsync(Exam exam, CancellationToken ct)
     {
         var student = await students.Query()
@@ -286,7 +404,7 @@ public sealed class ExamAttemptService(
         return student;
     }
 
-    private static AttemptReviewDto ToReview(ExamAttempt attempt) => new(
+    private AttemptReviewDto ToReview(ExamAttempt attempt) => new(
         new AttemptSummaryDto(
             attempt.Id, attempt.StudentId, attempt.Student!.FullName, attempt.Student.FullNameAr,
             attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore),
@@ -296,6 +414,23 @@ public sealed class ExamAttemptService(
                 a.ExamQuestionId, a.Question!.QuestionType, a.Question.QuestionText, a.Question.Points,
                 a.AnswerText, a.SelectedOptionId,
                 a.Question.Options.FirstOrDefault(o => o.Id == a.SelectedOptionId)?.OptionText,
-                a.IsCorrect, a.AwardedPoints, a.TeacherComment, a.Question.CorrectAnswer))
+                a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question),
+                a.Question.Images.OrderBy(i => i.SortOrder)
+                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList()))
             .ToList());
+
+    /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the
+    /// CURRENT user — the storage path itself never appears in any DTO.</summary>
+    private QuestionImageDto BuildImageDto(Guid imageId, string? caption, int sortOrder)
+    {
+        var token = streamTokens.Issue(imageId, currentUser.UserId ?? Guid.Empty, GrantLifetime);
+        return new QuestionImageDto(
+            imageId, caption, sortOrder,
+            $"/api/v1/exams/question-images/{imageId}/stream?token={Uri.EscapeDataString(token)}");
+    }
+
+    private static string? CorrectAnswerText(ExamQuestion question) =>
+        question.QuestionType == QuestionType.Mcq
+            ? question.Options.FirstOrDefault(o => o.IsCorrect)?.OptionText
+            : question.CorrectAnswer;
 }

@@ -8,6 +8,7 @@ using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
 using TeacherOS.Application.Auth;
 using TeacherOS.Application.Billing;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
@@ -31,6 +32,7 @@ public static class DependencyInjection
 
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IStudentService, StudentService>();
+        services.AddScoped<IStudentRegistrationService, StudentRegistrationService>();
         services.AddScoped<IStudentQrCodeService, StudentQrCodeService>();
         services.AddScoped<IParentService, ParentService>();
         services.AddScoped<ITeacherDashboardService, TeacherDashboardService>();
@@ -40,6 +42,8 @@ public static class DependencyInjection
         services.AddScoped<IGroupService, GroupService>();
         services.AddScoped<ILessonService, LessonService>();
         services.AddScoped<ILessonResourceService, LessonResourceService>();
+        services.AddScoped<ILessonGateService, LessonGateService>();
+        services.AddScoped<ILessonWatchService, LessonWatchService>();
         services.AddScoped<ILessonCommentService, LessonCommentService>();
         services.AddScoped<IChatService, ChatService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.
@@ -104,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<IQuestionValidationService, QuestionValidationService>();
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();
+        services.AddScoped<QuestionImageFileCleaner>();
         services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
         services.AddScoped<IExamGenerationService, ExamGenerationService>();
 

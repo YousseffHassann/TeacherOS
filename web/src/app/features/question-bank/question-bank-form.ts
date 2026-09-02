@@ -2,8 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { concatMap, from } from 'rxjs';
 import { QuestionBankApi, SubjectsApi } from '../../core/api.services';
-import { TPipe } from '../../core/i18n';
+import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
   BankQuestionType,
@@ -30,6 +31,15 @@ interface OptionDraft {
   text: string;
   isCorrect: boolean;
 }
+
+/** A picked figure awaiting upload: kept as a File plus a base64 data-URI preview. */
+interface ImageDraft {
+  file: File;
+  preview: string;
+}
+
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
 
 /** Author a single reusable bank question by hand — the manual counterpart to document extraction. */
 @Component({
@@ -99,6 +109,27 @@ interface OptionDraft {
         <label>{{ 'qbank.form.questionText' | t }}</label>
         <textarea rows="3" [(ngModel)]="questionText" [ngModelOptions]="{ standalone: true }"
                   [placeholder]="'qbank.form.questionTextPlaceholder' | t"></textarea>
+      </div>
+
+      <div class="field">
+        <label>{{ 'qbank.form.images' | t }}</label>
+        @if (images().length) {
+          <div class="image-list">
+            @for (img of images(); track $index; let ii = $index) {
+              <div class="image-item">
+                <img [src]="img.preview" alt="" />
+                <button class="btn btn-outline btn-small danger remove-img" type="button"
+                        [attr.aria-label]="'qbank.form.removeImage' | t" (click)="removeImage(ii)">×</button>
+              </div>
+            }
+          </div>
+        }
+        @if (images().length < maxImages) {
+          <label class="btn btn-outline btn-small file-btn">
+            {{ 'qbank.form.addImage' | t }}
+            <input type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif" (change)="onImagePicked($event)" />
+          </label>
+        }
       </div>
 
       @switch (questionType) {
@@ -186,21 +217,34 @@ interface OptionDraft {
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .danger { color: var(--danger); border-color: var(--danger); }
     .save-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+    .image-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
+    .image-item { position: relative; }
+    .image-item img { display: block; max-height: 140px; max-width: 220px; object-fit: contain;
+                      border: 1px solid var(--line); border-radius: 8px; }
+    .image-item .remove-img { position: absolute; inset-block-start: 0.25rem; inset-inline-end: 0.25rem;
+                              background: var(--card, #fff); }
+    .file-btn { align-self: flex-start; }
   `,
 })
 export class QuestionBankFormPage implements OnInit {
   private readonly api = inject(QuestionBankApi);
   private readonly subjectsApi = inject(SubjectsApi);
   private readonly router = inject(Router);
+  private readonly i18n = inject(I18n);
 
   protected readonly questionTypes = QUESTION_TYPES;
   protected readonly difficulties = DIFFICULTIES;
   protected readonly bloomLevels = BLOOM_LEVELS;
+  protected readonly maxImages = MAX_IMAGES;
 
   protected readonly subjects = signal<Subject[]>([]);
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly options = signal<OptionDraft[]>([]);
+  protected readonly images = signal<ImageDraft[]>([]);
+
+  /** Set once createManual succeeds, so a retry only re-runs the pending image uploads. */
+  private createdQuestionId: string | null = null;
 
   protected subjectId = '';
   protected gradeLevel = '';
@@ -255,6 +299,27 @@ export class QuestionBankFormPage implements OnInit {
     this.options.update((list) => list.map((o, i) => ({ ...o, isCorrect: i === index })));
   }
 
+  protected onImagePicked(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.images().length >= MAX_IMAGES) return;
+    if (file.size > MAX_IMAGE_BYTES) {
+      this.error.set(this.i18n.t('qbank.imageTooLarge'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () =>
+      this.images.update((list) =>
+        list.length < MAX_IMAGES ? [...list, { file, preview: reader.result as string }] : list,
+      );
+    reader.readAsDataURL(file);
+  }
+
+  protected removeImage(index: number): void {
+    this.images.update((list) => list.filter((_, i) => i !== index));
+  }
+
   protected valid(): boolean {
     if (!this.subjectId || !this.questionText.trim() || !(Number(this.marks) > 0)) return false;
     switch (this.questionType) {
@@ -279,6 +344,13 @@ export class QuestionBankFormPage implements OnInit {
     if (!this.valid()) return;
     this.saving.set(true);
     this.error.set(null);
+
+    // A retry after a failed image upload must not create the question again — only the
+    // still-pending uploads run against the question the first attempt already saved.
+    if (this.createdQuestionId) {
+      this.uploadImagesThenLeave(this.createdQuestionId);
+      return;
+    }
 
     const tags = this.tagsText.split(',').map((t) => t.trim()).filter((t) => t.length > 0);
     const choices = this.usesOptions()
@@ -305,7 +377,10 @@ export class QuestionBankFormPage implements OnInit {
     };
 
     this.api.createManual(payload).subscribe({
-      next: () => void this.router.navigate(['/question-bank']),
+      next: (created) => {
+        this.createdQuestionId = created.id;
+        this.uploadImagesThenLeave(created.id);
+      },
       error: (response: HttpErrorResponse) => {
         const problem = response.error as ApiProblem | null;
         const fieldError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : null;
@@ -313,5 +388,28 @@ export class QuestionBankFormPage implements OnInit {
         this.saving.set(false);
       },
     });
+  }
+
+  /** The question exists by now; upload the picked figures one by one, then go back to the list.
+   *  Each success is pruned from the drafts, so a retry re-sends only what is still pending.
+   *  A failed upload leaves the (already saved) question in place — surface that honestly. */
+  private uploadImagesThenLeave(questionId: string): void {
+    const files = this.images().map((img) => img.file);
+    if (files.length === 0) {
+      void this.router.navigate(['/question-bank']);
+      return;
+    }
+    from(files)
+      .pipe(concatMap((file) => this.api.uploadImage(questionId, file, null)))
+      .subscribe({
+        next: () => this.images.update((list) => list.slice(1)),
+        complete: () => void this.router.navigate(['/question-bank']),
+        error: (response: HttpErrorResponse) => {
+          const problem = response.error as ApiProblem | null;
+          const detail = problem?.detail ?? problem?.title;
+          this.error.set(this.i18n.t('qbank.imageUploadFailed') + (detail ? ` ${detail}` : ''));
+          this.saving.set(false);
+        },
+      });
   }
 }

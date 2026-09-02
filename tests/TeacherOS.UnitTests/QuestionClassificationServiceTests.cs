@@ -10,7 +10,7 @@ public class QuestionClassificationServiceTests
     private readonly QuestionClassificationService _service = new(new StubCompletionProvider());
 
     private static ExtractedQuestionDto Question(string text, QuestionDifficulty difficulty, params string[] tags) =>
-        new(text, BankQuestionType.Mcq, difficulty, 1, null, null, null, null, null, null, null, tags, []);
+        new(text, BankQuestionType.Mcq, difficulty, 1, null, null, null, null, null, null, null, tags, [], []);
 
     [Fact]
     public async Task Classify_RefinesMetadata_AndMergesKeywordsIntoTags()
@@ -46,7 +46,7 @@ public class QuestionClassificationServiceTests
         var input = new[]
         {
             new ExtractedQuestionDto("Is the sky blue?", BankQuestionType.TrueFalse,
-                QuestionDifficulty.Easy, 1, "true", null, null, null, null, null, null, [], []),
+                QuestionDifficulty.Easy, 1, "true", null, null, null, null, null, null, [], [], []),
         };
 
         var result = await _service.ClassifyAsync(input, null);

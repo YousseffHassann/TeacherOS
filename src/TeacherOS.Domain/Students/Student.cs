@@ -22,9 +22,18 @@ public class Student : AuditableEntity, ITenantOwned, ISoftDeletable
     public string? PhoneNumber { get; set; }
     public DateTime EnrollmentDateUtc { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Online-only students never visit the center: they carry no QR entry pass,
+    /// are excluded from attendance rosters, and their materials stay locked until an
+    /// (online) payment lands — unlike center students, who fail open with no plan.</summary>
+    public bool IsOnlineOnly { get; set; }
     public bool IsDeleted { get; set; }
     public string? Notes { get; set; }
     public string? ExternalCode { get; set; }
+    /// <summary>Teacher-created students are Approved from the start; a registration-link
+    /// signup starts Pending until the teacher approves (or rejects) it.</summary>
+    public StudentRegistrationStatus RegistrationStatus { get; set; } = StudentRegistrationStatus.Approved;
+    /// <summary>The registration link this student signed up through, when self-registered.</summary>
+    public Guid? RegistrationLinkId { get; set; }
 
     public ICollection<StudentParent> Parents { get; set; } = new List<StudentParent>();
     public ICollection<StudentQrCode> QrCodes { get; set; } = new List<StudentQrCode>();

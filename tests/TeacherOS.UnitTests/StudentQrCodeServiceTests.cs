@@ -1,3 +1,4 @@
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
@@ -243,6 +244,29 @@ public class StudentQrCodeServiceTests : IDisposable
         Assert.False(latest.PaymentCurrent);
         var scan = await _service.ValidateTokenAsync(latest.Token);
         Assert.False(scan.IsValid);
+    }
+
+    [Fact]
+    public async Task OnlineOnlyStudent_GetsNoPass_AndNoRowIsMinted()
+    {
+        _student.IsOnlineOnly = true;
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetOrCreateCurrentAsync(_student.Id));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.RegenerateAsync(_student.Id));
+        Assert.Empty(_db.Context.StudentQrCodes);
+    }
+
+    [Fact]
+    public async Task OnlineOnlyStudent_LeftoverTokenFromBeforeTheSwitch_StopsValidating()
+    {
+        var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
+        _student.IsOnlineOnly = true;
+        _db.Context.SaveChanges();
+
+        var scan = await _service.ValidateTokenAsync(pass.Token);
+        Assert.False(scan.IsValid);
+        Assert.Contains("Online-only", scan.Reason);
     }
 
     public void Dispose() => _db.Dispose();

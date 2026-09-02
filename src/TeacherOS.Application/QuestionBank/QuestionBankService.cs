@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.QuestionBank;
 
@@ -25,11 +26,30 @@ public interface IQuestionBankService
     /// the same document. Resolves/creates topics and tags.</summary>
     Task<SaveScreenedResult> SaveScreenedAsync(Guid documentUploadId, IReadOnlyList<ScreenedQuestion> screened, CancellationToken ct = default);
 
+    /// <summary>As above, additionally attaching extracted figures: each question's claimed
+    /// image markers resolve through <paramref name="imagePathsByMarker"/> (marker → already
+    /// stored "question-images" path) into <see cref="QuestionImage"/> rows. Several questions
+    /// may claim the same marker — rows are copies, the stored file is shared. The default
+    /// implementation ignores the map, so existing implementations keep compiling.</summary>
+    Task<SaveScreenedResult> SaveScreenedAsync(
+        Guid documentUploadId, IReadOnlyList<ScreenedQuestion> screened,
+        IReadOnlyDictionary<int, string> imagePathsByMarker, CancellationToken ct = default) =>
+        SaveScreenedAsync(documentUploadId, screened, ct);
+
     Task<PagedResult<QuestionSummaryDto>> SearchAsync(QuestionSearchRequest request, CancellationToken ct = default);
     Task<QuestionDetailDto> GetAsync(Guid questionId, CancellationToken ct = default);
 
     /// <summary>Approves or rejects a pending question (the teacher-review gate).</summary>
     Task ReviewAsync(Guid questionId, bool approve, CancellationToken ct = default);
+
+    /// <summary>Attaches a figure image to a question (staff, via the tenant-scoped parent).</summary>
+    Task<QuestionImageDto> AddImageAsync(Guid questionId, FileUpload upload, string? caption, CancellationToken ct = default);
+
+    /// <summary>Detaches a figure from a question; the stored file is deleted once no image row references it.</summary>
+    Task RemoveImageAsync(Guid questionId, Guid imageId, CancellationToken ct = default);
+
+    /// <summary>Resolves an image stream request authorized by a token (img elements can't send JWTs).</summary>
+    Task<ResourceStream> OpenImageStreamAsync(Guid imageId, string token, CancellationToken ct = default);
 
     Task<PagedResult<DocumentUploadDto>> ListDocumentsAsync(int page, int pageSize, CancellationToken ct = default);
     Task<DocumentUploadDto> GetDocumentAsync(Guid documentId, CancellationToken ct = default);
@@ -37,17 +57,41 @@ public interface IQuestionBankService
 
 public sealed class QuestionBankService(
     IRepository<Question> questions,
+    IRepository<QuestionImage> images,
     IRepository<Topic> topics,
     IRepository<Tag> tags,
     IRepository<DocumentUpload> documents,
     IRepository<Subject> subjects,
     IFileStorage fileStorage,
+    IStreamTokenService streamTokens,
+    QuestionImageFileCleaner imageFileCleaner,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IValidator<CreateQuestionRequest> createValidator,
     IQuestionSemanticService semantic,
+    Microsoft.Extensions.Options.IOptions<AppOptions> appOptions,
     ILogger<QuestionBankService> logger) : IQuestionBankService
 {
+    // Same lifetime as lesson-file grants (App:LessonGrantHours, default 24h, floor 1h):
+    // image URLs are re-issued on every detail fetch, so a longer window only lengthens
+    // how long one already-rendered page keeps its images loading.
+    private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
+
+    private const long MaxImageBytes = 5 * 1024 * 1024;
+    private const int MaxImagesPerQuestion = 4;
+    private const int MaxImageCaption = 500;
+
+    /// <summary>Allowed image types with their trusted content types (never the client's header).</summary>
+    private static readonly Dictionary<string, string> ImageContentTypes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            [".png"] = "image/png",
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".webp"] = "image/webp",
+            [".gif"] = "image/gif",
+        };
+
     public async Task<DocumentUploadDto> CreateUploadAsync(
         Stream content, string fileName, DocumentType documentType, long sizeBytes,
         Guid subjectId, string? gradeLevel, CancellationToken ct = default)
@@ -83,7 +127,14 @@ public sealed class QuestionBankService(
             document.SubjectId, document.GradeLevel, document.CreatedAtUtc);
     }
 
-    public async Task<SaveScreenedResult> SaveScreenedAsync(Guid documentUploadId, IReadOnlyList<ScreenedQuestion> screened, CancellationToken ct = default)
+    public Task<SaveScreenedResult> SaveScreenedAsync(Guid documentUploadId, IReadOnlyList<ScreenedQuestion> screened, CancellationToken ct = default) =>
+        SaveScreenedAsync(documentUploadId, screened, EmptyImagePaths, ct);
+
+    private static readonly IReadOnlyDictionary<int, string> EmptyImagePaths = new Dictionary<int, string>();
+
+    public async Task<SaveScreenedResult> SaveScreenedAsync(
+        Guid documentUploadId, IReadOnlyList<ScreenedQuestion> screened,
+        IReadOnlyDictionary<int, string> imagePathsByMarker, CancellationToken ct = default)
     {
         var tenantId = currentUser.TenantId
             ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
@@ -98,7 +149,16 @@ public sealed class QuestionBankService(
 
         // Idempotent: a Hangfire retry re-runs the whole pipeline, so drop any questions a
         // previous attempt saved for this document before re-inserting — never duplicate.
-        var previouslySaved = await questions.Query().Where(q => q.DocumentUploadId == document.Id).ToListAsync(ct);
+        // Their image rows cascade away with them; the FILES are deleted only after the save
+        // succeeds, ref-counted, since a stored figure may be pinned by another question.
+        var previouslySaved = await questions.Query()
+            .Include(q => q.Images)
+            .Where(q => q.DocumentUploadId == document.Id)
+            .ToListAsync(ct);
+        var staleImagePaths = previouslySaved
+            .SelectMany(q => q.Images.Select(i => i.StoragePath))
+            .Distinct()
+            .ToList();
         foreach (var stale in previouslySaved) questions.Remove(stale);
 
         var toSave = screened.Where(s => !s.IsDuplicate).ToList();
@@ -142,12 +202,34 @@ public sealed class QuestionBankService(
                     .Distinct()
                     .Select(id => new QuestionTag { TagId = id })
                     .ToList(),
+                // Figures the model tied to this question, resolved marker → stored path. A
+                // marker without a stored file (model hallucination) is silently ignored.
+                // Capped like manual attachment: an over-cap bank question would later hard-fail
+                // exam generation on the same limit.
+                Images = q.ImageMarkers
+                    .Where(imagePathsByMarker.ContainsKey)
+                    .Distinct()
+                    .Take(MaxImagesPerQuestion)
+                    .Select((m, i) => new QuestionImage { StoragePath = imagePathsByMarker[m], Caption = null, DisplayOrder = i })
+                    .ToList(),
             };
             await questions.AddAsync(entity, ct);
         }
 
         document.ExtractedQuestionCount = toSave.Count;
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Only now that the replacement rows are committed can the prior run's files go —
+        // and only those no image row (of any question) references any more. Best-effort: the
+        // save is durable, and a leaked orphan file is strictly better than surfacing a cleanup
+        // fault as failure of a committed save (the caller's catch would then delete files the
+        // new rows own).
+        foreach (var path in staleImagePaths)
+        {
+            try { await imageFileCleaner.DeleteFileIfUnreferencedAsync(path, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* orphan reaped by a later re-run */ }
+        }
+
         return new SaveScreenedResult(toSave.Count, duplicates);
     }
 
@@ -235,7 +317,8 @@ public sealed class QuestionBankService(
                 entity.QuestionText, entity.QuestionType, entity.Difficulty, entity.Marks,
                 entity.CorrectAnswer, entity.Explanation, entity.EstimatedTimeSeconds, entity.BloomLevel,
                 null, null, null, [],
-                choices.Select(c => new ExtractedChoiceDto(c.Text, c.IsCorrect)).ToList());
+                choices.Select(c => new ExtractedChoiceDto(c.Text, c.IsCorrect)).ToList(),
+                []);
 
             var embeddings = await semantic.EmbedQuestionsAsync([forEmbedding], ct);
             if (embeddings.Count > 0)
@@ -284,24 +367,38 @@ public sealed class QuestionBankService(
             .Select(q => new QuestionSummaryDto(
                 q.Id, q.QuestionText, q.QuestionType, q.Difficulty, q.Marks, q.ReviewStatus,
                 q.SubjectId, q.Subject!.Name, q.Topic!.Name,
-                q.Tags.Select(t => t.Tag!.Name).ToList()))
+                q.Tags.Select(t => t.Tag!.Name).ToList(),
+                q.Images.Count))
             .ToPagedResultAsync(request.Page, request.PageSize, ct);
     }
 
     public async Task<QuestionDetailDto> GetAsync(Guid questionId, CancellationToken ct = default)
     {
-        var dto = await questions.Query()
+        // Token issuance can't run inside an EF expression tree, so project to an
+        // intermediate shape first and attach the tokened image URLs in memory.
+        var row = await questions.Query()
             .Where(q => q.Id == questionId)
-            .Select(q => new QuestionDetailDto(
+            .Select(q => new
+            {
                 q.Id, q.QuestionText, q.QuestionType, q.Difficulty, q.Marks, q.BloomLevel,
                 q.CorrectAnswer, q.Explanation, q.EstimatedTimeSeconds, q.ReviewStatus, q.Source,
-                q.SubjectId, q.Subject!.Name, q.TopicId, q.Topic!.Name, q.GradeLevel, q.DocumentUploadId,
-                q.Choices.OrderBy(c => c.DisplayOrder)
+                q.SubjectId, SubjectName = q.Subject!.Name, q.TopicId, TopicName = q.Topic!.Name,
+                q.GradeLevel, q.DocumentUploadId,
+                Choices = q.Choices.OrderBy(c => c.DisplayOrder)
                     .Select(c => new QuestionChoiceDto(c.Id, c.ChoiceText, c.IsCorrect, c.DisplayOrder)).ToList(),
-                q.Tags.Select(t => t.Tag!.Name).ToList()))
-            .FirstOrDefaultAsync(ct);
+                Tags = q.Tags.Select(t => t.Tag!.Name).ToList(),
+                Images = q.Images.OrderBy(i => i.DisplayOrder)
+                    .Select(i => new { i.Id, i.Caption, i.DisplayOrder }).ToList(),
+            })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException(nameof(Question), questionId);
 
-        return dto ?? throw new NotFoundException(nameof(Question), questionId);
+        return new QuestionDetailDto(
+            row.Id, row.QuestionText, row.QuestionType, row.Difficulty, row.Marks, row.BloomLevel,
+            row.CorrectAnswer, row.Explanation, row.EstimatedTimeSeconds, row.ReviewStatus, row.Source,
+            row.SubjectId, row.SubjectName, row.TopicId, row.TopicName, row.GradeLevel, row.DocumentUploadId,
+            row.Choices, row.Tags,
+            row.Images.Select(i => BuildImageDto(i.Id, i.Caption, i.DisplayOrder)).ToList());
     }
 
     public async Task ReviewAsync(Guid questionId, bool approve, CancellationToken ct = default)
@@ -310,6 +407,114 @@ public sealed class QuestionBankService(
             ?? throw new NotFoundException(nameof(Question), questionId);
         question.ReviewStatus = approve ? QuestionReviewStatus.Approved : QuestionReviewStatus.Rejected;
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    // --- Question figures (images) ---
+
+    public async Task<QuestionImageDto> AddImageAsync(Guid questionId, FileUpload upload, string? caption, CancellationToken ct = default)
+    {
+        // QuestionImage is not tenant-owned: tenant scope must flow through the parent
+        // question, so the tenant-filtered Query() is the authorization here.
+        var question = await questions.Query()
+            .Include(q => q.Images)
+            .FirstOrDefaultAsync(q => q.Id == questionId, ct)
+            ?? throw new NotFoundException(nameof(Question), questionId);
+
+        var extension = Path.GetExtension(upload.FileName);
+        if (string.IsNullOrEmpty(extension) || !ImageContentTypes.ContainsKey(extension))
+            throw new ConflictException(ValidationMessages.L(
+                $"File type '{extension}' is not allowed for question images.",
+                $"نوع الملف '{extension}' غير مسموح به في صور الأسئلة."));
+        if (upload.Length <= 0 || upload.Length > MaxImageBytes)
+            throw new ConflictException(ValidationMessages.L(
+                "Image is empty or exceeds the 5 MB limit.",
+                "الصورة فارغة أو تتجاوز الحد الأقصى 5 ميجابايت."));
+        if (question.Images.Count >= MaxImagesPerQuestion)
+            throw new ConflictException(ValidationMessages.L(
+                $"A question can have at most {MaxImagesPerQuestion} images.",
+                $"يمكن أن يحمل السؤال {MaxImagesPerQuestion} صور كحد أقصى."));
+
+        var trimmedCaption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
+        if (trimmedCaption is { Length: > MaxImageCaption })
+            throw new ConflictException(ValidationMessages.L(
+                $"The caption must be at most {MaxImageCaption} characters.",
+                $"يجب ألا يتجاوز التعليق {MaxImageCaption} حرف."));
+
+        var storedPath = await fileStorage.SaveAsync("question-images", extension, upload.Content, ct);
+
+        var image = new QuestionImage
+        {
+            QuestionId = question.Id,
+            StoragePath = storedPath,
+            Caption = trimmedCaption,
+            DisplayOrder = (question.Images.Count == 0 ? 0 : question.Images.Max(i => i.DisplayOrder)) + 1,
+        };
+        try
+        {
+            await images.AddAsync(image, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // The file is already on disk but no row references it; delete it so a failed
+            // or cancelled save never leaks storage.
+            fileStorage.Delete(storedPath);
+            throw;
+        }
+        return BuildImageDto(image.Id, image.Caption, image.DisplayOrder);
+    }
+
+    public async Task RemoveImageAsync(Guid questionId, Guid imageId, CancellationToken ct = default)
+    {
+        // Loaded through the tenant-filtered parent question (see AddImageAsync).
+        var question = await questions.Query()
+            .Include(q => q.Images)
+            .FirstOrDefaultAsync(q => q.Id == questionId, ct)
+            ?? throw new NotFoundException(nameof(Question), questionId);
+
+        var image = question.Images.FirstOrDefault(i => i.Id == imageId)
+            ?? throw new NotFoundException(nameof(QuestionImage), imageId);
+
+        var storagePath = image.StoragePath;
+        images.Remove(image);
+        await unitOfWork.SaveChangesAsync(ct);
+        await imageFileCleaner.DeleteFileIfUnreferencedAsync(storagePath, ct);
+    }
+
+    public async Task<ResourceStream> OpenImageStreamAsync(Guid imageId, string token, CancellationToken ct = default)
+    {
+        var validation = streamTokens.Validate(token, imageId);
+        if (!validation.IsValid)
+            throw new AuthenticationFailedException(validation.FailureReason ?? "Stream token is invalid.");
+
+        // The token is the authorization here (img elements can't send JWTs), so the lookup
+        // must ignore the per-request tenant filter and serve the stored file only.
+        var image = await images.Query().IgnoreQueryFilters()
+            .FirstOrDefaultAsync(i => i.Id == imageId, ct)
+            ?? throw new NotFoundException(nameof(QuestionImage), imageId);
+
+        if (!fileStorage.Exists(image.StoragePath))
+            throw new NotFoundException(nameof(QuestionImage), imageId);
+
+        // Content type from the stored extension via the trusted map, never a client header.
+        var contentType = ImageContentTypes.TryGetValue(Path.GetExtension(image.StoragePath), out var known)
+            ? known
+            : "application/octet-stream";
+
+        return new ResourceStream(
+            fileStorage.GetPhysicalPath(image.StoragePath),
+            contentType,
+            Path.GetFileName(image.StoragePath));
+    }
+
+    /// <summary>Builds the client-facing image DTO: id/caption/order plus a short-lived tokened
+    /// stream URL — the storage path itself never appears in any DTO.</summary>
+    private QuestionImageDto BuildImageDto(Guid imageId, string? caption, int displayOrder)
+    {
+        var token = streamTokens.Issue(imageId, currentUser.UserId ?? Guid.Empty, GrantLifetime);
+        return new QuestionImageDto(
+            imageId, caption, displayOrder,
+            $"/api/v1/questions/images/{imageId}/stream?token={Uri.EscapeDataString(token)}");
     }
 
     public async Task<PagedResult<DocumentUploadDto>> ListDocumentsAsync(int page, int pageSize, CancellationToken ct = default) =>

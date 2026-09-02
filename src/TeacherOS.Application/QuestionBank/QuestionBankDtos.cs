@@ -9,6 +9,8 @@ public sealed record ExtractedChoiceDto(string Text, bool IsCorrect);
 /// A single question as understood by the AI, before it is persisted to the bank. The
 /// classification fields (subject/lesson/topic/bloom/tags) are best-effort hints here and
 /// are refined by the classification stage; they carry names, not ids, at this point.
+/// <paramref name="ImageMarkers"/> holds the document-wide <c>[IMAGE:n]</c> marker numbers of
+/// the figures the model tied to this question (empty when it has none).
 /// </summary>
 public sealed record ExtractedQuestionDto(
     string QuestionText,
@@ -23,7 +25,8 @@ public sealed record ExtractedQuestionDto(
     string? Lesson,
     string? Topic,
     IReadOnlyList<string> Tags,
-    IReadOnlyList<ExtractedChoiceDto> Choices);
+    IReadOnlyList<ExtractedChoiceDto> Choices,
+    IReadOnlyList<int> ImageMarkers);
 
 /// <summary>The outcome of running extraction over one document's text.</summary>
 public sealed record QuestionExtractionResult(
@@ -95,9 +98,14 @@ public sealed record QuestionSummaryDto(
     Guid SubjectId,
     string SubjectName,
     string? TopicName,
-    IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags,
+    int ImageCount);
 
 public sealed record QuestionChoiceDto(Guid Id, string ChoiceText, bool IsCorrect, int DisplayOrder);
+
+/// <summary>A figure attached to a question. <paramref name="Url"/> is a short-lived tokened
+/// stream link built server-side — the storage path itself never leaves the server.</summary>
+public sealed record QuestionImageDto(Guid Id, string? Caption, int DisplayOrder, string Url);
 
 public sealed record QuestionDetailDto(
     Guid Id,
@@ -118,7 +126,8 @@ public sealed record QuestionDetailDto(
     string? GradeLevel,
     Guid? DocumentUploadId,
     IReadOnlyList<QuestionChoiceDto> Choices,
-    IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<QuestionImageDto> Images);
 
 public sealed record DocumentUploadDto(
     Guid Id,

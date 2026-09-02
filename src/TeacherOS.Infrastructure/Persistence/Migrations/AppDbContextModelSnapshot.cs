@@ -17,7 +17,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -539,6 +539,13 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("PassPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -563,6 +570,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("CourseId");
 
                     b.HasIndex("GroupId");
+
+                    b.HasIndex("LessonId");
 
                     b.HasIndex("TenantId");
 
@@ -714,6 +723,34 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExamId");
 
                     b.ToTable("ExamQuestions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestionImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ExamQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExamQuestionId");
+
+                    b.ToTable("ExamQuestionImages");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Attendance.AttendanceRecord", b =>
@@ -1338,6 +1375,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("LessonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("MaxViews")
+                        .HasColumnType("int");
+
                     b.Property<string>("PdfStoredPath")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -1368,6 +1408,66 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("LessonId");
 
                     b.ToTable("LessonResources");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonResourceWatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<double>("DurationSeconds")
+                        .HasColumnType("float");
+
+                    b.Property<double>("LastPositionSeconds")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime?>("LastViewAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("LessonResourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ViewCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("WatchedRangesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<double>("WatchedSeconds")
+                        .HasColumnType("float");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("LessonResourceId", "StudentId")
+                        .IsUnique();
+
+                    b.ToTable("LessonResourceWatches");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonSession", b =>
@@ -2615,6 +2715,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsOnlineOnly")
+                        .HasColumnType("bit");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -2632,6 +2735,14 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<Guid?>("RegistrationLinkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RegistrationStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2647,6 +2758,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "RegistrationStatus");
 
                     b.ToTable("Students");
                 });
@@ -2822,6 +2935,68 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("StudentId", "PeriodYear", "PeriodMonth");
 
                     b.ToTable("StudentQrCodes");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Students.StudentRegistrationLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("AutoApprove")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GradeLevel")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsRevoked")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UsesCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.ToTable("StudentRegistrationLinks");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Teachers.TeacherProfile", b =>
@@ -3150,9 +3325,16 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Course");
 
                     b.Navigation("Group");
+
+                    b.Navigation("Lesson");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamAnswer", b =>
@@ -3209,6 +3391,17 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Exam");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestionImage", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Assessments.ExamQuestion", "ExamQuestion")
+                        .WithMany("Images")
+                        .HasForeignKey("ExamQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ExamQuestion");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Attendance.AttendanceRecord", b =>
@@ -3336,6 +3529,25 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Lesson");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonResourceWatch", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Lessons.LessonResource", "Resource")
+                        .WithMany()
+                        .HasForeignKey("LessonResourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Resource");
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonSession", b =>
@@ -3658,6 +3870,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestion", b =>
                 {
+                    b.Navigation("Images");
+
                     b.Navigation("Options");
                 });
 

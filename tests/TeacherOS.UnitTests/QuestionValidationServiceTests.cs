@@ -11,7 +11,7 @@ public class QuestionValidationServiceTests
     private static ExtractedQuestionDto Q(
         BankQuestionType type, string text = "A question?", decimal marks = 1,
         string? correct = null, params ExtractedChoiceDto[] choices) =>
-        new(text, type, QuestionDifficulty.Medium, marks, correct, null, null, null, null, null, null, [], choices);
+        new(text, type, QuestionDifficulty.Medium, marks, correct, null, null, null, null, null, null, [], choices, []);
 
     [Fact]
     public void ValidMcq_And_ValidTrueFalse_PassCleanly()

@@ -1,8 +1,11 @@
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
 using Xunit;
 
@@ -12,6 +15,7 @@ public class ExamAttemptServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
+    private readonly FakeNotificationService _notifications = new();
     private readonly ExamAttemptService _service;
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Student _student;
@@ -74,11 +78,15 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
+        var lessonGates = new LessonGateService(
+            _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
+            _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
         _service = new ExamAttemptService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
-            _clock);
+            new FakeStreamTokenService(),
+            lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
     }
 
     [Fact]
@@ -91,6 +99,39 @@ public class ExamAttemptServiceTests : IDisposable
         // verify options come through for MCQ.
         var mcq = attempt.Questions.Single(q => q.QuestionType == QuestionType.Mcq);
         Assert.Equal(2, mcq.Options.Count);
+    }
+
+    [Fact]
+    public async Task Start_QuestionsCarryImages_WithTokenedUrls()
+    {
+        // Explicit DbSet add: on a tracked parent, navigation discovery would mark the
+        // client-id'd child Modified instead of Added (same rule ExamService follows).
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _mcq.Id, StoragePath = "question-images/fig.png", Caption = "diagram", SortOrder = 0
+        });
+        _db.Context.SaveChanges();
+
+        var attempt = await _service.StartAsync(_exam.Id);
+
+        var mcq = attempt.Questions.Single(q => q.QuestionType == QuestionType.Mcq);
+        var image = Assert.Single(mcq.Images);
+        Assert.Equal("diagram", image.Caption);
+        // Tokened url on the exam stream route — never a storage path.
+        Assert.Equal(
+            $"/api/v1/exams/question-images/{image.Id}/stream?token={FakeStreamTokenService.TokenFor(image.Id)}",
+            image.Url);
+        Assert.Empty(attempt.Questions.Single(q => q.QuestionType == QuestionType.Essay).Images);
+    }
+
+    [Fact]
+    public async Task Start_ResumeKeepsQuestionOrder()
+    {
+        var first = await _service.StartAsync(_exam.Id);
+        var resumed = await _service.StartAsync(_exam.Id);
+
+        Assert.Equal(first.AttemptId, resumed.AttemptId);
+        Assert.Equal(first.Questions.Select(q => q.Id), resumed.Questions.Select(q => q.Id));
     }
 
     [Fact]
@@ -144,6 +185,60 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Submit_FullyAutoGraded_NotifiesParentsOfGrade()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null)
+        ]));
+
+        var alert = Assert.Single(_notifications.GradeAlerts);
+        Assert.Equal((_student.Id, _exam.Title, 3m, 10m), alert);
+    }
+
+    [Fact]
+    public async Task Submit_PendingManualGrading_DoesNotNotifyParentsYet()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)
+        ]));
+
+        Assert.Empty(_notifications.GradeAlerts);
+    }
+
+    [Fact]
+    public async Task ManualGrading_FinalGradeNotifiesParentsOnce()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),   // +2
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)   // manual
+        ]));
+
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+        var alert = Assert.Single(_notifications.GradeAlerts);
+        Assert.Equal((_student.Id, _exam.Title, 6m, 10m), alert);
+
+        // Regrading an already-final attempt must not re-notify.
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(5, null));
+        Assert.Single(_notifications.GradeAlerts);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_GradedAttempt_DoesNotNotifyParents()
+    {
+        LinkLesson(); // retakeable practice, not a reportable exam
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id)]));
+
+        Assert.Empty(_notifications.GradeAlerts);
+    }
+
+    [Fact]
     public async Task GradeAnswer_OverMaxPoints_IsRejected()
     {
         await _service.StartAsync(_exam.Id);
@@ -192,6 +287,209 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    /// <summary>Turns the fixture exam into a lesson quiz (the shape that allows retakes).</summary>
+    private void LinkLesson()
+    {
+        var lesson = new Lesson { TenantId = _tenantId, CourseId = _exam.CourseId, Title = "Lesson 1", IsPublished = true };
+        _db.Context.Add(lesson);
+        _exam.LessonId = lesson.Id;
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task LessonQuiz_RequiresLessonVideosWatched()
+    {
+        LinkLesson();
+        var video = new LessonResource
+        {
+            TenantId = _tenantId, LessonId = _exam.LessonId!.Value, ResourceType = LessonResourceType.Video,
+            FileName = "clip.mp4", StoredPath = "lessons/clip.mp4"
+        };
+        _db.Context.Add(video);
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+
+        _db.Context.Add(new LessonResourceWatch
+        {
+            TenantId = _tenantId, LessonResourceId = video.Id, StudentId = _student.Id,
+            WatchedSeconds = 60, DurationSeconds = 60, CompletedAtUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
+        var attempt = await _service.StartAsync(_exam.Id); // watched → the quiz opens
+        Assert.Equal(_exam.Id, attempt.ExamId);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_FailedGradedAttempt_CanRetakeUntilPassed()
+    {
+        LinkLesson(); // PassPercent defaults to 50, max score 10
+        var first = await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)])); // graded at 0 → failed
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        Assert.NotEqual(first.AttemptId, retake.AttemptId);
+        Assert.False(first.Questions.Select(q => q.Id).SequenceEqual(retake.Questions.Select(q => q.Id)));
+
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),      // +2
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),        // +1
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // +2 → 5/10 = pass mark exactly
+        Assert.Equal(retake.AttemptId, result.AttemptId);
+        Assert.Equal(5m, result.TotalScore);
+
+        // Passed now — no further retakes.
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_FailedStudent_CannotReviewAnswers()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.GetMyPassedAttemptAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_PassedStudent_CanReviewAnswers()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        Assert.Equal(result.AttemptId, review.Summary.AttemptId);
+        var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
+        Assert.True(mcqAnswer.IsCorrect);
+        Assert.Equal(_mcqCorrect.OptionText, mcqAnswer.CorrectAnswer);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_RetakeResumeKeepsShuffledOrder()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        var resumed = await _service.StartAsync(_exam.Id); // e.g. page refresh mid-attempt
+
+        Assert.Equal(retake.AttemptId, resumed.AttemptId);
+        Assert.Equal(retake.Questions.Select(q => q.Id), resumed.Questions.Select(q => q.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_ReviewShowsThePassingAttempt_NotTheFailedOne()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)])); // 0/10 → failed
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        var retake = await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // 5/10 → passed
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        Assert.Equal(retake.AttemptId, review.Summary.AttemptId);
+        Assert.Equal(5m, review.Summary.TotalScore);
+    }
+
+    [Fact]
+    public async Task GradeAnswer_ReviewCarriesQuestionImages()
+    {
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _essay.Id, StoragePath = "question-images/essay.png", Caption = "chart", SortOrder = 0
+        });
+        _db.Context.SaveChanges();
+
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)]));
+
+        var review = await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+
+        var essay = review.Answers.Single(a => a.QuestionId == _essay.Id);
+        var image = Assert.Single(essay.Images);
+        Assert.Equal("chart", image.Caption);
+        Assert.StartsWith($"/api/v1/exams/question-images/{image.Id}/stream?token=", image.Url);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_MyReviewCarriesQuestionImages()
+    {
+        _db.Context.ExamQuestionImages.Add(new ExamQuestionImage
+        {
+            ExamQuestionId = _mcq.Id, StoragePath = "question-images/fig.png", Caption = "diagram", SortOrder = 0
+        });
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // passes
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
+        var image = Assert.Single(mcqAnswer.Images);
+        Assert.Equal("diagram", image.Caption);
+    }
+
+    [Fact]
+    public async Task StandaloneExam_HasNoAnswerReview()
+    {
+        // No lesson link → no pass mark and no retakes, so the passed-review rule does not apply.
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyPassedAttemptAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task LessonQuiz_PendingManualGrading_CannotRetake()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "essay answer", null)])); // awaiting manual grading
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task StandaloneExam_FailedAttempt_CannotRetake()
+    {
+        // No lesson link → the original single-attempt rule holds even after a fail.
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
     }
 
     [Fact]
