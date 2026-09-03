@@ -140,6 +140,28 @@ public class DocumentTextExtractorTests
     }
 
     [Fact]
+    public async Task DigitalPdf_ArabicRtlText_ReadsInLogicalOrder_NotMirrored()
+    {
+        // PdfPig hands back RTL glyphs in left-to-right visual/stream order — the exact reverse
+        // of reading order. Without bidi-aware reordering "اختبار مادة الأحياء" (title) comes out
+        // as "ءايحلأا ةدام رابتخا": both word order and each word's own letters mirrored.
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", "arabic-exam.pdf"));
+        using var stream = new MemoryStream(bytes);
+
+        var text = await Extractor.ExtractTextAsync(stream, DocumentType.Pdf, "arabic-exam.pdf");
+
+        Assert.DoesNotContain(MarkerOcrProvider.Marker, text); // did NOT fall back to OCR
+        Assert.Contains("اختبار مادة الأحياء", text); // title: word order AND letter order both correct
+        Assert.Contains("الصف الثالث الثانوي", text); // multi-word RTL run stays in reading order
+        Assert.Contains("الزمن: 30 دقيقة", text); // digits embedded in RTL text keep their own left-to-right order
+        Assert.Contains("أ التفرعات الشجيرية ب غلاف الميالين", text); // MCQ choice line, readable end to end
+
+        // The mirrored forms must not survive anywhere in the output.
+        Assert.DoesNotContain("ءايحلأا", text);
+        Assert.DoesNotContain("موسومورك", text);
+    }
+
+    [Fact]
     public async Task ExtractAsync_DigitalPdfWithoutFigures_MatchesTextOnlyPath()
     {
         var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-exam.pdf"));

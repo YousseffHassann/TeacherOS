@@ -113,7 +113,8 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
             using var document = PdfDocument.Open(bytes);
             var builder = new StringBuilder();
             foreach (var page in document.GetPages())
-                builder.AppendLine(string.Join(" ", page.GetWords().Select(w => w.Text)));
+                foreach (var line in BuildLogicalLines(page.GetWords().ToList()))
+                    builder.AppendLine(string.Join(" ", line.Select(w => w.DisplayText)));
             return builder.ToString().Trim();
         }
         catch
@@ -123,11 +124,95 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
         }
     }
 
+    /// <summary>A PdfPig word placed in correct logical reading order, with its glyph order
+    /// un-mirrored for RTL scripts. <see cref="Source"/> keeps the original bounding box (for
+    /// figure placement); <see cref="DisplayText"/> is what should actually be emitted.</summary>
+    private readonly record struct OrderedWord(Word Source, string DisplayText, bool StartsNewLine);
+
+    /// <summary>Arabic script ranges (incl. supplements and presentation forms). PdfPig has no
+    /// bidi support: it hands back glyphs in left-to-right visual/stream order, which for RTL
+    /// text is the exact reverse of reading order — both the order of words on a line and, for
+    /// any word containing these characters, the order of its own letters.</summary>
+    private static bool IsArabic(char c) =>
+        c is (>= '؀' and <= 'ۿ')   // Arabic
+            or (>= 'ݐ' and <= 'ݿ') // Arabic Supplement
+            or (>= 'ࢠ' and <= 'ࣿ') // Arabic Extended-A
+            or (>= 'ﭐ' and <= '﷿') // Arabic Presentation Forms-A
+            or (>= 'ﹰ' and <= '﻿'); // Arabic Presentation Forms-B
+
+    /// <summary>True for a token that reads left-to-right on its own (digits/Latin, e.g. "30",
+    /// "DNA") — these keep their internal order untouched. Everything else (Arabic text, and
+    /// standalone punctuation/symbols with no strong direction of their own, e.g. "•") is treated
+    /// as part of the surrounding RTL flow — the correct default for an RTL document.</summary>
+    private static bool IsLtrToken(string text) =>
+        !text.Any(IsArabic) && text.Any(c => char.IsLetterOrDigit(c));
+
+    /// <summary>A word's text with its glyph order reversed back into logical reading order. A
+    /// no-op for non-RTL/symbol tokens (reversing one or zero letters changes nothing).</summary>
+    private static string LogicalText(Word word) => string.Concat(word.Letters.AsEnumerable().Reverse().Select(l => l.Value));
+
+    /// <summary>Groups a page's words into visual lines (by vertical bounding-box overlap, top to
+    /// bottom) and, within each line, reorders them into logical reading order: runs of LTR
+    /// tokens (digits/Latin) keep their left-to-right order and position; runs of RTL tokens have
+    /// both their word order and each word's own glyph order reversed. This is a pragmatic
+    /// approximation of the Unicode Bidi Algorithm sufficient for exam documents — it does not
+    /// handle nested embedding levels within a single mixed-script word.</summary>
+    private static List<List<OrderedWord>> BuildLogicalLines(IReadOnlyList<Word> words)
+    {
+        var visualLines = new List<List<Word>>();
+        double lineTop = 0, lineBottom = 0;
+        foreach (var w in words.OrderByDescending(w => w.BoundingBox.Top))
+        {
+            if (visualLines.Count > 0 && w.BoundingBox.Bottom < lineTop && w.BoundingBox.Top > lineBottom)
+            {
+                visualLines[^1].Add(w);
+                lineTop = Math.Max(lineTop, w.BoundingBox.Top);
+                lineBottom = Math.Min(lineBottom, w.BoundingBox.Bottom);
+            }
+            else
+            {
+                visualLines.Add([w]);
+                lineTop = w.BoundingBox.Top;
+                lineBottom = w.BoundingBox.Bottom;
+            }
+        }
+
+        var result = new List<List<OrderedWord>>();
+        foreach (var line in visualLines)
+        {
+            line.Sort((a, b) => a.BoundingBox.Left.CompareTo(b.BoundingBox.Left));
+
+            var runs = new List<(bool IsLtr, List<Word> Words)>();
+            foreach (var word in line)
+            {
+                var isLtr = IsLtrToken(word.Text);
+                if (runs.Count > 0 && runs[^1].IsLtr == isLtr) runs[^1].Words.Add(word);
+                else runs.Add((isLtr, [word]));
+            }
+
+            // The line's base direction is RTL: runs are read right-to-left, i.e. in the reverse
+            // of their left-to-right layout order.
+            var ordered = new List<OrderedWord>();
+            for (var i = runs.Count - 1; i >= 0; i--)
+            {
+                var (isLtr, runWords) = runs[i];
+                if (isLtr)
+                    foreach (var w in runWords) ordered.Add(new OrderedWord(w, w.Text, false));
+                else
+                    for (var j = runWords.Count - 1; j >= 0; j--)
+                        ordered.Add(new OrderedWord(runWords[j], LogicalText(runWords[j]), false));
+            }
+            if (ordered.Count > 0) ordered[0] = ordered[0] with { StartsNewLine = true };
+            result.Add(ordered);
+        }
+        return result;
+    }
+
     /// <summary>One usable raster found on a PDF page: its content hash (for dedup), bytes, file
     /// extension, and the index of the word it should precede in that page's reading order.</summary>
     private sealed record PdfImageCandidate(string Hash, byte[] Content, string Extension, int InsertIndex);
 
-    private sealed record PdfPageData(List<string> Words, List<PdfImageCandidate> Candidates);
+    private sealed record PdfPageData(List<OrderedWord> Words, List<PdfImageCandidate> Candidates);
 
     private static DocumentExtractionResult ExtractPdfWithImages(byte[] bytes)
     {
@@ -144,7 +229,7 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
             var pagesByHash = new Dictionary<string, HashSet<int>>();
             foreach (var page in document.GetPages())
             {
-                var words = page.GetWords().ToList();
+                var words = BuildLogicalLines(page.GetWords().ToList()).SelectMany(line => line).ToList();
                 var candidates = new List<PdfImageCandidate>();
                 foreach (var image in page.GetImages().OrderByDescending(i => i.Bounds.Top))
                 {
@@ -158,13 +243,16 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
                         continue;
 
                     var hash = Convert.ToHexString(SHA256.HashData(content));
-                    var insertIndex = words.FindIndex(w => w.BoundingBox.Bottom < image.Bounds.Top);
+                    // Words are now in logical reading order (right-to-left per line, top to
+                    // bottom), not raw left-to-right layout order — this still finds the word
+                    // that should follow the figure when the page is actually read.
+                    var insertIndex = words.FindIndex(w => w.Source.BoundingBox.Bottom < image.Bounds.Top);
                     candidates.Add(new PdfImageCandidate(hash, content, extension, insertIndex < 0 ? words.Count : insertIndex));
 
                     if (!pagesByHash.TryGetValue(hash, out var seenOn)) pagesByHash[hash] = seenOn = [];
                     seenOn.Add(page.Number);
                 }
-                pages.Add(new PdfPageData(words.Select(w => w.Text).ToList(), candidates));
+                pages.Add(new PdfPageData(words, candidates));
             }
 
             var decorative = pagesByHash
@@ -195,15 +283,26 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
                     markers.Add((candidate.InsertIndex, marker));
                 }
 
+                var pageBuilder = new StringBuilder();
                 var line = new StringBuilder();
                 for (var i = 0; i <= page.Words.Count; i++)
                 {
                     foreach (var (insertIndex, marker) in markers)
                         if (insertIndex == i)
                             AppendToken(line, $"[IMAGE:{marker}]");
-                    if (i < page.Words.Count) AppendToken(line, page.Words[i]);
+                    if (i < page.Words.Count)
+                    {
+                        var word = page.Words[i];
+                        if (word.StartsNewLine && line.Length > 0)
+                        {
+                            pageBuilder.AppendLine(line.ToString());
+                            line.Clear();
+                        }
+                        AppendToken(line, word.DisplayText);
+                    }
                 }
-                builder.AppendLine(line.ToString());
+                if (line.Length > 0) pageBuilder.AppendLine(line.ToString());
+                builder.Append(pageBuilder);
             }
 
             return new DocumentExtractionResult(builder.ToString().Trim(), images);
