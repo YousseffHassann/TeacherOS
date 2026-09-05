@@ -4,10 +4,12 @@ using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Students;
+using TeacherOS.Application.Tenancy;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 using TeacherOS.Infrastructure.QrCodes;
 using Xunit;
 
@@ -54,9 +56,11 @@ public class AttendanceServiceTests : IDisposable
             new FakeCurrentUser { TenantId = _tenantId }, _clock,
             new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
 
+        var branding = new CenterBrandingService(
+            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, new FakeFileStorage(), _db.UnitOfWork);
         _qrService = new StudentQrCodeService(
-            _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
-            new QrCoderImageGenerator(), _payments, _clock);
+            _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
+            new QrCoderImageGenerator(), _payments, branding, _clock);
 
         var lessonWatch = new LessonWatchService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),

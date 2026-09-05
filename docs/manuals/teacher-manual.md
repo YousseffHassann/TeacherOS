@@ -62,6 +62,21 @@ automatically — open the student's page and the current month's code is always
 - **Lost or leaked?** Press **Regenerate** — the old code stops working immediately.
 - Codes contain no personal data — just an opaque token that only your system can resolve.
 
+#### Print every student's card at once
+
+Open **Students → Print QR cards**. One page shows a ready-to-print card for every
+active center student (online-only students have no entry pass, so they are skipped),
+and any student who doesn't have this month's code yet gets one on the spot.
+
+- **Your logo on every card**: press **Upload logo** right on that page (or in
+  **Account settings → Center branding**). PNG, JPG or WebP up to 2 MB. The logo is
+  printed next to your center's name at the top of each card, with the Muthabr mark in
+  the footer. Change or remove it any time — the cards update immediately.
+- **One group only**: pick a group in the **Group** filter to print just its members.
+- Press **Print all cards** — cards come out 8 per A4 page, ID-card sized, in both
+  Arabic and English. Cut along the borders.
+- Reprint at the start of each month: the sheet always shows the current month's codes.
+
 ### Portal accounts
 
 Give students and parents their own logins:

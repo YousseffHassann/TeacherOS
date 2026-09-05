@@ -7,11 +7,12 @@ import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppSettings } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
+import { CenterLogo } from '../students/center-logo';
 
 /** Role-agnostic account page: change password + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe],
+  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -82,6 +83,12 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
     </div>
 
     @if (isStaff) {
+    <div class="card form-card">
+      <h2>{{ 'branding.title' | t }}</h2>
+      <p class="muted">{{ 'branding.hint' | t }}</p>
+      <app-center-logo />
+    </div>
+
     <div class="card form-card">
       <h2>{{ 'account.whatsapp' | t }}</h2>
       <p class="muted">{{ 'account.waHint' | t }}</p>

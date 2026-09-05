@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ITenantAdminService, TenantAdminService>();
+        services.AddScoped<ICenterBrandingService, CenterBrandingService>();
         services.AddScoped<IPlatformBillingService, PlatformBillingService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
         services.AddScoped<IStudentImportService, StudentImportService>();

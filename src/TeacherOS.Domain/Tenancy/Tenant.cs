@@ -67,4 +67,13 @@ public class Tenant : AuditableEntity
     /// not linked. Kept apart from <see cref="WhatsAppIdInstance"/> — the two gateways
     /// must not share state.</summary>
     public string? NexusWaInstanceId { get; set; }
+
+    /// <summary>The teacher's own logo, printed next to the center name on every student QR
+    /// card. A private-storage path (random name under the storage root), never a public
+    /// URL; null = no logo, the cards carry the center name alone.</summary>
+    public string? LogoStoragePath { get; set; }
+
+    /// <summary>Trusted content type of <see cref="LogoStoragePath"/>, derived from the
+    /// validated extension at upload — never the client's header.</summary>
+    public string? LogoContentType { get; set; }
 }

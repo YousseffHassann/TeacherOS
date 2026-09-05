@@ -40,8 +40,11 @@ public class AiToolsServiceTests : IDisposable
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(),
             _db.Repo<GroupStudent>(), _db.UnitOfWork,
             new TeacherOS.Application.Students.StudentQrCodeService(
-                _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork, new QrCoderImageGenerator(),
-                payments, _clock),
+                _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
+                new QrCoderImageGenerator(), payments,
+                new TeacherOS.Application.Tenancy.CenterBrandingService(
+                    _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(), currentUser, new FakeFileStorage(), _db.UnitOfWork),
+                _clock),
             new FakeNotificationService(), payments,
             new TeacherOS.Application.Lessons.LessonWatchService(
                 _db.Repo<TeacherOS.Domain.Lessons.Lesson>(),

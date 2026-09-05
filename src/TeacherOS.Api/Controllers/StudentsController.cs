@@ -129,4 +129,12 @@ public sealed class StudentsController(
     [HttpPost("{studentId:guid}/qr-code/regenerate")]
     public async Task<ActionResult<StudentQrCodeDto>> RegenerateQrCode(Guid studentId, CancellationToken ct) =>
         Ok(await qrCodeService.RegenerateAsync(studentId, ct));
+
+    /// <summary>Every printable pass for the current month — all active center students, or
+    /// one group — with the center name and logo, in one response for the bulk card print.
+    /// Missing passes are minted here, like the single-student read.</summary>
+    [HttpGet("qr-cards")]
+    public async Task<ActionResult<StudentQrCardSheetDto>> GetQrCards(
+        [FromQuery] Guid? groupId, CancellationToken ct) =>
+        Ok(await qrCodeService.GetOrCreateCardSheetAsync(groupId, ct));
 }

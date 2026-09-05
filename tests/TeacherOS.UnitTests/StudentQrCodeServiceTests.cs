@@ -1,10 +1,13 @@
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
+using TeacherOS.Application.Tenancy;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 using TeacherOS.Infrastructure.QrCodes;
 using Xunit;
 
@@ -18,12 +21,16 @@ public class StudentQrCodeServiceTests : IDisposable
     private readonly Student _student;
     private readonly Guid _tenantId;
     private readonly PaymentService _payments;
+    private readonly CenterBrandingService _branding;
+    private readonly FakeFileStorage _storage = new();
 
     public StudentQrCodeServiceTests()
     {
-        var tenantId = Guid.NewGuid();
+        var tenant = new Tenant { Name = "Nour Center", NameAr = "سنتر نور", Slug = "nour-center" };
+        var tenantId = tenant.Id;
         _tenantId = tenantId;
         _db = new TestDb(new FakeTenantProvider { TenantId = tenantId });
+        _db.Context.Tenants.Add(tenant);
         _student = new Student
         {
             TenantId = tenantId,
@@ -40,9 +47,11 @@ public class StudentQrCodeServiceTests : IDisposable
                 _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _db.Repo<Group>(), _db.UnitOfWork,
                 new FakeCurrentUser { TenantId = _tenantId }, _clock,
                 new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
+        _branding = new CenterBrandingService(
+            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, _storage, _db.UnitOfWork);
         _service = new StudentQrCodeService(
-            _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.UnitOfWork,
-            new QrCoderImageGenerator(), _payments, _clock);
+            _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
+            new QrCoderImageGenerator(), _payments, _branding, _clock);
     }
 
     [Fact]
@@ -148,6 +157,88 @@ public class StudentQrCodeServiceTests : IDisposable
         var pass = await _service.GetOrCreateCurrentAsync(_student.Id);
         Assert.True(pass.PaymentCurrent);
         Assert.True((await _service.ValidateTokenAsync(pass.Token)).IsValid);
+    }
+
+    // --- Bulk card sheet (print every pass at once) ---
+
+    [Fact]
+    public async Task CardSheet_PrintsOnlyCenterStudents_ReusesLivePasses_AndMintsMissingOnes()
+    {
+        var existing = await _service.GetOrCreateCurrentAsync(_student.Id);
+        var newcomer = AddStudent("Sara", "Mohamed");
+        AddStudent("Off", "Inactive", s => s.IsActive = false);
+        AddStudent("Web", "Online", s => s.IsOnlineOnly = true);
+        AddStudent("Wait", "Pending", s => s.RegistrationStatus = StudentRegistrationStatus.Pending);
+
+        var sheet = await _service.GetOrCreateCardSheetAsync();
+
+        Assert.Equal("Nour Center", sheet.CenterName);
+        Assert.Equal("سنتر نور", sheet.CenterNameAr);
+        Assert.Null(sheet.LogoDataUrl);
+        Assert.Equal(2026, sheet.PeriodYear);
+        Assert.Equal(7, sheet.PeriodMonth);
+        Assert.Equal(new DateTime(2026, 7, 1), sheet.ValidFromUtc);
+        Assert.Equal(new DateTime(2026, 8, 1), sheet.ValidToUtc);
+        Assert.Equal(new[] { "Ali Ahmed", "Sara Mohamed" }, sheet.Cards.Select(c => c.StudentName).ToArray());
+
+        // A live pass is printed as-is — the sheet never silently re-issues it.
+        var ali = sheet.Cards.Single(c => c.StudentId == _student.Id);
+        Assert.Equal(existing.Token, ali.Token);
+        Assert.NotEmpty(ali.PngBase64);
+
+        // A student without a pass this month gets one minted and persisted by the same call.
+        var sara = sheet.Cards.Single(c => c.StudentId == newcomer.Id);
+        Assert.True((await _service.ValidateTokenAsync(sara.Token)).IsValid);
+        Assert.Equal(sara.Token, (await _service.GetOrCreateCurrentAsync(newcomer.Id)).Token);
+    }
+
+    [Fact]
+    public async Task CardSheet_GroupFilter_LimitsToActiveEnrollments()
+    {
+        var subject = new Subject { TenantId = _tenantId, Name = "Math" };
+        var course = new Course { TenantId = _tenantId, SubjectId = subject.Id, Title = "Math 11" };
+        var group = new Group { TenantId = _tenantId, CourseId = course.Id, Name = "Group A" };
+        var dropped = AddStudent("Dee", "Dropped");
+        AddStudent("Not", "Enrolled");
+        _db.Context.AddRange(subject, course, group,
+            new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow },
+            new GroupStudent
+            {
+                GroupId = group.Id, StudentId = dropped.Id, EnrolledAtUtc = _clock.UtcNow,
+                Status = GroupStudentStatus.Dropped
+            });
+        _db.Context.SaveChanges();
+
+        var sheet = await _service.GetOrCreateCardSheetAsync(group.Id);
+
+        Assert.Equal(new[] { _student.Id }, sheet.Cards.Select(c => c.StudentId).ToArray());
+    }
+
+    [Fact]
+    public async Task CardSheet_UnknownGroup_IsNotFound() =>
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.GetOrCreateCardSheetAsync(Guid.NewGuid()));
+
+    [Fact]
+    public async Task CardSheet_CarriesTheUploadedCenterLogo()
+    {
+        var png = CenterBrandingServiceTests.PngBytes;
+        await _branding.UploadLogoAsync(new FileUpload(new MemoryStream(png), "logo.png", "image/png", png.Length));
+
+        var sheet = await _service.GetOrCreateCardSheetAsync();
+
+        Assert.Equal($"data:image/png;base64,{Convert.ToBase64String(png)}", sheet.LogoDataUrl);
+    }
+
+    private Student AddStudent(string firstName, string lastName, Action<Student>? configure = null)
+    {
+        var student = new Student
+        {
+            TenantId = _tenantId, FirstName = firstName, LastName = lastName, EnrollmentDateUtc = _clock.UtcNow
+        };
+        configure?.Invoke(student);
+        _db.Context.Students.Add(student);
+        _db.Context.SaveChanges();
+        return student;
     }
 
     private void Subscribe(BillingCycle cycle, int startMonthsAgo)
