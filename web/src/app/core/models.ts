@@ -160,6 +160,37 @@ export interface StudentQrCode {
   paymentCurrent: boolean;
 }
 
+/** The center's identity as printed on student QR cards: bilingual name + the teacher's logo. */
+export interface CenterBranding {
+  centerName: string;
+  centerNameAr: string | null;
+  hasLogo: boolean;
+  /** `data:image/...;base64,…` — null when no logo is set. */
+  logoDataUrl: string | null;
+}
+
+/** One student's pass on the bulk print sheet. */
+export interface StudentQrCard {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  gradeLevel: string | null;
+  token: string;
+  pngBase64: string;
+}
+
+/** Every printable pass of the current month plus the center branding to print on each card. */
+export interface StudentQrCardSheet {
+  centerName: string;
+  centerNameAr: string | null;
+  logoDataUrl: string | null;
+  periodYear: number;
+  periodMonth: number;
+  validFromUtc: string;
+  validToUtc: string;
+  cards: StudentQrCard[];
+}
+
 export interface QrCheckinResult {
   isValid: boolean;
   reason: string | null;

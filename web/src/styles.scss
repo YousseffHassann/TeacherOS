@@ -423,4 +423,7 @@ tr:hover .badge { transform: scale(1.06); }
 
 @media print {
   .no-print { display: none !important; }
+  /* Print sheets (e.g. the bulk QR cards) own the page: the shell's content padding
+     would only shift them off the printable grid. */
+  main.content { padding: 0 !important; }
 }

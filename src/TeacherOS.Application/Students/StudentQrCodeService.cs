@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
-using TeacherOS.Domain.Students;
-
 using TeacherOS.Application.Payments;
+using TeacherOS.Application.Tenancy;
+using TeacherOS.Domain.Academics;
+using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Application.Students;
 
@@ -17,6 +18,11 @@ public interface IStudentQrCodeService
 
     /// <summary>Validates a scanned QR token and resolves the student (for attendance check-in).</summary>
     Task<QrCheckinResult> ValidateTokenAsync(string token, CancellationToken ct = default);
+
+    /// <summary>Every printable pass in the center (or in one group) for the current month, with
+    /// the center name and logo, ready for a bulk card print. Students without a pass for
+    /// this month get one minted in the same call, exactly as the single-student read does.</summary>
+    Task<StudentQrCardSheetDto> GetOrCreateCardSheetAsync(Guid? groupId = null, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -27,9 +33,11 @@ public interface IStudentQrCodeService
 public sealed class StudentQrCodeService(
     IRepository<Student> students,
     IRepository<StudentQrCode> qrCodes,
+    IRepository<Group> groups,
     IUnitOfWork unitOfWork,
     IQrCodeImageGenerator qrImageGenerator,
     IPaymentService payments,
+    ICenterBrandingService centerBranding,
     IClock clock) : IStudentQrCodeService
 {
     /// <summary>Payload prefix so scanners can recognize TeacherOS codes; versioned for future formats.</summary>
@@ -118,6 +126,73 @@ public sealed class StudentQrCodeService(
                 code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
 
         return new QrCheckinResult(true, null, code.StudentId, code.Student.FullName, code.Student.FullNameAr, code.Student.GradeLevel);
+    }
+
+    public async Task<StudentQrCardSheetDto> GetOrCreateCardSheetAsync(
+        Guid? groupId = null, CancellationToken ct = default)
+    {
+        var now = clock.UtcNow;
+
+        // Only students who actually walk through the door get a card: active, approved
+        // (pending signups live on the approvals page) and not online-only (no entry pass).
+        var roster = students.Query()
+            .Where(s => s.IsActive
+                        && !s.IsOnlineOnly
+                        && s.RegistrationStatus == StudentRegistrationStatus.Approved);
+
+        if (groupId is { } gid)
+        {
+            // GroupStudent is not tenant-owned: the tenant-filtered group lookup is the authorization.
+            if (!await groups.Query().AnyAsync(g => g.Id == gid, ct))
+                throw new NotFoundException(nameof(Group), gid);
+
+            var enrolled = groups.Query()
+                .Where(g => g.Id == gid)
+                .SelectMany(g => g.Enrollments)
+                .Where(e => e.Status == GroupStudentStatus.Active)
+                .Select(e => e.StudentId);
+            roster = roster.Where(s => enrolled.Contains(s.Id));
+        }
+
+        var studentsToPrint = await roster
+            .OrderBy(s => s.FirstName).ThenBy(s => s.LastName)
+            .ToListAsync(ct);
+
+        // One query for every existing pass of the month instead of one per student.
+        var ids = studentsToPrint.Select(s => s.Id).ToList();
+        var existing = await qrCodes.Query()
+            .Where(q => ids.Contains(q.StudentId)
+                        && q.PeriodYear == now.Year
+                        && q.PeriodMonth == now.Month
+                        && !q.IsRevoked)
+            .ToListAsync(ct);
+        var currentByStudent = existing
+            .GroupBy(q => q.StudentId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var minted = false;
+        var cards = new List<StudentQrCardDto>(studentsToPrint.Count);
+        foreach (var student in studentsToPrint)
+        {
+            if (!currentByStudent.TryGetValue(student.Id, out var code))
+            {
+                code = await IssueAsync(student, now, ct);
+                minted = true;
+            }
+
+            cards.Add(new StudentQrCardDto(
+                student.Id, student.FullName, student.FullNameAr, student.GradeLevel, code.Token,
+                Convert.ToBase64String(qrImageGenerator.GeneratePng(PayloadPrefix + code.Token))));
+        }
+
+        if (minted)
+            await unitOfWork.SaveChangesAsync(ct);
+
+        var branding = await centerBranding.GetAsync(ct);
+        var periodStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        return new StudentQrCardSheetDto(
+            branding.CenterName, branding.CenterNameAr, branding.LogoDataUrl,
+            now.Year, now.Month, periodStart, periodStart.AddMonths(1), cards);
     }
 
     /// <summary>Online-only students never get an entry pass — reads must not mint one.</summary>

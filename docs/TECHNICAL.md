@@ -122,6 +122,16 @@ token; all older tokens fall outside their validity window and fail on scan. Pas
 be revoked/regenerated instantly. Scanning (`TOSQR1:<token>` payload, rendered by
 QRCoder) resolves the student and can mark them Present in an open attendance session.
 
+**Bulk card sheet.** `StudentQrCodeService.GetOrCreateCardSheetAsync(groupId?)` loads
+every printable student (active, approved, not online-only; optionally one group's active
+enrollments), fetches the month's live passes in one query, mints the missing ones in the
+same unit of work, and returns card DTOs plus the center identity from
+`CenterBrandingService`. Payment state is deliberately not on the cards (they are printed
+once a month; the scan enforces fees). The center logo lives in private storage
+(`Tenants.LogoStoragePath` / `LogoContentType`, category `center-logos`), is validated by
+extension **and** magic bytes (`ImageSignature`; SVG excluded), and is embedded in the
+sheet DTO as a `data:` URL so the print page needs no per-card image requests.
+
 ### Protected lesson content (videos, PDFs)
 
 Server-side rules (in `LessonResourceService` / `LocalFileStorage`):
@@ -186,7 +196,8 @@ Teacher/CenterAdmin/PlatformAdmin.
 |---|---|
 | `auth` | register, login, refresh (rotation), logout — anonymous, rate-limited |
 | `dashboard` | teacher summary (live overdue-payments + missing-homework counts) |
-| `students` | CRUD, parents link/unlink, monthly QR (`/qr-code`, `/qr-code/image`, `/qr-code/regenerate`), payment status, subscriptions, portal-account |
+| `students` | CRUD, parents link/unlink, monthly QR (`/qr-code`, `/qr-code/image`, `/qr-code/regenerate`), bulk card sheet (`/qr-cards[?groupId]`), payment status, subscriptions, portal-account |
+| `settings/branding` | center name + logo for printed cards: `GET`, `PUT /logo` (multipart, PNG/JPG/WebP ≤ 2 MB), `DELETE /logo` |
 | `parents` | CRUD, children, portal-account |
 | `subjects`, `courses`, `groups` | CRUD; group enrollment (`/groups/{id}/students`, idempotent, capacity-enforced, drop preserves history) |
 | `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |
