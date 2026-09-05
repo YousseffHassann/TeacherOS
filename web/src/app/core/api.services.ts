@@ -37,6 +37,7 @@ import {
   StudentGradeSummary,
   StudentPaymentStatus,
   SubmissionRosterEntry,
+  CenterBranding,
   Course,
   EnrollStudentsResult,
   Group,
@@ -66,6 +67,7 @@ import {
   StudentAttendanceSummary,
   StudentListItem,
   PortalProfile,
+  StudentQrCardSheet,
   StudentQrCode,
   Subject,
   AskableCourse,
@@ -167,6 +169,13 @@ export class StudentsApi {
 
   regenerateQrCode(id: string): Observable<StudentQrCode> {
     return this.http.post<StudentQrCode>(`${this.base}/${id}/qr-code/regenerate`, {});
+  }
+
+  /** Every printable pass of the month (all center students, or one group) plus the center branding. */
+  qrCards(groupId?: string): Observable<StudentQrCardSheet> {
+    let params = new HttpParams();
+    if (groupId) params = params.set('groupId', groupId);
+    return this.http.get<StudentQrCardSheet>(`${this.base}/qr-cards`, { params });
   }
 
   parents(id: string): Observable<Parent[]> {
@@ -692,6 +701,27 @@ export class WhatsAppSettingsApi {
 
   clear(): Observable<void> {
     return this.http.delete<void>(this.base);
+  }
+}
+
+/** Per-center branding: the logo and name printed on student QR cards. */
+@Injectable({ providedIn: 'root' })
+export class BrandingApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/branding`;
+
+  get(): Observable<CenterBranding> {
+    return this.http.get<CenterBranding>(this.base);
+  }
+
+  uploadLogo(file: File): Observable<CenterBranding> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.put<CenterBranding>(`${this.base}/logo`, form);
+  }
+
+  removeLogo(): Observable<CenterBranding> {
+    return this.http.delete<CenterBranding>(`${this.base}/logo`);
   }
 }
 

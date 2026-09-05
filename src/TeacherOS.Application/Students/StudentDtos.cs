@@ -108,3 +108,25 @@ public sealed record QrCheckinResult(
     string? StudentName,
     string? StudentNameAr,
     string? GradeLevel);
+
+/// <summary>One student's pass on the bulk print sheet. Payment state is deliberately absent:
+/// a card is printed once a month while fees change daily, and the scan itself enforces them.</summary>
+public sealed record StudentQrCardDto(
+    Guid StudentId,
+    string StudentName,
+    string? StudentNameAr,
+    string? GradeLevel,
+    string Token,
+    string PngBase64);
+
+/// <summary>Every printable pass of the current month plus the center identity (name and
+/// logo) to print on each card — one request feeds the whole sheet.</summary>
+public sealed record StudentQrCardSheetDto(
+    string CenterName,
+    string? CenterNameAr,
+    string? LogoDataUrl,
+    int PeriodYear,
+    int PeriodMonth,
+    DateTime ValidFromUtc,
+    DateTime ValidToUtc,
+    IReadOnlyList<StudentQrCardDto> Cards);

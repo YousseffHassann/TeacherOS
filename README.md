@@ -81,6 +81,13 @@ validity window and rejected on scan. Lost/leaked passes can be revoked instantl
 `POST …/qr-code/regenerate`. Teachers validate scans at
 `POST /api/v1/attendance/qr-checkin` (UI: **QR Check-in** page).
 
+**Bulk cards.** `GET /api/v1/students/qr-cards[?groupId=]` returns every printable pass
+of the month (all active center students, or one group) together with the center name
+and logo; passes that don't exist yet are minted in the same call. The SPA prints them
+as ID-style cards, 8 per A4 page, each carrying the teacher's own logo (uploaded once at
+`PUT /api/v1/settings/branding/logo` — PNG/JPG/WebP ≤ 2 MB, stored under the private
+storage root) next to the center name and the Muthabr mark.
+
 ## Protected lesson content (videos, PDFs, documents)
 
 Uploaded lesson files are protected against link-sharing and casual downloading:

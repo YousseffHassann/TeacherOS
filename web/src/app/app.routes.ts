@@ -103,6 +103,13 @@ export const routes: Routes = [
           import('./features/students/student-form').then((m) => m.StudentFormPage),
       },
       {
+        path: 'students/qr-cards',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/student-qr-cards').then((m) => m.StudentQrCardsPage),
+      },
+      {
         path: 'students/:id/edit',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },

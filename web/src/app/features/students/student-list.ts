@@ -12,7 +12,10 @@ import { PagedResult, StudentListItem } from '../../core/models';
   template: `
     <div class="page-head">
       <h1>{{ 'students.title' | t }}</h1>
-      <a class="btn" routerLink="/students/new">{{ 'students.add' | t }}</a>
+      <div class="head-actions">
+        <a class="btn btn-outline" routerLink="/students/qr-cards">{{ 'students.printCards' | t }}</a>
+        <a class="btn" routerLink="/students/new">{{ 'students.add' | t }}</a>
+      </div>
     </div>
 
     <div class="card">
@@ -82,6 +85,7 @@ import { PagedResult, StudentListItem } from '../../core/models';
   styles: `
     .search { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
     .badge-online { background: var(--brand-soft); color: var(--brand); margin-inline-start: 0.35rem; }
+    .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .actions { display: flex; gap: 0.9rem; }
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
   `,
