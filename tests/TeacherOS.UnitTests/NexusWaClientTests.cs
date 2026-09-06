@@ -36,11 +36,13 @@ public class NexusWaClientTests
     {
         private int _index;
         public List<HttpRequestMessage> Requests { get; } = [];
+        public List<string?> Bodies { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(request);
-            return Task.FromResult(responses[Math.Min(_index++, responses.Length - 1)]);
+            Bodies.Add(request.Content is null ? null : await request.Content.ReadAsStringAsync(ct));
+            return responses[Math.Min(_index++, responses.Length - 1)];
         }
     }
 
@@ -189,45 +191,95 @@ public class NexusWaClientTests
         Assert.Contains("\"name\":\"nour-center\"", handler.Bodies[0]);
     }
 
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
     [Fact]
-    public async Task CreateInstance_WhenTheNameIsTaken_AdoptsTheExistingInstance()
+    public async Task CreateInstance_WhenTheNameIsTaken_AndTheEngineStartsIt_AdoptsTheExistingInstance()
     {
         // An unlinked instance is only logged out on NexusWa, never deleted, so the next
-        // connect for the same center hits name_taken — and must reuse that instance.
+        // connect for the same center hits name_taken — and should reuse that instance
+        // when the engine can still bring it up.
         var handler = new SequenceHandler(
-            new HttpResponseMessage(HttpStatusCode.Conflict)
-            {
-                Content = new StringContent("""{"code":"instances.name_taken"}""", Encoding.UTF8, "application/json"),
-            },
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    """[{"id":"other","name":"Muthabr","status":"Connected"},{"id":"inst-7","name":"nour-center","status":"Disconnected"}]""",
-                    Encoding.UTF8, "application/json"),
-            });
+            Json(HttpStatusCode.Conflict, """{"code":"instances.name_taken"}"""),
+            Json(HttpStatusCode.OK,
+                """[{"id":"other","name":"Muthabr","status":"Connected"},{"id":"inst-7","name":"nour-center","status":"Disconnected"}]"""),
+            new HttpResponseMessage(HttpStatusCode.Accepted));
         var id = await Build(handler).CreateInstanceAsync("nour-center");
 
         Assert.Equal("inst-7", id);
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(3, handler.Requests.Count);
         Assert.Equal(HttpMethod.Post, handler.Requests[0].Method);
-        Assert.Equal(HttpMethod.Get, handler.Requests[1].Method);
         Assert.EndsWith("/v1/instances", handler.Requests[1].RequestUri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.Equal(HttpMethod.Get, handler.Requests[1].Method);
+        Assert.EndsWith("/v1/instances/inst-7/start", handler.Requests[2].RequestUri!.AbsolutePath, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task CreateInstance_WhenTheNameIsTaken_ButNoneMatches_ReturnsNull()
+    public async Task CreateInstance_WhenTheExistingInstanceIsDeadOnTheEngine_CreatesASuffixedOne()
+    {
+        // NexusWa's logout leaves the engine session gone and its start never re-creates it
+        // (engine.unavailable / 500), so adopting would strand the teacher on a QR that
+        // never comes. A fresh instance under a suffixed name is the way out.
+        var handler = new SequenceHandler(
+            Json(HttpStatusCode.Conflict, """{"code":"instances.name_taken"}"""),
+            Json(HttpStatusCode.OK, """[{"id":"inst-7","name":"nour-center","status":"LoggedOut"}]"""),
+            Json(HttpStatusCode.InternalServerError, """{"code":"engine.unavailable"}"""),
+            Json(HttpStatusCode.Created, """{"id":"inst-8","status":"Created"}"""));
+        var id = await Build(handler).CreateInstanceAsync("nour-center");
+
+        Assert.Equal("inst-8", id);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Matches("\"name\":\"nour-center-\\d{12}\"", handler.Bodies[3]!);
+    }
+
+    [Fact]
+    public async Task CreateInstance_WhenTheNameIsTaken_ButNoneMatches_FallsBackToASuffixedName()
     {
         var handler = new SequenceHandler(
-            new HttpResponseMessage(HttpStatusCode.Conflict)
-            {
-                Content = new StringContent("""{"code":"instances.name_taken"}""", Encoding.UTF8, "application/json"),
-            },
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""[{"id":"other","name":"Muthabr"}]""", Encoding.UTF8, "application/json"),
-            });
+            Json(HttpStatusCode.Conflict, """{"code":"instances.name_taken"}"""),
+            Json(HttpStatusCode.OK, """[{"id":"other","name":"Muthabr"}]"""),
+            Json(HttpStatusCode.Created, """{"id":"inst-9","status":"Created"}"""));
 
+        Assert.Equal("inst-9", await Build(handler).CreateInstanceAsync("nour-center"));
+        Assert.Equal(3, handler.Requests.Count); // no start attempt without a candidate
+    }
+
+    [Fact]
+    public async Task CreateInstance_OtherRefusals_ReturnNull()
+    {
+        var handler = new SequenceHandler(Json(HttpStatusCode.Forbidden, """{"code":"instances.quota_exceeded"}"""));
         Assert.Null(await Build(handler).CreateInstanceAsync("nour-center"));
+        Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("elbiologist", "elbiologist-202609061503")]
+    [InlineData("  padded  ", "padded-202609061503")]
+    public void SuffixedName_AppendsAUtcMinuteStamp(string name, string expected) =>
+        Assert.Equal(expected, NexusWaClient.SuffixedName(name, new DateTime(2026, 9, 6, 15, 3, 0, DateTimeKind.Utc)));
+
+    [Fact]
+    public void SuffixedName_StaysInsideNexusWasSixtyCharacterCap()
+    {
+        var suffixed = NexusWaClient.SuffixedName(new string('a', 70), new DateTime(2026, 9, 6, 15, 3, 0, DateTimeKind.Utc));
+        Assert.Equal(60, suffixed.Length);
+        Assert.EndsWith("-202609061503", suffixed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task State_WhenTheEngineRefusesToStart_ReportsUnavailable_NotAnEndlessQr()
+    {
+        var handler = new RoutingHandler(
+            ("/status", HttpStatusCode.OK, """{"status":"LoggedOut","phone":"+201005550123"}"""),
+            ("/start", HttpStatusCode.InternalServerError, """{"code":"engine.unavailable"}"""),
+            ("/qr", HttpStatusCode.InternalServerError, """{"code":"engine.unavailable"}"""));
+        var state = await Build(handler).GetInstanceStateAsync("inst-1");
+
+        Assert.Equal("unavailable", state.State);
+        Assert.Null(state.QrBase64);
+        Assert.DoesNotContain(handler.Requests, r =>
+            r.RequestUri!.AbsolutePath.EndsWith("/qr", StringComparison.Ordinal));
     }
 
     [Theory]
