@@ -72,9 +72,12 @@ payload *hash* only, never the payload).
   school UI is a follow-up.
 - **`quota.exceeded` / `tenant.suspended`** are logged as errors and the message dropped —
   retrying cannot help until an operator acts.
-- **Unlinking** (`DELETE /api/v1/settings/whatsapp` while flagged) logs the instance out and
-  forgets its id; re-connecting creates a fresh instance. The old instance remains on the
-  NexusWa side (logged out) — clean up from its dashboard if that bothers anyone.
+- **Unlinking** (`DELETE /api/v1/settings/whatsapp` on NexusWa) logs the instance out and
+  forgets its id; the instance itself stays on NexusWa (NexusWa cannot delete an instance
+  that has conversations — its delete fails on a foreign key). Because instance names are
+  the center slug and unique per NexusWa tenant, **re-connecting adopts that same instance**:
+  the create call answers `instances.name_taken`, the client looks the instance up by name,
+  stores its id again and restarts it, so the teacher simply gets a fresh QR.
 
 ## Constraints
 
