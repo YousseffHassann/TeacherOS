@@ -46,12 +46,13 @@ public sealed class AdminTenantsController(ITenantAdminService service) : Contro
     }
 
     /// <summary>Flips the per-center NexusWa pilot flag. Body gateway: "NexusWa" moves the
-    /// center onto the pilot, "WaPilot" or null restores the classic path untouched.</summary>
+    /// center onto the pilot, "WaPilot" or null restores the classic path untouched. An
+    /// optional nexusWaInstanceId attaches an instance that already exists on NexusWa.</summary>
     [HttpPut("{id:guid}/whatsapp-gateway")]
     public async Task<IActionResult> SetWhatsAppGateway(
         Guid id, SetTenantWhatsAppGatewayRequest request, CancellationToken ct)
     {
-        await service.SetWhatsAppGatewayAsync(id, request.Gateway, ct);
+        await service.SetWhatsAppGatewayAsync(id, request.Gateway, request.NexusWaInstanceId, ct);
         return NoContent();
     }
 

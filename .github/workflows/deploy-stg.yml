@@ -86,6 +86,33 @@ jobs:
           Write-Host 'CloudConvert key injected into appsettings.Production.json.'
         shell: pwsh
 
+      # NexusWa pilot gateway (docs/nexuswa-pilot.md): three small secrets merged the same
+      # way, so a changing tunnel hostname or a rotated key is a secret edit + re-run, not a
+      # rewrite of the big JSON. No-ops unless BOTH base URL and API key are set (ProductionGuards
+      # refuses to boot on a half-configured NexusWa). Webhook secret is optional (send-only).
+      - name: Inject NexusWa settings
+        env:
+          NEXUSWA_BASE_URL: ${{ secrets.NEXUSWA_BASE_URL }}
+          NEXUSWA_API_KEY: ${{ secrets.NEXUSWA_API_KEY }}
+          NEXUSWA_WEBHOOK_SECRET: ${{ secrets.NEXUSWA_WEBHOOK_SECRET }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:NEXUSWA_BASE_URL) -or [string]::IsNullOrWhiteSpace($env:NEXUSWA_API_KEY)) {
+            Write-Host 'NEXUSWA_BASE_URL / NEXUSWA_API_KEY not both set; leaving NexusWa as in APPSETTINGS_PRODUCTION.'; exit 0
+          }
+          $path = './publish/appsettings.Production.json'
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          if (-not ($json.PSObject.Properties.Name -contains 'NexusWa')) {
+            $json | Add-Member -NotePropertyName 'NexusWa' -NotePropertyValue ([pscustomobject]@{})
+          }
+          $json.NexusWa | Add-Member -NotePropertyName 'BaseUrl' -NotePropertyValue $env:NEXUSWA_BASE_URL.Trim() -Force
+          $json.NexusWa | Add-Member -NotePropertyName 'ApiKey' -NotePropertyValue $env:NEXUSWA_API_KEY.Trim() -Force
+          if (-not [string]::IsNullOrWhiteSpace($env:NEXUSWA_WEBHOOK_SECRET)) {
+            $json.NexusWa | Add-Member -NotePropertyName 'WebhookSecret' -NotePropertyValue $env:NEXUSWA_WEBHOOK_SECRET.Trim() -Force
+          }
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding UTF8
+          Write-Host "NexusWa settings injected (BaseUrl=$($env:NEXUSWA_BASE_URL.Trim()))."
+        shell: pwsh
+
       - name: Create app_offline.htm to stop IIS
         run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
 

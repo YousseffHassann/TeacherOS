@@ -25,4 +25,11 @@ public sealed class WhatsAppSettingsController(IWhatsAppSettingsService service)
         await service.ClearAsync(ct);
         return NoContent();
     }
+
+    /// <summary>The teacher's own choice between the paste-credentials gateway (WaPilot)
+    /// and the scan-a-QR gateway (NexusWa). The other gateway's link is kept, not cleared.</summary>
+    [HttpPut("gateway")]
+    public async Task<ActionResult<WhatsAppSettingsDto>> SetGateway(
+        SetWhatsAppGatewayRequest request, CancellationToken ct) =>
+        Ok(await service.SetGatewayAsync(request.Gateway, ct));
 }

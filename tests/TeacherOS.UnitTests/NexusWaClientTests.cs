@@ -193,6 +193,8 @@ public class NexusWaClientTests
     [InlineData("Connected", "authorized")]
     [InlineData("connected", "authorized")]
     [InlineData("Created", "notAuthorized")]
+    [InlineData("Connecting", "notAuthorized")]
+    [InlineData("QrPending", "notAuthorized")]
     [InlineData("Disconnected", "notAuthorized")]
     [InlineData("WaitingForQrScan", "notAuthorized")]
     [InlineData("Failed", "failed")]
