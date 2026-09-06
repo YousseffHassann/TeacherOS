@@ -189,6 +189,47 @@ public class NexusWaClientTests
         Assert.Contains("\"name\":\"nour-center\"", handler.Bodies[0]);
     }
 
+    [Fact]
+    public async Task CreateInstance_WhenTheNameIsTaken_AdoptsTheExistingInstance()
+    {
+        // An unlinked instance is only logged out on NexusWa, never deleted, so the next
+        // connect for the same center hits name_taken — and must reuse that instance.
+        var handler = new SequenceHandler(
+            new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"code":"instances.name_taken"}""", Encoding.UTF8, "application/json"),
+            },
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """[{"id":"other","name":"Muthabr","status":"Connected"},{"id":"inst-7","name":"nour-center","status":"Disconnected"}]""",
+                    Encoding.UTF8, "application/json"),
+            });
+        var id = await Build(handler).CreateInstanceAsync("nour-center");
+
+        Assert.Equal("inst-7", id);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(HttpMethod.Post, handler.Requests[0].Method);
+        Assert.Equal(HttpMethod.Get, handler.Requests[1].Method);
+        Assert.EndsWith("/v1/instances", handler.Requests[1].RequestUri!.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CreateInstance_WhenTheNameIsTaken_ButNoneMatches_ReturnsNull()
+    {
+        var handler = new SequenceHandler(
+            new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"code":"instances.name_taken"}""", Encoding.UTF8, "application/json"),
+            },
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":"other","name":"Muthabr"}]""", Encoding.UTF8, "application/json"),
+            });
+
+        Assert.Null(await Build(handler).CreateInstanceAsync("nour-center"));
+    }
+
     [Theory]
     [InlineData("Connected", "authorized")]
     [InlineData("connected", "authorized")]
@@ -196,6 +237,7 @@ public class NexusWaClientTests
     [InlineData("Connecting", "notAuthorized")]
     [InlineData("QrPending", "notAuthorized")]
     [InlineData("Disconnected", "notAuthorized")]
+    [InlineData("LoggedOut", "notAuthorized")]
     [InlineData("WaitingForQrScan", "notAuthorized")]
     [InlineData("Failed", "failed")]
     [InlineData(null, "unknown")]
