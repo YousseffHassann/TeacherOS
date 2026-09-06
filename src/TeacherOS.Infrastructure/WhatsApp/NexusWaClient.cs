@@ -204,11 +204,15 @@ public sealed class NexusWaClient(
 
     /// <summary>NexusWa's instance states, mapped onto the vocabulary Account settings
     /// renders. Anything smelling of a pairing phase shows the QR flow; unrecognized
-    /// states pass through verbatim so the operator sees what NexusWa said.</summary>
+    /// states pass through verbatim so the operator sees what NexusWa said.
+    /// "Connecting" is the ~30 s the session spends booting right after a start, before
+    /// "QrPending": it must stay inside the QR flow (QR shows as loading, the screen keeps
+    /// polling) rather than pass through, or the teacher lands on a "state: connecting"
+    /// warning that only a manual refresh gets them out of.</summary>
     public static string MapState(string? status) => (status ?? "").Trim().ToUpperInvariant() switch
     {
         "CONNECTED" => "authorized",
-        "CREATED" or "STARTING" or "STARTED" or "STOPPED" or "DISCONNECTED" => "notAuthorized",
+        "CREATED" or "CONNECTING" or "STARTING" or "STARTED" or "STOPPED" or "DISCONNECTED" => "notAuthorized",
         "" => "unknown",
         var other => other.Contains("QR", StringComparison.Ordinal)
             ? "notAuthorized" : other.ToLowerInvariant(),

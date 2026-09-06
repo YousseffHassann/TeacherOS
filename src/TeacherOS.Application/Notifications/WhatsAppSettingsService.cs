@@ -6,25 +6,38 @@ using TeacherOS.Domain.Tenancy;
 namespace TeacherOS.Application.Notifications;
 
 /// <summary>Provider is "wapilot" for the classic paste-credentials flow and "nexuswa"
-/// for the pilot gateway, whose instances TeacherOS creates itself — the settings screen
-/// branches its copy and setup form on it.</summary>
+/// for the QR gateway, whose instances TeacherOS creates itself — the settings screen
+/// branches its copy and setup form on it. <see cref="NexusWaAvailable"/> says whether
+/// this server can offer the QR option at all (NexusWa configured); when false the screen
+/// shows only the classic form, exactly as before the option existed.</summary>
 public sealed record WhatsAppSettingsDto(
-    bool Configured, string State, string? QrBase64, string? Phone, string? IdInstance, string Provider);
+    bool Configured, string State, string? QrBase64, string? Phone, string? IdInstance, string Provider,
+    bool NexusWaAvailable);
 
 public sealed record SaveWhatsAppSettingsRequest(string IdInstance, string ApiToken);
+
+/// <summary>The teacher's own choice of gateway for their center.</summary>
+public sealed record SetWhatsAppGatewayRequest(TenantWhatsAppGateway Gateway);
 
 /// <summary>
 /// Per-center WhatsApp linking. Classic (WaPilot): the teacher pastes their
 /// instance credentials once, then scans the pairing QR right inside Account settings.
-/// NexusWa pilot (per-center <c>Tenant.WhatsAppGateway</c> flag): TeacherOS creates the
-/// instance against the server's tenant API key, so "save" needs no credentials — it
-/// provisions on first use and the same QR polling takes over.
+/// NexusWa (per-center <c>Tenant.WhatsAppGateway</c>): TeacherOS creates the instance
+/// against the server's tenant API key, so "save" needs no credentials — it provisions
+/// on first use and the same QR polling takes over. The teacher picks between the two
+/// with <see cref="SetGatewayAsync"/>; a platform admin can still force it per center.
 /// </summary>
 public interface IWhatsAppSettingsService
 {
     Task<WhatsAppSettingsDto> GetStatusAsync(CancellationToken ct = default);
     Task<WhatsAppSettingsDto> SaveAsync(SaveWhatsAppSettingsRequest request, CancellationToken ct = default);
     Task ClearAsync(CancellationToken ct = default);
+
+    /// <summary>Switches the center between gateways. Only the choice moves: each
+    /// gateway's stored link (WaPilot credentials, NexusWa instance) survives a switch, so
+    /// going back restores whatever was linked there. NexusWa can only be chosen when the
+    /// server has it configured.</summary>
+    Task<WhatsAppSettingsDto> SetGatewayAsync(TenantWhatsAppGateway gateway, CancellationToken ct = default);
 }
 
 public sealed class WhatsAppSettingsService(
@@ -45,12 +58,13 @@ public sealed class WhatsAppSettingsService(
 
         if (string.IsNullOrWhiteSpace(tenant.WhatsAppIdInstance)
             || string.IsNullOrWhiteSpace(tenant.WhatsAppApiToken))
-            return new WhatsAppSettingsDto(false, "notConfigured", null, null, null, ClassicProvider);
+            return new WhatsAppSettingsDto(false, "notConfigured", null, null, null, ClassicProvider,
+                nexusWa.IsConfigured);
 
         var state = await whatsApp.GetInstanceStateAsync(
             tenant.WhatsAppIdInstance, tenant.WhatsAppApiToken, ct);
         return new WhatsAppSettingsDto(true, state.State, state.QrBase64, state.Phone,
-            tenant.WhatsAppIdInstance, ClassicProvider);
+            tenant.WhatsAppIdInstance, ClassicProvider, nexusWa.IsConfigured);
     }
 
     public async Task<WhatsAppSettingsDto> SaveAsync(
@@ -90,14 +104,35 @@ public sealed class WhatsAppSettingsService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
+    public async Task<WhatsAppSettingsDto> SetGatewayAsync(
+        TenantWhatsAppGateway gateway, CancellationToken ct = default)
+    {
+        if (!Enum.IsDefined(gateway))
+            throw new ConflictException(ValidationMessages.L(
+                "Unknown WhatsApp gateway.", "بوابة واتساب غير معروفة."));
+        if (gateway == TenantWhatsAppGateway.NexusWa && !nexusWa.IsConfigured)
+            throw new ConflictException(ValidationMessages.L(
+                "The QR connection option is not available on this server yet.",
+                "خيار الربط بالكود غير متاح على هذا الخادم بعد."));
+
+        var tenant = await RequireTenantAsync(ct);
+        if (tenant.WhatsAppGateway != gateway)
+        {
+            tenant.WhatsAppGateway = gateway;
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        return await GetStatusAsync(ct);
+    }
+
     private async Task<WhatsAppSettingsDto> NexusWaStatusAsync(Tenant tenant, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(tenant.NexusWaInstanceId))
-            return new WhatsAppSettingsDto(false, "notConfigured", null, null, null, NexusWaProvider);
+            return new WhatsAppSettingsDto(false, "notConfigured", null, null, null, NexusWaProvider,
+                nexusWa.IsConfigured);
 
         var state = await nexusWa.GetInstanceStateAsync(tenant.NexusWaInstanceId, ct);
         return new WhatsAppSettingsDto(true, state.State, state.QrBase64, state.Phone,
-            tenant.NexusWaInstanceId, NexusWaProvider);
+            tenant.NexusWaInstanceId, NexusWaProvider, nexusWa.IsConfigured);
     }
 
     /// <summary>First "save" on the pilot gateway: create the center's instance (named

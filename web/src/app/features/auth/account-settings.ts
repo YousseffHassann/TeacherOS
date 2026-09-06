@@ -4,7 +4,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppSettings } from '../../core/models';
+import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppGateway, WhatsAppSettings } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
 
@@ -88,8 +88,30 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
 
       @if (wa(); as w) {
         @if (!w.configured) {
+          @if (w.nexusWaAvailable) {
+            <fieldset class="wa-method" [disabled]="waBusy()">
+              <legend>{{ 'account.waMethod' | t }}</legend>
+              <label class="wa-method-option">
+                <input type="radio" name="waMethod" value="NexusWa"
+                       [checked]="w.provider === 'nexuswa'" (change)="waSetGateway('NexusWa')" />
+                <span>
+                  <strong>{{ 'account.waMethodQr' | t }}</strong>
+                  <small class="muted">{{ 'account.waMethodQrHint' | t }}</small>
+                </span>
+              </label>
+              <label class="wa-method-option">
+                <input type="radio" name="waMethod" value="WaPilot"
+                       [checked]="w.provider !== 'nexuswa'" (change)="waSetGateway('WaPilot')" />
+                <span>
+                  <strong>{{ 'account.waMethodWaPilot' | t }}</strong>
+                  <small class="muted">{{ 'account.waMethodWaPilotHint' | t }}</small>
+                </span>
+              </label>
+            </fieldset>
+          }
           @if (w.provider === 'nexuswa') {
             <p class="muted">{{ 'account.waNexusSetup' | t }}</p>
+            <p class="muted">{{ 'account.waSpareNumber' | t }}</p>
             <button class="btn" (click)="waConnect()" [disabled]="waBusy()">
               {{ 'account.waConnect' | t }}
             </button>
@@ -154,6 +176,15 @@ import { WhatsAppSettingsApi } from '../../core/api.services';
       background: #fff; padding: 10px; border-radius: 12px; border: 1px solid var(--line);
       image-rendering: pixelated;
     }
+    .wa-method { border: 0; padding: 0; margin: 0 0 0.9rem; display: grid; gap: 0.5rem; }
+    .wa-method legend { font-weight: 600; margin-bottom: 0.4rem; padding: 0; }
+    .wa-method-option {
+      display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer;
+      padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 10px;
+    }
+    .wa-method-option:has(input:checked) { border-color: var(--accent, #d9773c); }
+    .wa-method-option input { margin-top: 0.25rem; }
+    .wa-method-option small { margin-top: 0.15rem; }
   `,
 })
 export class AccountSettingsPage implements OnDestroy {
@@ -201,11 +232,35 @@ export class AccountSettingsPage implements OnDestroy {
       error: () => this.wa.set({
         configured: false, state: 'error', qrBase64: null, phone: null, idInstance: null,
         provider: this.wa()?.provider ?? 'wapilot',
+        nexusWaAvailable: this.wa()?.nexusWaAvailable ?? false,
       }),
     });
   }
 
-  /** NexusWa pilot: no credentials to paste — the server creates the instance, then the
+  /** The teacher's own choice of gateway. Only the choice moves: whatever was linked on
+   *  the other gateway stays saved server-side, so switching back restores it. */
+  waSetGateway(gateway: WhatsAppGateway): void {
+    if ((this.wa()?.provider === 'nexuswa') === (gateway === 'NexusWa')) return;
+    this.waBusy.set(true);
+    clearTimeout(this.waTimer);
+    this.waApi.setGateway(gateway).subscribe({
+      next: (status) => {
+        this.wa.set(status);
+        this.waBusy.set(false);
+        if (status.state === 'notAuthorized')
+          this.waTimer = setTimeout(() => this.waRefresh(), 15000);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.passwordMessage.set(problem?.detail ?? this.i18n.t('common.error'));
+        this.passwordError.set(true);
+        this.waBusy.set(false);
+        this.waRefresh(); // snap the radios back to what the server actually has
+      },
+    });
+  }
+
+  /** NexusWa: no credentials to paste — the server creates the instance, then the
    *  usual QR polling takes over. */
   waConnect(): void {
     this.waBusy.set(true);

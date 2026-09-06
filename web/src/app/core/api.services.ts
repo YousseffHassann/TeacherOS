@@ -77,7 +77,7 @@ import {
   KnowledgeDocumentInfo,
   TeacherDashboard,
   TeacherStatistics,
-  WhatsAppSettings,
+  WhatsAppSettings, WhatsAppGateway,
   DocumentUpload,
   QuestionSummary,
   QuestionDetail,
@@ -663,6 +663,11 @@ export class WhatsAppSettingsApi {
 
   save(idInstance: string, apiToken: string): Observable<WhatsAppSettings> {
     return this.http.put<WhatsAppSettings>(this.base, { idInstance, apiToken });
+  }
+
+  /** The teacher's own choice of gateway; the other gateway's link is kept server-side. */
+  setGateway(gateway: WhatsAppGateway): Observable<WhatsAppSettings> {
+    return this.http.put<WhatsAppSettings>(`${this.base}/gateway`, { gateway });
   }
 
   clear(): Observable<void> {

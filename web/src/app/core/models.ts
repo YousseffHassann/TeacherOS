@@ -28,8 +28,11 @@ export interface WhatsAppSettings {
   qrBase64: string | null;
   phone: string | null;
   idInstance: string | null;
-  provider: string; // wapilot (paste credentials) | nexuswa (one-click connect pilot)
+  provider: string; // wapilot (paste credentials) | nexuswa (scan a QR, no credentials)
+  nexusWaAvailable: boolean; // server has the QR gateway configured → offer the choice
 }
+
+export type WhatsAppGateway = 'WaPilot' | 'NexusWa';
 
 export interface TelegramLinkCode {
   code: string;
