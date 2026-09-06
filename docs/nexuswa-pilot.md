@@ -75,9 +75,16 @@ payload *hash* only, never the payload).
 - **Unlinking** (`DELETE /api/v1/settings/whatsapp` on NexusWa) logs the instance out and
   forgets its id; the instance itself stays on NexusWa (NexusWa cannot delete an instance
   that has conversations — its delete fails on a foreign key). Because instance names are
-  the center slug and unique per NexusWa tenant, **re-connecting adopts that same instance**:
-  the create call answers `instances.name_taken`, the client looks the instance up by name,
-  stores its id again and restarts it, so the teacher simply gets a fresh QR.
+  the center slug and unique per NexusWa tenant, the next connect's create call answers
+  `instances.name_taken`. The client then looks the instance up by name and **adopts it if
+  the engine can still start it**; otherwise it creates a fresh instance named
+  `<slug>-<yyyyMMddHHmm>` (NexusWa's own logout leaves the engine-side session gone and its
+  start never re-creates it, so a logged-out row is dead — `engine.unavailable` — and the
+  teacher would otherwise wait on a QR that never comes). Dead rows accumulate on the NexusWa
+  dashboard; they don't count toward its instance quota.
+- **`unavailable` state:** when a poll finds an instance that needs a start and NexusWa
+  refuses it, the settings card shows a warning with Unlink instead of a "loading" QR.
+  Unlink + Connect provisions afresh as above.
 
 ## Constraints
 
