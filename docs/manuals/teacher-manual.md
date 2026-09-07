@@ -95,6 +95,25 @@ Open a group → **Enroll students** → pick one or many. The system enforces t
 capacity and never duplicates an enrollment. Dropping a student keeps their history;
 re-enrolling reactivates them. A student can be in several groups (different subjects).
 
+### 🎡 Wheel of Fate (random student picker)
+
+Open a group → **Spin the wheel** (also the 🎡 icon in the groups list). Every active
+student in the group becomes a slice; press **Spin** (or the space bar) and the wheel
+ratchets past the names, lands with a fanfare and confetti, and shows who answers next —
+with a verdict line nobody can argue with. Useful for picking who goes to the board,
+who reads next, or who gets the bonus question.
+
+- **No repeats** (on by default) drops each picked student from the wheel until everyone
+  has had a turn; **Reset** starts a new round. Tap any name under the wheel to skip an
+  absent student or bring one back.
+- **Only today’s attendees** appears once you have taken attendance for the group today
+  and limits the wheel to students marked Present or Late.
+- **Projector mode** puts the wheel full-screen for the class display; **Sound** and
+  **Say the name** (browser voice) can be switched off.
+
+Picked names and the switches are remembered per group on that device, so a round
+survives a page refresh.
+
 ---
 
 ## 5. Lessons & protected content

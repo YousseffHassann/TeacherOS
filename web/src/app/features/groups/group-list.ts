@@ -40,7 +40,10 @@ import { TPipe } from '../../core/i18n';
                     {{ (group.isActive ? 'common.active' : 'common.archived') | t }}
                   </span>
                 </td>
-                <td><a [routerLink]="['/groups', group.id, 'edit']">{{ 'common.edit' | t }}</a></td>
+                <td class="row-actions">
+                  <a [routerLink]="['/groups', group.id, 'wheel']" [title]="'wheel.title' | t">🎡</a>
+                  <a [routerLink]="['/groups', group.id, 'edit']">{{ 'common.edit' | t }}</a>
+                </td>
               </tr>
             } @empty {
               <tr><td colspan="6" class="muted">{{ 'groups.empty' | t }}</td></tr>
@@ -60,6 +63,8 @@ import { TPipe } from '../../core/i18n';
   `,
   styles: `
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
+    .row-actions { display: flex; gap: 0.75rem; align-items: center; }
+    .row-actions a:first-child { text-decoration: none; font-size: 1.1rem; }
   `,
 })
 export class GroupListPage {

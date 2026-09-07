@@ -89,7 +89,7 @@ import { ApiProblem, Course, Group } from '../../core/models';
     </form>
   `,
   styles: `
-    .form-card { max-width: 720px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
     .schedule-heading, .session-fields { display: flex; align-items: center; gap: .75rem; }
     .schedule-heading { justify-content: space-between; }

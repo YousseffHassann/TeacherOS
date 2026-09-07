@@ -535,6 +535,39 @@ export interface LessonWatchReport {
   resources: ResourceWatchReport[];
 }
 
+/** One video of a lesson, as one student has watched it. */
+export interface StudentVideoWatch {
+  resourceId: string;
+  fileName: string;
+  durationSeconds: number;
+  watchedSeconds: number;
+  watchedPercent: number;
+  completedAtUtc: string | null;
+  lastWatchedAtUtc: string | null;
+  viewsUsed: number;
+  maxViews: number | null;
+}
+
+/** A lesson delivered to the student, with their progress on each of its videos. */
+export interface StudentLessonWatch {
+  lessonId: string;
+  lessonTitle: string;
+  courseTitle: string;
+  groupName: string | null;
+  lessonDateUtc: string | null;
+  videos: StudentVideoWatch[];
+}
+
+/** One student's progress on every published video delivered to them, newest lesson first. */
+export interface StudentWatchReport {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  videoCount: number;
+  completedCount: number;
+  lessons: StudentLessonWatch[];
+}
+
 export interface LessonListItem {
   id: string;
   courseId: string;

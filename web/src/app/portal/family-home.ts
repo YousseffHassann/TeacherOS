@@ -3,29 +3,35 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { Brand } from '../core/brand';
 import { ChatUnread } from '../core/chat-unread';
 import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
-import { NotificationBell } from '../core/notification-bell';
+import { NotificationUnread } from '../core/notification-unread';
 import { ThemeService } from '../core/theme';
 
 /** Parent portal: single dashboard with an overview card per child. */
 @Component({
   selector: 'app-family-shell',
-  imports: [RouterLink, RouterOutlet, TPipe, NotificationBell],
+  imports: [RouterLink, RouterOutlet, TPipe, Brand],
   template: `
     <div class="fshell">
       <header class="topbar no-print">
-        <div class="logo">{{ 'app.name' | t }}</div>
+        <a class="logo" routerLink="/family" aria-label="Muthabr"><app-brand size="sm" /></a>
         <span class="title">{{ 'fportal.title' | t }}</span>
         <div class="user-area">
-          <app-notification-bell />
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
           <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
           <span class="user-name">{{ auth.displayName() }}</span>
+          <a class="lang bell" routerLink="/family/notifications" [attr.aria-label]="'notif.title' | t" [title]="'notif.title' | t">
+            🔔
+            @if (notifUnread.count() > 0) {
+              <span class="bell-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
+            }
+          </a>
           <a class="lang" routerLink="/family/messages">
             {{ 'nav.messages' | t }}
             @if (chatUnread.count() > 0) {
@@ -43,18 +49,25 @@ import { ThemeService } from '../core/theme';
     .topbar {
       display: flex; align-items: center; gap: 1.2rem;
       background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+      border-bottom: 1px solid var(--side-line);
       color: var(--side-ink); padding: 0.7rem 1.4rem; flex-wrap: wrap;
     }
-    .logo { font-size: 1.15rem; font-weight: 800; color: var(--side-ink-strong); }
+    .logo { display: inline-flex; color: var(--side-ink-strong); }
     .title { flex: 1; font-weight: 600; }
     .user-area { display: flex; align-items: center; gap: 0.7rem; }
     .user-name { font-weight: 600; color: var(--side-ink-strong); font-size: 0.9rem; }
     .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
     .lang:hover { background: var(--side-line); }
     .nav-dot {
-      background: var(--danger); color: #fff; border-radius: 999px;
+      background: var(--danger); color: var(--on-danger); border-radius: 999px;
       font-size: 0.66rem; font-weight: 700; padding: 0.05rem 0.38rem;
       margin-inline-start: 0.25rem; vertical-align: middle;
+    }
+    .bell { position: relative; display: inline-flex; align-items: center; }
+    .bell-dot {
+      position: absolute; top: -6px; inset-inline-end: -6px;
+      background: var(--danger); color: var(--on-danger); border-radius: 999px;
+      font-size: 0.62rem; font-weight: 700; line-height: 1.25; padding: 0.05rem 0.35rem;
     }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
     .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
@@ -70,9 +83,11 @@ export class FamilyShell {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
+  protected readonly notifUnread = inject(NotificationUnread);
 
   constructor() {
     this.chatUnread.init();
+    this.notifUnread.init();
   }
 }
 

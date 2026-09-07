@@ -62,7 +62,7 @@ import { ApiProblem, Course, Subject } from '../../core/models';
     </div>
   `,
   styles: `
-    .form-card { max-width: 640px; display: flex; flex-direction: column; gap: 0.5rem; }
+    .form-card { display: flex; flex-direction: column; gap: 0.5rem; }
     .form-card label { font-weight: 600; margin-top: 0.5rem; }
     .row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
     .row > div { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 120px; }

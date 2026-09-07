@@ -53,6 +53,7 @@ import { PagedResult, StudentListItem } from '../../core/models';
                   }
                 </td>
                 <td class="actions">
+                  <a [routerLink]="['/students', student.id, 'videos']">{{ 'students.videos' | t }}</a>
                   @if (!student.isOnlineOnly) {
                     <a [routerLink]="['/students', student.id, 'qr']">{{ 'students.qrPass' | t }}</a>
                   }

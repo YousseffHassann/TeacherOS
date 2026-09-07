@@ -76,7 +76,7 @@ import { TPipe } from '../../core/i18n';
     </form>
   `,
   styles: `
-    .form-card { max-width: 720px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
     .subject-row { display: flex; gap: 0.5rem; }
     .subject-row select, .subject-row input { flex: 1; }

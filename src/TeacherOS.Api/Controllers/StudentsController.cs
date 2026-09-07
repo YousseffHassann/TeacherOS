@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Parents;
 using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
@@ -85,6 +86,14 @@ public sealed class StudentsController(
         Guid studentId, CreatePortalAccountRequest request,
         [FromServices] IStudentPortalService portalService, CancellationToken ct) =>
         Ok(await portalService.CreateAccountAsync(studentId, request, ct));
+
+    // --- Video watch progress ---
+
+    /// <summary>The student's progress on every published video delivered to them, grouped by lesson.</summary>
+    [HttpGet("{studentId:guid}/watch-report")]
+    public async Task<ActionResult<StudentWatchReportDto>> GetWatchReport(
+        Guid studentId, [FromServices] ILessonWatchService watchService, CancellationToken ct) =>
+        Ok(await watchService.GetStudentReportAsync(studentId, ct));
 
     // --- Payments ---
 

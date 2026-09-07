@@ -269,11 +269,11 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
     </div>
   `,
   styles: `
-    .form-card { max-width: 780px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
     .field textarea, .field input, .field select { width: 100%; }
-    .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; max-width: 780px; }
-    .question-card { max-width: 780px; margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }
+    .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; }
+    .question-card { margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }
     .q-head { display: flex; gap: 0.6rem; align-items: center; }
     .q-head select { border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
     .q-head .points { width: 80px; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
@@ -292,12 +292,12 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
                                 background: var(--card, #fff); }
     .q-image-item.pending img { opacity: 0.75; border-style: dashed; }
     .add-image { justify-self: start; cursor: pointer; }
-    .model-hint { max-width: 780px; margin: 0 0 0.6rem; }
+    .model-hint { margin: 0 0 0.6rem; }
     .model-actions { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
     .badge { justify-self: start; }
     .inline { margin: 0; }
     .small { font-size: 0.8rem; }
-    .save-row { max-width: 780px; display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+    .save-row {  display: flex; justify-content: flex-end; margin-top: 0.5rem; }
   `,
 })
 export class ExamFormPage {

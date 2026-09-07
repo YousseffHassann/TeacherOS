@@ -43,7 +43,12 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'students.edit' : 'students.new') | t }}</h1>
-      <a class="btn btn-outline" routerLink="/students">{{ 'common.back' | t }}</a>
+      <div class="head-actions">
+        @if (id(); as studentId) {
+          <a class="btn btn-outline" [routerLink]="['/students', studentId, 'videos']">{{ 'students.videoProgress' | t }}</a>
+        }
+        <a class="btn btn-outline" routerLink="/students">{{ 'common.back' | t }}</a>
+      </div>
     </div>
 
     <form class="card form-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -418,7 +423,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
     }
   `,
   styles: `
-    .form-card { max-width: 720px; }
+    .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
     .parents-card, .attendance-card, .portal-card, .payment-card { margin-top: 1rem; }
     .balance-due { color: var(--danger); }

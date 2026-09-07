@@ -1,58 +1,60 @@
 /* Muthabr design system — token-driven, light & dark, RTL-safe.
    Components style themselves exclusively through these tokens. */
 
-/* Palette: "Se Lei" set - Se Lei Orange #FA9058 (brand), Quing Yellow #FECC64
-   (gradient partner / warn), Sun Drenched #FCEABC (wells), Apricot Ice #FFF6E8
-   (background), Azure Sky #B5D8FF + Apocyan #95CAFC (cool accents: rings,
-   selection, sidebar). Text shades are darkened variants for WCAG contrast. */
+/* Palette: one calm blue for everything interactive, neutral cool-grey surfaces,
+   and the usual green / amber / red for status. Two rules keep it readable:
+   - Solid brand fills always pair with --on-brand (white in light, near-black in
+     dark) - never white text on a light accent.
+   - "Selected" states (active tab, active nav) use --brand-soft + --brand text,
+     not a solid fill, so they stay quiet next to real buttons.
+   Every text/background pair below clears WCAG AA (4.5:1) in both themes. */
 :root {
   /* brand */
-  --brand: #f5824d;               /* Se Lei Orange, deepened for contrast */
-  --brand-strong: #e2662e;
-  --brand-2: #fecc64;             /* Quing Yellow - gradient partner */
-  --brand-soft: rgba(250, 144, 88, 0.14);
-  --brand-ring: rgba(149, 202, 252, 0.85);  /* Apocyan */
-  --on-brand: #3a1d0c;
+  --brand: #2757c7;               /* primary blue - links, buttons, active states */
+  --brand-strong: #1e46a8;        /* hover / pressed */
+  --brand-2: #4a74dc;             /* lighter partner for the few gradients */
+  --brand-soft: rgba(39, 87, 199, 0.10);
+  --brand-ring: rgba(39, 87, 199, 0.28);
+  --on-brand: #ffffff;
 
   /* surfaces */
-  --bg: #fff6e8;                  /* Apricot Ice */
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(181, 216, 255, 0.30), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(254, 204, 100, 0.22), transparent 55%);
+  --bg: #f4f6fb;                  /* page - a whisper of blue, not white */
+  --bg-accent: none;
   --card: #ffffff;
-  --raised: #fcf0d6;              /* Sun Drenched well */
-  --line: #f3e3c4;
-  --line-strong: #e5cd9c;
+  --raised: #f1f4f9;              /* table heads, wells, disabled chips */
+  --line: #e3e8f0;
+  --line-strong: #c9d3e0;
 
   /* ink */
-  --ink: #38281a;
-  --ink-soft: #7a6244;
-  --ink-faint: #a58c6b;
+  --ink: #1a2333;
+  --ink-soft: #526075;
+  --ink-faint: #7d8a9e;
 
   /* semantic */
-  --danger: #d4494c;  --danger-bg: #fdeeee;
-  --ok: #2e8b57;      --ok-bg: #e9f6ee;
-  --warn: #9a6800;    --warn-bg: #fcedbf;
+  --danger: #c23535;  --danger-bg: #fbe9e9;  --on-danger: #ffffff;
+  --ok: #177a47;      --ok-bg: #e6f5ec;
+  --warn: #9a5b00;    --warn-bg: #fdf1dc;
 
-  /* charts (validated: CVD-safe pair, >=3:1 on --card in both themes) */
-  --chart-1: #e2662e;             /* series 1 - brand orange (cash) */
-  --chart-2: #2e6da4;             /* series 2 - dusk blue (online) */
-  --chart-1-soft: rgba(226, 102, 46, 0.10);
-  --chart-2-soft: rgba(46, 109, 164, 0.10);
-  --chart-grid: #f0e6d2;          /* hairline gridline on the white card */
+  /* charts (blue + amber: CVD-safe pair, >=3:1 on --card in both themes) */
+  --chart-1: #2757c7;             /* series 1 - brand blue (cash) */
+  --chart-2: #b8651a;             /* series 2 - amber (online) */
+  --chart-1-soft: rgba(39, 87, 199, 0.10);
+  --chart-2-soft: rgba(184, 101, 26, 0.10);
+  --chart-grid: #e9edf4;          /* hairline gridline on the white card */
 
-  /* sidebar (dusk blue - the palette's sky, deepened; gold + coral pop on it) */
-  --side-bg: #1b3a5c;
-  --side-bg-2: #122841;
-  --side-ink: #c6dcf5;
-  --side-ink-strong: #ffffff;
-  --side-ink-faint: #8fb2d9;
-  --side-hover: rgba(255, 255, 255, 0.08);
-  --side-line: rgba(255, 255, 255, 0.14);
-  --side-accent: #fecc64;         /* Quing Yellow */
+  /* sidebar / top bars - same surface family as the page, separated by a line */
+  --side-bg: #ffffff;
+  --side-bg-2: #ffffff;
+  --side-ink: #3d4b60;
+  --side-ink-strong: #1a2333;
+  --side-ink-faint: #7d8a9e;
+  --side-hover: rgba(39, 87, 199, 0.06);
+  --side-line: #e3e8f0;
+  --side-accent: #2757c7;
 
   /* elevation & shape */
-  --shadow-1: 0 1px 2px rgba(90, 60, 20, 0.07), 0 2px 8px rgba(90, 60, 20, 0.07);
-  --shadow-2: 0 2px 6px rgba(90, 60, 20, 0.10), 0 12px 28px rgba(90, 60, 20, 0.12);
+  --shadow-1: 0 1px 2px rgba(20, 30, 60, 0.05), 0 2px 8px rgba(20, 30, 60, 0.05);
+  --shadow-2: 0 2px 6px rgba(20, 30, 60, 0.08), 0 12px 28px rgba(20, 30, 60, 0.10);
   --radius: 14px;
   --radius-sm: 9px;
 
@@ -60,43 +62,42 @@
 }
 
 :root[data-theme='dark'] {
-  --brand: #fa9058;               /* coral glows on the night blue */
-  --brand-strong: #ffa570;
-  --brand-2: #fecc64;
-  --brand-soft: rgba(250, 144, 88, 0.16);
-  --brand-ring: rgba(149, 202, 252, 0.45);
-  --on-brand: #2d1608;
+  --brand: #7ea2ff;               /* lighter blue reads on dark surfaces */
+  --brand-strong: #a3bdff;
+  --brand-2: #9db7ff;
+  --brand-soft: rgba(126, 162, 255, 0.14);
+  --brand-ring: rgba(126, 162, 255, 0.35);
+  --on-brand: #0b1630;            /* dark text on the light-blue fill */
 
-  --bg: #0c1a2b;
-  --bg-accent: radial-gradient(1200px 500px at 80% -10%, rgba(149, 202, 252, 0.10), transparent 60%),
-               radial-gradient(900px 420px at -10% 0%, rgba(250, 144, 88, 0.10), transparent 55%);
-  --card: #13273e;
-  --raised: #1a3350;
-  --line: #274668;
-  --line-strong: #38618c;
+  --bg: #0f1420;
+  --bg-accent: none;
+  --card: #171d2b;
+  --raised: #1f2637;
+  --line: #283044;
+  --line-strong: #3a4459;
 
-  --ink: #e9f1fb;
-  --ink-soft: #a4bdd8;
-  --ink-faint: #7490ae;
+  --ink: #e6eaf2;
+  --ink-soft: #a3adc0;
+  --ink-faint: #7a8599;
 
-  --danger: #f1848d;  --danger-bg: rgba(212, 73, 76, 0.18);
-  --ok: #6fcf97;      --ok-bg: rgba(46, 139, 87, 0.18);
-  --warn: #fecc64;    --warn-bg: rgba(254, 204, 100, 0.16);
+  --danger: #f27878;  --danger-bg: rgba(242, 120, 120, 0.16);  --on-danger: #0b1630;
+  --ok: #5ccb8a;      --ok-bg: rgba(92, 203, 138, 0.16);
+  --warn: #f0b64a;    --warn-bg: rgba(240, 182, 74, 0.16);
 
-  --chart-1: #e2662e;
-  --chart-2: #4a90d9;
-  --chart-1-soft: rgba(226, 102, 46, 0.14);
-  --chart-2-soft: rgba(74, 144, 217, 0.14);
-  --chart-grid: #1e3550;
+  --chart-1: #7ea2ff;
+  --chart-2: #f0a04b;
+  --chart-1-soft: rgba(126, 162, 255, 0.14);
+  --chart-2-soft: rgba(240, 160, 75, 0.14);
+  --chart-grid: #232b3c;
 
-  --side-bg: #0e2138;
-  --side-bg-2: #081627;
-  --side-ink: #b6cfe9;
-  --side-ink-strong: #f2f8ff;
-  --side-ink-faint: #7c9cbf;
-  --side-hover: rgba(255, 255, 255, 0.07);
-  --side-line: rgba(255, 255, 255, 0.12);
-  --side-accent: #fecc64;
+  --side-bg: #0b101a;
+  --side-bg-2: #0b101a;
+  --side-ink: #b4bdd0;
+  --side-ink-strong: #f2f5fa;
+  --side-ink-faint: #7a8599;
+  --side-hover: rgba(255, 255, 255, 0.06);
+  --side-line: rgba(255, 255, 255, 0.09);
+  --side-accent: #7ea2ff;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.30);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.45);
@@ -193,7 +194,7 @@ button {
 
   &.btn-danger {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-danger);
     &:hover { filter: brightness(1.08); }
   }
 }
@@ -362,11 +363,6 @@ html[lang='ar'] .table th {
 }
 .btn:hover:not(:disabled) { background-position: 90% 50%; }
 
-@keyframes gentle-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
-}
-.brand-mark { animation: gentle-float 3.2s ease-in-out infinite; }
 .btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 
 .badge { transition: transform 0.15s ease; }

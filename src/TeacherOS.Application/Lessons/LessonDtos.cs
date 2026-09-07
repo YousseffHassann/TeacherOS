@@ -139,3 +139,36 @@ public sealed record SetViewLimitRequest(int? MaxViews);
 
 /// <summary>Per-student coverage of every video in a lesson, unwatched students included.</summary>
 public sealed record LessonWatchReportDto(Guid LessonId, IReadOnlyList<ResourceWatchReportDto> Resources);
+
+/// <summary>One video of a lesson, as one student has watched it.</summary>
+public sealed record StudentVideoWatchDto(
+    Guid ResourceId,
+    string FileName,
+    double DurationSeconds,
+    double WatchedSeconds,
+    int WatchedPercent,
+    DateTime? CompletedAtUtc,
+    DateTime? LastWatchedAtUtc,
+    int ViewsUsed,
+    int? MaxViews);
+
+/// <summary>A lesson delivered to the student, with their progress on each of its videos.</summary>
+public sealed record StudentLessonWatchDto(
+    Guid LessonId,
+    string LessonTitle,
+    string CourseTitle,
+    string? GroupName,
+    DateTime? LessonDateUtc,
+    IReadOnlyList<StudentVideoWatchDto> Videos);
+
+/// <summary>
+/// One student's progress on every published video delivered to them, grouped by lesson
+/// (newest first). <see cref="VideoCount"/> and <see cref="CompletedCount"/> summarise the list.
+/// </summary>
+public sealed record StudentWatchReportDto(
+    Guid StudentId,
+    string StudentName,
+    string? StudentNameAr,
+    int VideoCount,
+    int CompletedCount,
+    IReadOnlyList<StudentLessonWatchDto> Lessons);
