@@ -143,5 +143,50 @@ public class WhatsAppSettingsServiceTests : IDisposable
         Assert.Equal("classic-token", _tenant.WhatsAppApiToken);
     }
 
+    // --- the teacher's own gateway choice ---
+
+    [Fact]
+    public async Task Status_TellsTheScreen_WhetherTheQrOptionExistsOnThisServer()
+    {
+        Assert.True((await _service.GetStatusAsync()).NexusWaAvailable);
+
+        _nexusWa.IsConfigured = false;
+        Assert.False((await _service.GetStatusAsync()).NexusWaAvailable);
+    }
+
+    [Fact]
+    public async Task SetGateway_NexusWa_Refuses_WhenTheServerHasNoNexusWaConfig()
+    {
+        _nexusWa.IsConfigured = false;
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.SetGatewayAsync(TenantWhatsAppGateway.NexusWa));
+        Assert.Null(_tenant.WhatsAppGateway);
+    }
+
+    [Fact]
+    public async Task SetGateway_SwitchesTheProvider_AndKeepsBothLinksAcrossARoundTrip()
+    {
+        _tenant.WhatsAppIdInstance = "classic-inst";
+        _tenant.WhatsAppApiToken = "classic-token";
+        _db.Context.SaveChanges();
+
+        var status = await _service.SetGatewayAsync(TenantWhatsAppGateway.NexusWa);
+        Assert.Equal("nexuswa", status.Provider);
+        Assert.False(status.Configured); // nothing linked on NexusWa yet — asks to connect
+
+        // Link on NexusWa, then go back: the classic link is still there, untouched.
+        await _service.SaveAsync(new SaveWhatsAppSettingsRequest("", ""));
+        Assert.Equal("nwi-1", _tenant.NexusWaInstanceId);
+
+        status = await _service.SetGatewayAsync(TenantWhatsAppGateway.WaPilot);
+        Assert.Equal("wapilot", status.Provider);
+        Assert.True(status.Configured);
+        Assert.Equal("classic-inst", status.IdInstance);
+        Assert.Equal("classic-token", _tenant.WhatsAppApiToken);
+        Assert.Equal("nwi-1", _tenant.NexusWaInstanceId); // and the NexusWa link waits for a switch back
+        Assert.Empty(_nexusWa.LoggedOut); // switching is not unlinking
+    }
+
     public void Dispose() => _db.Dispose();
 }
