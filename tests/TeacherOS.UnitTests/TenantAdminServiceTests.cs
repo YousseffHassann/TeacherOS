@@ -112,5 +112,46 @@ public class TenantAdminServiceTests : IDisposable
         Assert.True((await _db.Context.Tenants.SingleAsync()).IsActive);
     }
 
+    [Fact]
+    public async Task SetWhatsAppGateway_FlagOnly_LeavesExistingLinksAlone()
+    {
+        _tenant.WhatsAppIdInstance = "wp-1";
+        _tenant.WhatsAppApiToken = "tok";
+        _tenant.NexusWaInstanceId = "nx-old";
+        await _db.Context.SaveChangesAsync();
+
+        await _service.SetWhatsAppGatewayAsync(_tenant.Id, TenantWhatsAppGateway.NexusWa);
+
+        var tenant = await _db.Context.Tenants.SingleAsync();
+        Assert.Equal(TenantWhatsAppGateway.NexusWa, tenant.WhatsAppGateway);
+        Assert.Equal("nx-old", tenant.NexusWaInstanceId);
+        Assert.Equal("wp-1", tenant.WhatsAppIdInstance);
+        Assert.Equal("tok", tenant.WhatsAppApiToken);
+    }
+
+    [Fact]
+    public async Task SetWhatsAppGateway_WithInstanceId_AttachesExistingNexusWaInstance()
+    {
+        await _service.SetWhatsAppGatewayAsync(_tenant.Id, TenantWhatsAppGateway.NexusWa, "  nx-42  ");
+
+        var tenant = await _db.Context.Tenants.SingleAsync();
+        Assert.Equal(TenantWhatsAppGateway.NexusWa, tenant.WhatsAppGateway);
+        Assert.Equal("nx-42", tenant.NexusWaInstanceId);
+
+        // Same flag, new instance: the instance still moves (not swallowed by the idempotent path).
+        await _service.SetWhatsAppGatewayAsync(_tenant.Id, TenantWhatsAppGateway.NexusWa, "nx-43");
+        Assert.Equal("nx-43", (await _db.Context.Tenants.SingleAsync()).NexusWaInstanceId);
+    }
+
+    [Fact]
+    public async Task SetWhatsAppGateway_InstanceIdWithoutNexusWa_IsRejected()
+    {
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.SetWhatsAppGatewayAsync(_tenant.Id, TenantWhatsAppGateway.WaPilot, "nx-42"));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.SetWhatsAppGatewayAsync(_tenant.Id, null, "nx-42"));
+        Assert.Null((await _db.Context.Tenants.SingleAsync()).WhatsAppGateway);
+    }
+
     public void Dispose() => _db.Dispose();
 }

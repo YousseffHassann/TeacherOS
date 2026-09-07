@@ -14,7 +14,12 @@ public sealed record TenantAdminListItemDto(
     DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail,
     DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice);
 
-public sealed record SetTenantWhatsAppGatewayRequest(TenantWhatsAppGateway? Gateway);
+/// <summary>Flips a center's gateway. <paramref name="NexusWaInstanceId"/> (NexusWa only)
+/// attaches an instance that already exists on the platform — e.g. a number the operator
+/// linked from the NexusWa dashboard — instead of the center creating a fresh one from
+/// Account settings. Omit it to leave whatever the center has.</summary>
+public sealed record SetTenantWhatsAppGatewayRequest(
+    TenantWhatsAppGateway? Gateway, string? NexusWaInstanceId = null);
 
 /// <summary>Platform-admin oversight of centers: registrations are approved here.</summary>
 public interface ITenantAdminService
@@ -29,8 +34,13 @@ public interface ITenantAdminService
 
     /// <summary>Moves one center between WhatsApp gateways (the NexusWa pilot flag).
     /// Null restores the default — the classic WaPilot path exactly as before the pilot.
-    /// Only the flag moves: each gateway's stored link survives a round trip untouched.</summary>
-    Task SetWhatsAppGatewayAsync(Guid tenantId, TenantWhatsAppGateway? gateway, CancellationToken ct = default);
+    /// Only the flag moves: each gateway's stored link survives a round trip untouched,
+    /// unless <paramref name="nexusWaInstanceId"/> is given with NexusWa, which attaches
+    /// that existing platform instance to the center (the only way to reuse a number
+    /// linked outside TeacherOS — Account settings can only create a fresh instance).</summary>
+    Task SetWhatsAppGatewayAsync(
+        Guid tenantId, TenantWhatsAppGateway? gateway, string? nexusWaInstanceId = null,
+        CancellationToken ct = default);
 }
 
 public sealed class TenantAdminService(
@@ -159,15 +169,27 @@ public sealed class TenantAdminService(
     }
 
     public async Task SetWhatsAppGatewayAsync(
-        Guid tenantId, TenantWhatsAppGateway? gateway, CancellationToken ct = default)
+        Guid tenantId, TenantWhatsAppGateway? gateway, string? nexusWaInstanceId = null,
+        CancellationToken ct = default)
     {
+        var instanceId = string.IsNullOrWhiteSpace(nexusWaInstanceId) ? null : nexusWaInstanceId.Trim();
+        if (instanceId is not null && gateway != TenantWhatsAppGateway.NexusWa)
+            throw new ConflictException(ValidationMessages.L(
+                "A NexusWa instance id only applies when the gateway is NexusWa.",
+                "معرّف نسخة NexusWa ينطبق فقط عندما تكون البوابة NexusWa."));
+
         var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
             ?? throw new NotFoundException(nameof(Tenant), tenantId);
-        if (tenant.WhatsAppGateway == gateway) return; // idempotent
+
+        var flagChanged = tenant.WhatsAppGateway != gateway;
+        var instanceChanged = instanceId is not null && tenant.NexusWaInstanceId != instanceId;
+        if (!flagChanged && !instanceChanged) return; // idempotent
 
         tenant.WhatsAppGateway = gateway;
+        if (instanceChanged) tenant.NexusWaInstanceId = instanceId;
         await unitOfWork.SaveChangesAsync(ct);
-        logger.LogInformation("Tenant {TenantId} ({Name}) WhatsApp gateway set to {Gateway}",
-            tenantId, tenant.Name, gateway?.ToString() ?? "default");
+        logger.LogInformation("Tenant {TenantId} ({Name}) WhatsApp gateway set to {Gateway}{Attached}",
+            tenantId, tenant.Name, gateway?.ToString() ?? "default",
+            instanceChanged ? $" (NexusWa instance {instanceId})" : "");
     }
 }

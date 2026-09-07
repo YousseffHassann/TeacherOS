@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -82,36 +83,106 @@ public sealed class NexusWaClient(
         }
     }
 
+    /// <summary>Returns the id of a usable instance for this center, creating one when
+    /// needed. Names are unique per NexusWa tenant and an unlinked instance is only logged
+    /// out, never deleted (NexusWa cannot delete one that has conversations), so a plain
+    /// create after an unlink answers <c>instances.name_taken</c>. The existing instance is
+    /// adopted when the engine can still start it; when it cannot (NexusWa's logout leaves
+    /// the engine-side session gone and its start never re-creates it — a dead row), a fresh
+    /// instance is created under a suffixed name instead, so the teacher still gets a QR.</summary>
     public async Task<string?> CreateInstanceAsync(string name, CancellationToken ct = default)
     {
         if (!IsConfigured) return null;
         try
         {
-            using var request = Request(HttpMethod.Post, "v1/instances", Guid.NewGuid().ToString());
-            request.Content = JsonContent.Create(new { name });
+            var client = Client();
+            var created = await CreateOnceAsync(client, name, ct);
+            if (created.Id is not null) return created.Id;
+            if (created.Code != "instances.name_taken") return null;
 
-            using var response = await Client().SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
+            var existing = await FindInstanceIdByNameAsync(client, name, ct);
+            if (existing is not null && await StartCoreAsync(client, existing, ct))
             {
-                logger.LogWarning("NexusWa instance create ({Name}) returned {Status}",
-                    name, (int)response.StatusCode);
-                return null;
+                logger.LogInformation(
+                    "NexusWa instance named {Name} already exists and starts; adopting {Instance}",
+                    name, existing);
+                return existing;
             }
 
-            var payload = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-            var id = payload.TryGetProperty("id", out var i) ? i.GetString() : null;
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                logger.LogWarning("NexusWa instance create ({Name}) returned no id", name);
-                return null;
-            }
-            return id;
+            var fallback = SuffixedName(name);
+            logger.LogWarning(
+                "NexusWa instance named {Name} exists but cannot be started ({Instance}); creating {Fallback} instead",
+                name, existing ?? "not found", fallback);
+            return (await CreateOnceAsync(client, fallback, ct)).Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "NexusWa instance create ({Name}) failed", name);
             return null;
         }
+    }
+
+    /// <summary>The slug plus a UTC minute stamp — unique enough for one center's re-links,
+    /// readable on the NexusWa dashboard, and inside NexusWa's 60-character name cap.</summary>
+    public static string SuffixedName(string name, DateTime? nowUtc = null)
+    {
+        // Invariant on purpose: on an Arabic-locale host the default calendar is Hijri.
+        var stamp = (nowUtc ?? DateTime.UtcNow).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
+        var head = name.Trim();
+        const int cap = 60;
+        if (head.Length + 1 + stamp.Length > cap) head = head[..(cap - 1 - stamp.Length)];
+        return $"{head}-{stamp}";
+    }
+
+    private async Task<(string? Id, string? Code)> CreateOnceAsync(HttpClient client, string name, CancellationToken ct)
+    {
+        using var request = Request(HttpMethod.Post, "v1/instances", Guid.NewGuid().ToString());
+        request.Content = JsonContent.Create(new { name });
+
+        using var response = await client.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            var code = ErrorCode(body);
+            logger.LogWarning("NexusWa instance create ({Name}) returned {Status} ({Code})",
+                name, (int)response.StatusCode, code ?? "no code");
+            return (null, code);
+        }
+
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var id = payload.TryGetProperty("id", out var i) ? i.GetString() : null;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            logger.LogWarning("NexusWa instance create ({Name}) returned no id", name);
+            return (null, null);
+        }
+        return (id, null);
+    }
+
+    private async Task<string?> FindInstanceIdByNameAsync(HttpClient client, string name, CancellationToken ct)
+    {
+        using var request = Request(HttpMethod.Get, "v1/instances");
+        using var response = await client.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning("NexusWa instance list returned {Status} while resolving {Name}",
+                (int)response.StatusCode, name);
+            return null;
+        }
+
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var items = payload.ValueKind == JsonValueKind.Array ? payload
+            : payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("items", out var inner)
+                ? inner : default;
+        if (items.ValueKind != JsonValueKind.Array) return null;
+
+        foreach (var item in items.EnumerateArray())
+            if (item.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+                && string.Equals(n.GetString()?.Trim(), name.Trim(), StringComparison.Ordinal)
+                && item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(id.GetString()))
+                return id.GetString();
+        return null;
     }
 
     public Task<bool> StartInstanceAsync(string instanceId, CancellationToken ct = default) =>
@@ -170,8 +241,12 @@ public sealed class NexusWaClient(
 
             // Unlinked: nudge a dormant session awake, then fetch the CURRENT QR. NexusWa
             // rotates QRs every 30-60 s, so each poll refetches rather than caching —
-            // rendering a stale QR makes linking fail silently.
-            if (RequiresStart(status)) await StartCoreAsync(client, instanceId, ct);
+            // rendering a stale QR makes linking fail silently. A start the engine refuses
+            // (typically a logged-out instance whose engine session is gone for good) is
+            // surfaced as its own state: the screen then shows a warning with Unlink instead
+            // of a "loading" QR that never comes, and Unlink + Connect provisions afresh.
+            if (RequiresStart(status) && !await StartCoreAsync(client, instanceId, ct))
+                return new WhatsAppInstanceState("unavailable", null, null);
             return new WhatsAppInstanceState(state, await FetchQrAsync(client, instanceId, ct), null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -204,11 +279,16 @@ public sealed class NexusWaClient(
 
     /// <summary>NexusWa's instance states, mapped onto the vocabulary Account settings
     /// renders. Anything smelling of a pairing phase shows the QR flow; unrecognized
-    /// states pass through verbatim so the operator sees what NexusWa said.</summary>
+    /// states pass through verbatim so the operator sees what NexusWa said.
+    /// "Connecting" is the ~30 s the session spends booting right after a start, before
+    /// "QrPending": it must stay inside the QR flow (QR shows as loading, the screen keeps
+    /// polling) rather than pass through, or the teacher lands on a "state: connecting"
+    /// warning that only a manual refresh gets them out of.</summary>
     public static string MapState(string? status) => (status ?? "").Trim().ToUpperInvariant() switch
     {
         "CONNECTED" => "authorized",
-        "CREATED" or "STARTING" or "STARTED" or "STOPPED" or "DISCONNECTED" => "notAuthorized",
+        "CREATED" or "CONNECTING" or "STARTING" or "STARTED" or "STOPPED" or "DISCONNECTED"
+            or "LOGGEDOUT" => "notAuthorized",
         "" => "unknown",
         var other => other.Contains("QR", StringComparison.Ordinal)
             ? "notAuthorized" : other.ToLowerInvariant(),
@@ -216,7 +296,7 @@ public sealed class NexusWaClient(
 
     /// <summary>States where the session is not running, so no QR can exist until a start.</summary>
     public static bool RequiresStart(string? status) => (status ?? "").Trim().ToUpperInvariant()
-        is "CREATED" or "STOPPED" or "DISCONNECTED";
+        is "CREATED" or "STOPPED" or "DISCONNECTED" or "LOGGEDOUT";
 
     /// <summary>NexusWa returns a full data: URI; the settings screen prepends its own prefix.</summary>
     public static string? StripDataUri(string? qr)
