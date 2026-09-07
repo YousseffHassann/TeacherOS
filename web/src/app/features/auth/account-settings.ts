@@ -171,7 +171,7 @@ import { CenterLogo } from '../students/center-logo';
     }
   `,
   styles: `
-    .form-card { max-width: 560px; margin-bottom: 1rem; }
+    .form-card {  margin-bottom: 1rem; }
     h2 { font-size: 1.05rem; margin-bottom: 0.6rem; }
     form { display: flex; flex-direction: column; }
     .btn { align-self: flex-start; }

@@ -71,6 +71,7 @@ import {
   PortalProfile,
   StudentQrCardSheet,
   StudentQrCode,
+  StudentWatchReport,
   Subject,
   AskableCourse,
   AskResult,
@@ -167,6 +168,11 @@ export class StudentsApi {
 
   qrCode(id: string): Observable<StudentQrCode> {
     return this.http.get<StudentQrCode>(`${this.base}/${id}/qr-code`);
+  }
+
+  /** The student's progress on every published video delivered to them, grouped by lesson. Staff only. */
+  watchReport(id: string): Observable<StudentWatchReport> {
+    return this.http.get<StudentWatchReport>(`${this.base}/${id}/watch-report`);
   }
 
   regenerateQrCode(id: string): Observable<StudentQrCode> {

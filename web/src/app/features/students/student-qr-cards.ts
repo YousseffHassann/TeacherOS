@@ -81,15 +81,18 @@ import { CenterLogo } from './center-logo';
             </div>
             <footer class="card-foot">
               <span class="brand">
-                <svg viewBox="0 0 64 64" aria-hidden="true">
-                  <rect width="64" height="64" rx="16" fill="#E2662E" />
-                  <g transform="translate(13.4 13.4) scale(1.55)" fill="none" stroke="#fff"
-                     stroke-width="2.2" stroke-linecap="round">
-                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                    <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17.5 17.5h.01M20 20h.01" />
-                  </g>
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="qr-brand-g" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="#4A74DC" /><stop offset="1" stop-color="#1E46A8" />
+                    </linearGradient>
+                  </defs>
+                  <rect width="48" height="48" rx="13" fill="url(#qr-brand-g)" />
+                  <circle cx="24" cy="21.5" r="6.5" fill="#fff" />
+                  <path d="M24 7.5v3.2M12.6 12.2l2.3 2.3M35.4 12.2l-2.3 2.3M8 21.5h3.2M36.8 21.5H40"
+                        fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" />
+                  <path d="M24 40c-4-3-10-3.6-15-2V24c5-1.6 11-1 15 2z" fill="#fff" />
+                  <path d="M24 40c4-3 10-3.6 15-2V24c-5-1.6-11-1-15 2z" fill="#fff" opacity="0.72" />
                 </svg>
                 {{ 'app.name' | t }}
               </span>
@@ -143,7 +146,7 @@ import { CenterLogo } from './center-logo';
       display: flex; justify-content: space-between; align-items: center; gap: 2mm;
       font-size: 7pt; color: #666; padding-top: 1.2mm; border-top: 0.3mm solid #ddd;
     }
-    .brand { display: inline-flex; align-items: center; gap: 1.2mm; font-weight: 700; color: #E2662E; }
+    .brand { display: inline-flex; align-items: center; gap: 1.2mm; font-weight: 700; color: #2757C7; }
     .brand svg { width: 4mm; height: 4mm; }
 
     @media (max-width: 640px) {

@@ -76,7 +76,7 @@ import { ApiProblem, Course, Group } from '../../core/models';
     </form>
   `,
   styles: `
-    .form-card { max-width: 720px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
   `,
 })

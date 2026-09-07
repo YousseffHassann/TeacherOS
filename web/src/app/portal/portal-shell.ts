@@ -2,19 +2,20 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
+import { Brand } from '../core/brand';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
-import { NotificationBell } from '../core/notification-bell';
+import { NotificationUnread } from '../core/notification-unread';
 import { ThemeService } from '../core/theme';
 
 /** Student portal layout: lighter chrome than the teacher app, same i18n/RTL. */
 @Component({
   selector: 'app-portal-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, NotificationBell],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, Brand],
   template: `
     <div class="pshell">
       <header class="topbar no-print">
-        <div class="logo">{{ 'app.name' | t }}</div>
+        <a class="logo" routerLink="/portal" aria-label="Muthabr"><app-brand size="sm" /></a>
         <nav>
           <a routerLink="/portal" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active">{{ 'sportal.home' | t }}</a>
           <a routerLink="/portal/lessons" routerLinkActive="active">{{ 'sportal.myLessons' | t }}</a>
@@ -29,6 +30,12 @@ import { ThemeService } from '../core/theme';
               <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
             }
           </a>
+          <a routerLink="/portal/notifications" routerLinkActive="active">
+            {{ 'notif.title' | t }}
+            @if (notifUnread.count() > 0) {
+              <span class="nav-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
+            }
+          </a>
           <!-- Online-only students carry no QR entry pass. -->
           @if (!onlineOnly()) {
             <a routerLink="/portal/my-pass" routerLinkActive="active">{{ 'sportal.myPass' | t }}</a>
@@ -36,7 +43,6 @@ import { ThemeService } from '../core/theme';
           <a routerLink="/portal/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>
         <div class="user-area">
-          <app-notification-bell />
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
           <button class="lang theme" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
             {{ theme.isDark() ? '☀️' : '🌙' }}
@@ -55,16 +61,17 @@ import { ThemeService } from '../core/theme';
     .topbar {
       display: flex; align-items: center; gap: 1.2rem;
       background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+      border-bottom: 1px solid var(--side-line);
       color: var(--side-ink); padding: 0.7rem 1.4rem;
       flex-wrap: wrap;
     }
-    .logo { font-size: 1.15rem; font-weight: 800; color: var(--side-ink-strong); }
+    .logo { display: inline-flex; color: var(--side-ink-strong); }
     nav { display: flex; gap: 0.3rem; flex: 1; flex-wrap: wrap; }
     nav a { color: var(--side-ink); padding: 0.4rem 0.8rem; border-radius: var(--radius-sm); font-weight: 550; font-size: 0.93rem; }
     nav a:hover { background: var(--side-hover); }
-    nav a.active { background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; }
+    nav a.active { background: var(--brand-soft); color: var(--brand); font-weight: 650; }
     .nav-dot {
-      background: var(--danger); color: #fff; border-radius: 999px;
+      background: var(--danger); color: var(--on-danger); border-radius: 999px;
       font-size: 0.66rem; font-weight: 700; padding: 0.05rem 0.38rem;
       margin-inline-start: 0.3rem; vertical-align: middle;
     }
@@ -92,6 +99,7 @@ export class PortalShell {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
+  protected readonly notifUnread = inject(NotificationUnread);
   private readonly api = inject(StudentPortalApi);
 
   /** True for online-only students, who have no QR pass to show. */
@@ -99,6 +107,7 @@ export class PortalShell {
 
   constructor() {
     this.chatUnread.init();
+    this.notifUnread.init();
     this.api.me().subscribe((profile) => this.onlineOnly.set(profile.isOnlineOnly));
   }
 }

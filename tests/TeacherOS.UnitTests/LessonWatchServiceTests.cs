@@ -201,6 +201,82 @@ public class LessonWatchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StudentReport_GroupsDeliveredVideosByLesson_NewestFirst()
+    {
+        var course = _db.Context.Courses.Single();
+        var group = _db.Context.Groups.Single();
+        _lesson.LessonDateUtc = _clock.UtcNow;
+        // A second published lesson with two videos, dated after the fixture's lesson.
+        var later = new Lesson
+        {
+            TenantId = _tenantId, CourseId = course.Id, GroupId = group.Id, Title = "L2",
+            IsPublished = true, LessonDateUtc = _clock.UtcNow.AddDays(1)
+        };
+        var laterVideo1 = new LessonResource
+        {
+            TenantId = _tenantId, LessonId = later.Id, ResourceType = LessonResourceType.Video,
+            FileName = "part1.mp4", StoredPath = "lessons/part1.mp4", SortOrder = 1, MaxViews = 3
+        };
+        var laterVideo2 = new LessonResource
+        {
+            TenantId = _tenantId, LessonId = later.Id, ResourceType = LessonResourceType.Video,
+            FileName = "part2.mp4", StoredPath = "lessons/part2.mp4", SortOrder = 2
+        };
+        // Noise the report must leave out: a draft lesson, a lesson for another group,
+        // and a published lesson with no videos.
+        var otherGroup = new Group { TenantId = _tenantId, CourseId = course.Id, Name = "Group B" };
+        var draft = new Lesson { TenantId = _tenantId, CourseId = course.Id, Title = "Draft", IsPublished = false };
+        var elsewhere = new Lesson { TenantId = _tenantId, CourseId = course.Id, GroupId = otherGroup.Id, Title = "Other", IsPublished = true };
+        var noVideos = new Lesson { TenantId = _tenantId, CourseId = course.Id, Title = "Notes only", IsPublished = true };
+        _db.Context.AddRange(later, laterVideo1, laterVideo2, otherGroup, draft, elsewhere, noVideos);
+        _db.Context.AddRange(
+            new LessonResource { TenantId = _tenantId, LessonId = draft.Id, ResourceType = LessonResourceType.Video, FileName = "d.mp4", StoredPath = "d" },
+            new LessonResource { TenantId = _tenantId, LessonId = elsewhere.Id, ResourceType = LessonResourceType.Video, FileName = "e.mp4", StoredPath = "e" },
+            new LessonResource { TenantId = _tenantId, LessonId = noVideos.Id, ResourceType = LessonResourceType.Pdf, FileName = "n.pdf", StoredPath = "n" });
+        _db.Context.SaveChanges();
+
+        // Half of the fixture video watched; part1 credited by the teacher; part2 untouched.
+        await ReportAsync(200, 0);
+        PassTime(120);
+        await ReportAsync(200, 100, (0, 100));
+        await _service.MarkWatchedAsync(laterVideo1.Id, _student.Id);
+
+        var report = await _service.GetStudentReportAsync(_student.Id);
+
+        Assert.Equal(_student.Id, report.StudentId);
+        Assert.Equal("Ali Ahmed", report.StudentName);
+        Assert.Equal("علي أحمد", report.StudentNameAr);
+        Assert.Equal(3, report.VideoCount);
+        Assert.Equal(1, report.CompletedCount);
+
+        Assert.Equal(2, report.Lessons.Count);
+        Assert.Equal(["L2", "L1"], report.Lessons.Select(l => l.LessonTitle));
+
+        var l2 = report.Lessons[0];
+        Assert.Equal("Algebra", l2.CourseTitle);
+        Assert.Equal("Group A", l2.GroupName);
+        Assert.Equal(["part1.mp4", "part2.mp4"], l2.Videos.Select(v => v.FileName));
+        Assert.Equal(100, l2.Videos[0].WatchedPercent);
+        Assert.NotNull(l2.Videos[0].CompletedAtUtc);
+        Assert.Equal(3, l2.Videos[0].MaxViews);
+        Assert.Equal(0, l2.Videos[1].WatchedPercent);
+        Assert.Null(l2.Videos[1].LastWatchedAtUtc);
+
+        var intro = Assert.Single(report.Lessons[1].Videos);
+        Assert.Equal(_video.Id, intro.ResourceId);
+        Assert.Equal(50, intro.WatchedPercent);
+        Assert.Equal(100, intro.WatchedSeconds);
+        Assert.Equal(200, intro.DurationSeconds);
+        Assert.Null(intro.CompletedAtUtc);
+    }
+
+    [Fact]
+    public async Task StudentReport_UnknownStudent_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.GetStudentReportAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task ViewLimit_CountsSittings_BlocksWhenSpent_TeacherResetRestores()
     {
         _video.MaxViews = 2;

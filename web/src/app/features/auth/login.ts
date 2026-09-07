@@ -4,13 +4,14 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
 import { AuthService } from '../../core/auth.service';
+import { Brand } from '../../core/brand';
 import { I18n, TPipe } from '../../core/i18n';
 import { PasswordField } from '../../core/password-field';
 import { ThemeService } from '../../core/theme';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField, Brand],
   template: `
     <div class="login-wrap">
       <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
@@ -23,14 +24,7 @@ import { ThemeService } from '../../core/theme';
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
         </div>
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
-            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
-            <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17.5 17.5h.01M20 20h.01"/>
-          </svg>
-        </div>
-        <h1><span class="accent">{{ 'app.name' | t }}</span></h1>
+        <h1 class="brand-head"><app-brand size="lg" tone="brand" /></h1>
         <p class="muted">{{ 'auth.subtitle' | t }}</p>
 
         @if (error()) {
@@ -64,24 +58,9 @@ import { ThemeService } from '../../core/theme';
       display: flex; flex-direction: column;
       padding: 2rem 2.2rem 1.8rem;
       box-shadow: var(--shadow-2);
-      border-top: 3px solid transparent;
-      border-image: linear-gradient(90deg, var(--brand), var(--brand-2)) 1;
+      border-top: 3px solid var(--brand);
     }
-    .brand-mark {
-      width: 52px; height: 52px; border-radius: 14px;
-      display: grid; place-items: center;
-      background: linear-gradient(135deg, var(--brand), var(--brand-2));
-      color: #fff;
-      margin-bottom: 0.9rem;
-      box-shadow: var(--shadow-1);
-    }
-    h1 { margin-bottom: 0.15rem; }
-    .accent {
-      background: linear-gradient(90deg, var(--brand), var(--brand-2));
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
+    .brand-head { margin: 0.3rem 0 0.35rem; color: var(--ink); }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
     .forgot-link { margin-top: 0.7rem; text-align: center; font-size: 0.85rem; }
     .lang-row { display: flex; justify-content: flex-end; gap: 0.4rem; }

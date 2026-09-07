@@ -6,6 +6,7 @@ const LANG_KEY = 'teacheros.lang';
 
 const EN: Record<string, string> = {
   'app.name': 'Muthabr',
+  'app.nameAlt': 'مثابر',
   // nav
   'nav.dashboard': 'Dashboard',
   'nav.students': 'Students',
@@ -220,6 +221,14 @@ const EN: Record<string, string> = {
   'students.searchPlaceholder': 'Search by name, phone or code…',
   'students.qrPass': 'QR pass',
   'students.printCards': 'Print QR cards',
+  'students.videos': 'Videos',
+  'students.videoProgress': 'Video progress',
+  'students.videoProgressHint':
+    'Every video in the published lessons this student can open, with how much of it was actually played. Attending in person counts as watched.',
+  'students.videosWatchedOfTotal': 'videos watched',
+  'students.noVideos': 'No videos have been delivered to this student yet.',
+  'students.video': 'Video',
+  'students.watchedTime': 'Watched time',
   'students.mode': 'Student mode',
   'students.modeCenter': 'Center (attends in person)',
   'students.modeOnline': 'Online only',
@@ -639,6 +648,8 @@ const EN: Record<string, string> = {
   'notif.title': 'Notifications',
   'notif.empty': 'No notifications.',
   'notif.markAll': 'Mark all read',
+  'notif.new': 'New',
+  'notif.count': 'notification(s)',
   'notif.announce': 'Send announcement',
   'notif.announceTitle': 'Title',
   'notif.announceBody': 'Message',
@@ -1111,6 +1122,7 @@ const EN: Record<string, string> = {
 
 const AR: Record<string, string> = {
   'app.name': 'مثابر',
+  'app.nameAlt': 'Muthabr',
   // nav
   'nav.dashboard': 'لوحة التحكم',
   'nav.students': 'الطلاب',
@@ -1325,6 +1337,14 @@ const AR: Record<string, string> = {
   'students.searchPlaceholder': 'ابحث بالاسم أو الهاتف أو الكود…',
   'students.qrPass': 'بطاقة QR',
   'students.printCards': 'طباعة بطاقات QR',
+  'students.videos': 'الفيديوهات',
+  'students.videoProgress': 'تقدم مشاهدة الفيديوهات',
+  'students.videoProgressHint':
+    'كل فيديو في الدروس المنشورة المتاحة لهذا الطالب، وكم شاهد منه فعليًا. الحضور في السنتر يُحتسب مشاهدة.',
+  'students.videosWatchedOfTotal': 'فيديو تمت مشاهدته',
+  'students.noVideos': 'لم تُتَح أي فيديوهات لهذا الطالب بعد.',
+  'students.video': 'الفيديو',
+  'students.watchedTime': 'وقت المشاهدة',
   'students.mode': 'نوع الطالب',
   'students.modeCenter': 'سنتر (حضور بالمركز)',
   'students.modeOnline': 'أونلاين فقط',
@@ -1744,6 +1764,8 @@ const AR: Record<string, string> = {
   'notif.title': 'الإشعارات',
   'notif.empty': 'لا توجد إشعارات.',
   'notif.markAll': 'تعليم الكل كمقروء',
+  'notif.new': 'جديد',
+  'notif.count': 'إشعار',
   'notif.announce': 'إرسال إعلان',
   'notif.announceTitle': 'العنوان',
   'notif.announceBody': 'الرسالة',
