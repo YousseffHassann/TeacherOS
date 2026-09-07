@@ -680,6 +680,11 @@ const EN: Record<string, string> = {
   'comments.empty': 'No comments yet — be the first!',
   'comments.deleteConfirmTitle': 'Delete comment',
   'comments.deleteConfirm': 'Delete this comment and its replies?',
+  'comments.closed': 'Closed',
+  'comments.close': 'Close comments',
+  'comments.reopen': 'Reopen comments',
+  'comments.closedNotice': 'Comments are closed on this lesson.',
+  'comments.closedStaffHint': 'Students can read the thread but cannot post. You can still reply.',
 
   'notif.title': 'Notifications',
   'notif.empty': 'No notifications.',
@@ -1832,6 +1837,11 @@ const AR: Record<string, string> = {
   'comments.empty': 'لا توجد تعليقات بعد — كن أول من يعلّق!',
   'comments.deleteConfirmTitle': 'حذف التعليق',
   'comments.deleteConfirm': 'هل تريد حذف هذا التعليق وردوده؟',
+  'comments.closed': 'مغلقة',
+  'comments.close': 'إغلاق التعليقات',
+  'comments.reopen': 'إعادة فتح التعليقات',
+  'comments.closedNotice': 'التعليقات مغلقة على هذا الدرس.',
+  'comments.closedStaffHint': 'يمكن للطلاب قراءة التعليقات لكن لا يمكنهم النشر. ما زال بإمكانك الرد.',
 
   'notif.title': 'الإشعارات',
   'notif.empty': 'لا توجد إشعارات.',

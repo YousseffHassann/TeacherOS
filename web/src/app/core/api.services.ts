@@ -94,6 +94,7 @@ import {
   ConversationListItem,
   ChatMessage,
   LessonComment,
+  LessonCommentThread,
   PayerPayments,
 } from './models';
 
@@ -1255,12 +1256,17 @@ export class LessonCommentsApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/lessons`;
 
-  list(lessonId: string): Observable<LessonComment[]> {
-    return this.http.get<LessonComment[]>(`${this.base}/${lessonId}/comments`);
+  list(lessonId: string): Observable<LessonCommentThread> {
+    return this.http.get<LessonCommentThread>(`${this.base}/${lessonId}/comments`);
   }
 
   add(lessonId: string, body: string, parentCommentId: string | null): Observable<LessonComment> {
     return this.http.post<LessonComment>(`${this.base}/${lessonId}/comments`, { body, parentCommentId });
+  }
+
+  /** Staff: closes or reopens the discussion; students can still read a closed thread. */
+  setClosed(lessonId: string, closed: boolean): Observable<LessonCommentThread> {
+    return this.http.put<LessonCommentThread>(`${this.base}/${lessonId}/comments/closed`, { closed });
   }
 
   delete(lessonId: string, commentId: string): Observable<void> {

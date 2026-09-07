@@ -137,7 +137,7 @@ public sealed class LessonsController(
 
     [HttpGet("{lessonId:guid}/comments")]
     [Authorize]
-    public async Task<ActionResult<IReadOnlyList<LessonCommentDto>>> GetComments(Guid lessonId, CancellationToken ct) =>
+    public async Task<ActionResult<LessonCommentThreadDto>> GetComments(Guid lessonId, CancellationToken ct) =>
         Ok(await commentService.GetForLessonAsync(lessonId, ct));
 
     [HttpPost("{lessonId:guid}/comments")]
@@ -145,6 +145,13 @@ public sealed class LessonsController(
     public async Task<ActionResult<LessonCommentDto>> AddComment(
         Guid lessonId, AddLessonCommentRequest request, CancellationToken ct) =>
         Ok(await commentService.AddAsync(lessonId, request, ct));
+
+    /// <summary>Closes (or reopens) the discussion: students can read but no longer post.</summary>
+    [HttpPut("{lessonId:guid}/comments/closed")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<LessonCommentThreadDto>> SetCommentsClosed(
+        Guid lessonId, SetCommentsClosedRequest request, CancellationToken ct) =>
+        Ok(await commentService.SetClosedAsync(lessonId, request, ct));
 
     [HttpDelete("{lessonId:guid}/comments/{commentId:guid}")]
     [Authorize]

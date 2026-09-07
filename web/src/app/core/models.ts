@@ -1342,3 +1342,10 @@ export interface LessonComment {
   reactions: LessonCommentReactionSummary[];
   canDelete: boolean;
 }
+
+/** The thread plus its lock state: closed hides the composer for students; canClose marks staff. */
+export interface LessonCommentThread {
+  isClosed: boolean;
+  canClose: boolean;
+  comments: LessonComment[];
+}

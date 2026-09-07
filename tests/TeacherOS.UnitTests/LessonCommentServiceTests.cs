@@ -90,7 +90,9 @@ public class LessonCommentServiceTests : IDisposable
         Assert.Equal(student.Id, teacher.ParentCommentId);
 
         var thread = await _studentService.GetForLessonAsync(_lesson.Id);
-        Assert.Equal(2, thread.Count);
+        Assert.Equal(2, thread.Comments.Count);
+        Assert.False(thread.IsClosed);
+        Assert.False(thread.CanClose);
     }
 
     [Fact]
@@ -109,7 +111,7 @@ public class LessonCommentServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         await Assert.ThrowsAsync<NotFoundException>(() => _studentService.GetForLessonAsync(_lesson.Id));
-        Assert.Empty(await _teacherService.GetForLessonAsync(_lesson.Id));
+        Assert.Empty((await _teacherService.GetForLessonAsync(_lesson.Id)).Comments);
     }
 
     [Fact]
@@ -145,7 +147,51 @@ public class LessonCommentServiceTests : IDisposable
 
         await _studentService.DeleteAsync(_lesson.Id, top.Id); // own comment + teacher's reply under it
         var thread = await _teacherService.GetForLessonAsync(_lesson.Id);
-        Assert.Equal([teacherComment.Id], thread.Select(c => c.Id));
+        Assert.Equal([teacherComment.Id], thread.Comments.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task ClosedThread_RefusesStudents_StaffKeepPosting()
+    {
+        var question = await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("question", null));
+
+        var closed = await _teacherService.SetClosedAsync(_lesson.Id, new SetCommentsClosedRequest(true));
+        Assert.True(closed.IsClosed);
+        Assert.True(closed.CanClose);
+
+        // Students still read the thread and see the lock, but cannot post or reply.
+        var studentView = await _studentService.GetForLessonAsync(_lesson.Id);
+        Assert.True(studentView.IsClosed);
+        Assert.False(studentView.CanClose);
+        Assert.Single(studentView.Comments);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("late", null)));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("late reply", question.Id)));
+
+        // The teacher can still answer the open question and leave a closing note.
+        await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("answer", question.Id));
+        await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("thread closed", null));
+
+        // Reactions on existing comments are not part of the lock.
+        var reacted = await _studentService.SetReactionAsync(_lesson.Id, question.Id, new SetReactionRequest("👍"));
+        Assert.Single(reacted.Reactions);
+
+        var reopened = await _teacherService.SetClosedAsync(_lesson.Id, new SetCommentsClosedRequest(false));
+        Assert.False(reopened.IsClosed);
+        Assert.Equal(3, reopened.Comments.Count);
+        await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("back again", null));
+    }
+
+    [Fact]
+    public async Task SetClosed_IsStaffOnly()
+    {
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _studentService.SetClosedAsync(_lesson.Id, new SetCommentsClosedRequest(true)));
+
+        _db.Context.ChangeTracker.Clear();
+        var lesson = await _db.Context.Lessons.FindAsync(_lesson.Id);
+        Assert.False(lesson!.CommentsClosed);
     }
 
     [Fact]
