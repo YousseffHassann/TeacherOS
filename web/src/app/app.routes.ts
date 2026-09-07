@@ -200,6 +200,13 @@ export const routes: Routes = [
         loadComponent: () => import('./features/groups/group-detail').then((m) => m.GroupDetailPage),
       },
       {
+        // Classroom random picker; lives under the group so the roster is the pool.
+        path: 'groups/:id/wheel',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-wheel').then((m) => m.GroupWheelPage),
+      },
+      {
         path: 'groups/:id/edit',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
