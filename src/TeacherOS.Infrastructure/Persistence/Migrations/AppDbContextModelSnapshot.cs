@@ -584,6 +584,21 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AiFeedback")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("AiGradedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AiModelName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal?>("AiSuggestedPoints")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.Property<string>("AnswerText")
                         .HasMaxLength(8000)
                         .HasColumnType("nvarchar(max)");
@@ -597,6 +612,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ExamQuestionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GradedBy")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<bool?>("IsCorrect")
                         .HasColumnType("bit");
@@ -691,8 +710,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("CorrectAnswer")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<Guid>("ExamId")
                         .HasColumnType("uniqueidentifier");

@@ -76,7 +76,17 @@ public interface IExamService
 
     /// <summary>Resolves an exam-image stream request authorized by a token (img elements can't send JWTs).</summary>
     Task<ResourceStream> OpenQuestionImageStreamAsync(Guid imageId, string token, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets (or clears) the model answer of an essay question. Unlike every other question
+    /// edit this is allowed after students have attempted the exam: the model answer is
+    /// never shown during the exam, so it cannot change what anyone answered against — it
+    /// only decides whether the AI can grade the essays already submitted.
+    /// </summary>
+    Task<ExamQuestionDto> SetModelAnswerAsync(Guid examId, Guid questionId, string? modelAnswer, CancellationToken ct = default);
 }
+
+public sealed record SetModelAnswerRequest(string? ModelAnswer);
 
 public sealed class ExamService(
     IRepository<Exam> exams,
@@ -321,6 +331,36 @@ public sealed class ExamService(
         return BuildImageDto(image.Id, image.Caption, image.SortOrder);
     }
 
+    public async Task<ExamQuestionDto> SetModelAnswerAsync(
+        Guid examId, Guid questionId, string? modelAnswer, CancellationToken ct = default)
+    {
+        // ExamQuestion is not tenant-owned: the tenant-filtered exam query authorizes here.
+        if (!await exams.Query().AnyAsync(e => e.Id == examId, ct))
+            throw new NotFoundException(nameof(Exam), examId);
+        var question = await questions.Query()
+            .Include(q => q.Options.OrderBy(o => o.SortOrder))
+            .Include(q => q.Images.OrderBy(i => i.SortOrder))
+            .FirstOrDefaultAsync(q => q.Id == questionId && q.ExamId == examId, ct)
+            ?? throw new NotFoundException(nameof(ExamQuestion), questionId);
+
+        if (question.QuestionType != QuestionType.Essay)
+            throw new ConflictException(ValidationMessages.L(
+                "Only essay questions take a model answer.",
+                "الإجابة النموذجية متاحة للأسئلة المقالية فقط."));
+
+        var trimmed = string.IsNullOrWhiteSpace(modelAnswer) ? null : modelAnswer.Trim();
+        if (trimmed is { Length: > MaxModelAnswerLength })
+            throw new ConflictException(ValidationMessages.L(
+                $"The model answer must be at most {MaxModelAnswerLength} characters.",
+                $"يجب ألا تتجاوز الإجابة النموذجية {MaxModelAnswerLength} حرف."));
+
+        question.CorrectAnswer = trimmed;
+        await unitOfWork.SaveChangesAsync(ct);
+        return ToQuestionDto(question);
+    }
+
+    private const int MaxModelAnswerLength = 4000;
+
     /// <summary>A payload image id resolved to the figure it snapshots (see <see cref="ResolveImageIdsAsync"/>).</summary>
     private sealed record ResolvedImage(string StoragePath, string? Caption);
 
@@ -471,16 +511,18 @@ public sealed class ExamService(
         e.Title, e.Description, e.DurationMinutes,
         e.AvailableFromUtc, e.AvailableToUtc, e.Status,
         e.Questions.Sum(q => q.Points),
-        e.Questions.OrderBy(q => q.SortOrder).Select(q => new ExamQuestionDto(
-            q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
-            q.CorrectAnswer, q.Explanation,
-            q.Options.OrderBy(o => o.SortOrder)
-                .Select(o => new ExamOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder))
-                .ToList(),
-            q.Images.OrderBy(i => i.SortOrder)
-                .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder))
-                .ToList())).ToList(),
+        e.Questions.OrderBy(q => q.SortOrder).Select(ToQuestionDto).ToList(),
         e.LessonId, e.Lesson?.Title, e.PassPercent);
+
+    private ExamQuestionDto ToQuestionDto(ExamQuestion q) => new(
+        q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
+        q.CorrectAnswer, q.Explanation,
+        q.Options.OrderBy(o => o.SortOrder)
+            .Select(o => new ExamOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder))
+            .ToList(),
+        q.Images.OrderBy(i => i.SortOrder)
+            .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder))
+            .ToList());
 }
 
 public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
@@ -506,6 +548,8 @@ public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
         {
             question.RuleFor(q => q.QuestionText).NotEmpty().MaximumLength(4000);
             question.RuleFor(q => q.Points).GreaterThan(0).LessThanOrEqualTo(1000);
+            // Essay model answers are marking guides and may run long; the column allows 4000.
+            question.RuleFor(q => q.CorrectAnswer).MaximumLength(4000);
             question.RuleFor(q => q.Options)
                 .Must(o => o.Count >= 2)
                 .When(q => q.QuestionType == QuestionType.Mcq)

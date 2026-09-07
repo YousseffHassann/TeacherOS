@@ -379,6 +379,35 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LessonQuiz_StudentReview_HidesEssayModelAnswerAndAiNotes()
+    {
+        LinkLesson();
+        _essay.CorrectAnswer = "Marking guide: 1 point per law stated.";
+        _db.Context.SaveChanges();
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_trueFalse.Id, "true", null),
+            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null),
+            new SubmitAnswerItem(_essay.Id, "Bodies resist change.", null)]));
+        // Simulate an AI pass, then the teacher finalizing it with their own comment.
+        var stored = _db.Context.ExamAnswers.Single(a => a.ExamAttemptId == result.AttemptId && a.ExamQuestionId == _essay.Id);
+        stored.AiSuggestedPoints = 3; stored.AiFeedback = "For the teacher's eyes"; stored.GradedBy = GradeSource.Ai;
+        _db.Context.SaveChanges();
+        await _service.GradeAnswerAsync(result.AttemptId, _essay.Id, new GradeAnswerRequest(5, "Well done"));
+
+        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+
+        var essay = review.Answers.Single(a => a.QuestionId == _essay.Id);
+        Assert.Null(essay.CorrectAnswer);
+        Assert.Null(essay.AiFeedback);
+        Assert.Null(essay.AiSuggestedPoints);
+        Assert.Null(essay.GradedBy);
+        Assert.Equal("Well done", essay.TeacherComment); // the teacher's own comment still shows
+        Assert.Equal("Newton", review.Answers.Single(a => a.QuestionId == _shortAnswer.Id).CorrectAnswer);
+    }
+
+    [Fact]
     public async Task LessonQuiz_RetakeResumeKeepsShuffledOrder()
     {
         LinkLesson();

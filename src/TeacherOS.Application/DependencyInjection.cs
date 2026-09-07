@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<IAssignmentService, AssignmentService>();
         services.AddScoped<IExamService, ExamService>();
         services.AddScoped<IExamAttemptService, ExamAttemptService>();
+        services.AddScoped<IEssayGradingService, EssayGradingService>();
         services.AddScoped<IGradeService, GradeService>();
         services.AddScoped<IStudentPortalService, StudentPortalService>();
         services.AddScoped<IStudentPortalQueries, StudentPortalQueries>();

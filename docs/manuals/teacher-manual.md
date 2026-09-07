@@ -156,16 +156,30 @@ get notified.
 
 1. Set title, group, availability window (from/to) and duration in minutes.
 2. Add questions: **multiple choice** (mark the correct option), **true/false**,
-   **short answer** (expected answer), or **essay** (manually graded). Points per question.
+   **short answer** (expected answer), or **essay**. Points per question.
+   An essay can carry a **model answer** (the key points a full-mark answer must
+   contain). Students never see it — it is your marking guide, and it turns on
+   **AI grading** for that essay. Leave it empty to grade the essay yourself.
 3. **Publish** when ready. Students can start once, inside the window; a live
    countdown runs and the exam **auto-submits at the deadline**.
 
 > Once any student has started, questions are **frozen** — you can no longer edit them
-> (fairness). Plan the paper before publishing.
+> (fairness). The one exception is the essay **model answer**, which stays editable on
+> the edit page so you can add it later and still have the submitted essays graded.
 
 **Grading & results:** objective questions are **graded automatically** the moment a
-student submits. Open **Results** to see scores, per-question statistics (which
-questions everyone missed), and to grade **essay** answers — totals recompute as you go.
+student submits. Essays with a model answer are **graded by the AI** right after the
+submission: the score counts towards the total immediately, but the answer shows as
+**"AI graded · review"** together with the AI's feedback until you look at it. Open
+**Results** to see scores, per-question statistics (which questions everyone missed),
+and to review or grade essays — totals recompute as you go:
+
+- **Confirm** an AI score as-is or type your own points and comment, then save. Saving
+  is the review: the "review" flag clears and the AI will never change that score again.
+- **✨ Grade essays with AI** scores every pending essay across all submitted attempts
+  (for example after you added a model answer to an exam already taken). Tick *re-grade
+  earlier AI scores* if you improved the model answer; your own scores are never touched.
+- Essays without a model answer stay **pending** for manual grading, as before.
 
 **Grades** combines assignments + exams into a per-student summary.
 

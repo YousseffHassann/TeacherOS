@@ -14,7 +14,10 @@ public enum AiPromptKind
     KnowledgeAnswerText = 8,
     /// <summary>Fills in the missing script of a student name during roster import
     /// (Arabic → Latin or Latin → Arabic), one batched call per import.</summary>
-    NameTransliterationJson = 9
+    NameTransliterationJson = 9,
+    /// <summary>Scores students' essay answers against the teacher's model answer, one
+    /// batched call per exam attempt (see EssayGradingService).</summary>
+    EssayGradingJson = 10
 }
 
 public sealed record AiPrompt(
