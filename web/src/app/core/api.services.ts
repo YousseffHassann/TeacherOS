@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  AiGradingResult,
   AiHistoryItem,
   AssessmentStatus,
   Assignment,
@@ -16,6 +17,7 @@ import {
   GeneratedExam,
   GeneratedText,
   Exam,
+  ExamQuestion,
   ExamListItem,
   ExamResults,
   GroupReport,
@@ -666,6 +668,24 @@ export class ExamsApi {
       awardedPoints,
       teacherComment,
     });
+  }
+
+  /** Sets or clears an essay question's model answer — allowed even after attempts exist. */
+  setModelAnswer(examId: string, questionId: string, modelAnswer: string | null): Observable<ExamQuestion> {
+    return this.http.put<ExamQuestion>(
+      `${this.base}/${examId}/questions/${questionId}/model-answer`,
+      { modelAnswer },
+    );
+  }
+
+  /** AI-grades every pending essay answer of the exam (teacher scores are never touched). */
+  aiGradeExam(examId: string, regradeAiGraded: boolean): Observable<AiGradingResult> {
+    return this.http.post<AiGradingResult>(`${this.base}/${examId}/ai-grade`, { regradeAiGraded });
+  }
+
+  /** AI-grades one attempt's pending essay answers and returns the refreshed review. */
+  aiGradeAttempt(attemptId: string, regradeAiGraded: boolean): Observable<AttemptReview> {
+    return this.http.post<AttemptReview>(`${this.base}/attempts/${attemptId}/ai-grade`, { regradeAiGraded });
   }
 
   // --- Student attempt flow ---

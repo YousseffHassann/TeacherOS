@@ -185,6 +185,27 @@ student's **live** attendance/grades/payment facts, and records every generation
 (success or failure) in `AiGenerations`. Output language follows a request parameter
 (`en`/`ar`). All output is a draft the teacher edits — nothing auto-publishes.
 
+### AI essay grading
+
+`EssayGradingService` scores essay answers against the teacher's **model answer**
+(`ExamQuestion.CorrectAnswer` for `Essay` questions — the marking guide students never
+see). The model answer is the opt-in: an essay without one stays manual, exactly like a
+short answer without an expected value. One `EssayGradingJson` call grades every eligible
+answer of an attempt; the reply (`{"grades":[{index, points, feedback}]}`) is parsed
+tolerantly — unknown indexes or non-numeric points leave that answer pending, points are
+clamped to `[0, max]` and rounded to half steps, blank answers score 0 without a call.
+The score lands in `ExamAnswer.AwardedPoints` so totals and the attempt status update at
+once (a finalized standalone exam notifies parents as with teacher grading), but the
+answer is stamped `GradedBy = Ai` with `AiSuggestedPoints`/`AiFeedback`/`AiGradedAtUtc`
+and shows as **"AI graded · review"** until the teacher saves (or confirms) a score — that
+flips it to `GradedBy = Teacher`, and a later AI pass never overwrites a teacher score
+(the optional `regradeAiGraded` flag re-scores only earlier AI grades). Triggers: a
+Hangfire `EssayGradingJob` enqueued after every student submit with pending answers, and
+the teacher's `POST /exams/{id}/ai-grade` (whole exam; a spent quota stops the pass and
+is reported) / `POST /exams/attempts/{id}/ai-grade`. Model answers stay editable on frozen
+exams via `PUT /exams/{id}/questions/{qid}/model-answer`. The student's passed-quiz review
+strips the model answer and the AI's notes.
+
 ---
 
 ## 3. API surface (route groups)
@@ -203,7 +224,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |
 | `attendance` | sessions CRUD-lite, bulk mark (upsert), `/sessions/{id}/qr-checkin`, `/student/{id}` summary, standalone `/qr-checkin` |
 | `assignments` | CRUD, submissions roster (missing students included), grade, `/submit` (Student role), `/remind` |
-| `exams` | builder CRUD (questions freeze once attempted), `/start` + `/submit` (Student), `/results`, attempt review + `/grade/{questionId}` |
+| `exams` | builder CRUD (questions freeze once attempted; essay model answers stay editable via `/questions/{qid}/model-answer`), `/start` + `/submit` (Student; enqueues AI essay grading), `/results`, attempt review + `/grade/{questionId}`, AI grading `/{id}/ai-grade` + `/attempts/{id}/ai-grade` |
 | `grades` | per-student combined summary |
 | `payments` | plans, record, transactions, `/overdue` (computed live), `/send-reminders` |
 | `notifications` | `/my`, unread-count, mark read, `/announcements` |

@@ -28,9 +28,14 @@ public sealed record AttemptResultDto(Guid AttemptId, AttemptStatus Status, deci
 
 public sealed record AttemptSummaryDto(
     Guid AttemptId, Guid StudentId, string StudentName, string? StudentNameAr,
-    DateTime StartedAtUtc, DateTime? SubmittedAtUtc, AttemptStatus Status, decimal? TotalScore);
+    DateTime StartedAtUtc, DateTime? SubmittedAtUtc, AttemptStatus Status, decimal? TotalScore,
+    /// <summary>Answers scored by the AI that the teacher has not confirmed or changed yet.</summary>
+    int AiGradesAwaitingReview = 0);
 
-public sealed record QuestionStatDto(Guid QuestionId, string QuestionText, QuestionType QuestionType, int Answered, int Correct);
+public sealed record QuestionStatDto(
+    Guid QuestionId, string QuestionText, QuestionType QuestionType, int Answered, int Correct,
+    /// <summary>Essay question carrying a model answer, i.e. one the AI can grade.</summary>
+    bool HasModelAnswer = false);
 
 public sealed record ExamResultsDto(
     Guid ExamId, string Title, decimal MaxScore,
@@ -41,7 +46,11 @@ public sealed record AnswerReviewDto(
     Guid QuestionId, QuestionType QuestionType, string QuestionText, decimal Points,
     string? AnswerText, Guid? SelectedOptionId, string? SelectedOptionText,
     bool? IsCorrect, decimal? AwardedPoints, string? TeacherComment, string? CorrectAnswer,
-    IReadOnlyList<QuestionImageDto> Images);
+    IReadOnlyList<QuestionImageDto> Images,
+    /// <summary>Who produced the score; <see cref="GradeSource.Ai"/> = awaiting the teacher's review.</summary>
+    GradeSource? GradedBy = null,
+    decimal? AiSuggestedPoints = null,
+    string? AiFeedback = null);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -203,7 +212,8 @@ public sealed class ExamAttemptService(
                 AnswerText = item.AnswerText,
                 SelectedOptionId = item.SelectedOptionId,
                 IsCorrect = isCorrect,
-                AwardedPoints = points
+                AwardedPoints = points,
+                GradedBy = points is null ? null : GradeSource.Auto
             }, ct);
         }
 
@@ -237,7 +247,8 @@ public sealed class ExamAttemptService(
             .Select(a => new AttemptSummaryDto(
                 a.Id, a.StudentId, a.Student!.FirstName + " " + a.Student.LastName,
                 a.Student.FirstNameAr + " " + a.Student.LastNameAr,
-                a.StartedAtUtc, a.SubmittedAtUtc, a.Status, a.TotalScore))
+                a.StartedAtUtc, a.SubmittedAtUtc, a.Status, a.TotalScore,
+                a.Answers.Count(x => x.GradedBy == GradeSource.Ai)))
             .ToListAsync(ct);
 
         var stats = await answers.Query()
@@ -256,7 +267,8 @@ public sealed class ExamAttemptService(
             exam.Questions.OrderBy(q => q.SortOrder).Select(q => new QuestionStatDto(
                 q.Id, q.QuestionText, q.QuestionType,
                 stats.TryGetValue(q.Id, out var s) ? s.Answered : 0,
-                stats.TryGetValue(q.Id, out var s2) ? s2.Correct : 0)).ToList());
+                stats.TryGetValue(q.Id, out var s2) ? s2.Correct : 0,
+                q.HasModelAnswer)).ToList());
     }
 
     public async Task<AttemptReviewDto> GetAttemptAsync(Guid attemptId, CancellationToken ct = default)
@@ -300,7 +312,19 @@ public sealed class ExamAttemptService(
                 "Answer review unlocks after you pass this quiz.",
                 "تتاح مراجعة الإجابات بعد اجتياز هذا الاختبار."));
 
-        return await GetAttemptAsync(passingAttemptId, ct);
+        // The teacher's grading aids stay on the teacher's side: the AI's notes are addressed
+        // to the teacher, and an essay's model answer is a marking guide, not an answer key.
+        var review = await GetAttemptAsync(passingAttemptId, ct);
+        return review with
+        {
+            Answers = review.Answers.Select(a => a with
+            {
+                CorrectAnswer = a.QuestionType == QuestionType.Essay ? null : a.CorrectAnswer,
+                GradedBy = null,
+                AiSuggestedPoints = null,
+                AiFeedback = null
+            }).ToList()
+        };
     }
 
     public async Task<AttemptReviewDto> GradeAnswerAsync(
@@ -323,18 +347,17 @@ public sealed class ExamAttemptService(
         answer.AwardedPoints = request.AwardedPoints;
         answer.IsCorrect = request.AwardedPoints >= maxPoints;
         answer.TeacherComment = request.TeacherComment;
+        // Saving — even the same score the AI proposed — is the teacher's review: the answer
+        // leaves the "awaiting review" state and no later AI pass may overwrite it.
+        answer.GradedBy = GradeSource.Teacher;
 
-        var wasGraded = attempt.Status == AttemptStatus.Graded;
-        attempt.TotalScore = attempt.Answers.Sum(a => a.AwardedPoints ?? 0);
-        attempt.Status = attempt.Answers.All(a => a.AwardedPoints is not null)
-            ? AttemptStatus.Graded
-            : AttemptStatus.Submitted;
+        var finalized = attempt.RecomputeScore();
 
         await unitOfWork.SaveChangesAsync(ct);
 
         // Scoring the last pending answer finalizes the attempt — tell the parents once.
         // Regrading an already-final attempt doesn't re-notify (see SubmitAsync for quizzes).
-        if (!wasGraded && attempt.Status == AttemptStatus.Graded && attempt.Exam!.LessonId is null)
+        if (finalized && attempt.Exam!.LessonId is null)
             await notificationService.NotifyExamGradedAsync(
                 attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
                 attempt.Exam.Questions.Sum(q => q.Points), ct);
@@ -407,7 +430,8 @@ public sealed class ExamAttemptService(
     private AttemptReviewDto ToReview(ExamAttempt attempt) => new(
         new AttemptSummaryDto(
             attempt.Id, attempt.StudentId, attempt.Student!.FullName, attempt.Student.FullNameAr,
-            attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore),
+            attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore,
+            attempt.Answers.Count(a => a.AwaitsTeacherReview)),
         attempt.Answers
             .OrderBy(a => a.Question!.SortOrder)
             .Select(a => new AnswerReviewDto(
@@ -416,7 +440,8 @@ public sealed class ExamAttemptService(
                 a.Question.Options.FirstOrDefault(o => o.Id == a.SelectedOptionId)?.OptionText,
                 a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question),
                 a.Question.Images.OrderBy(i => i.SortOrder)
-                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList()))
+                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList(),
+                a.GradedBy, a.AiSuggestedPoints, a.AiFeedback))
             .ToList());
 
     /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the

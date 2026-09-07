@@ -722,6 +722,19 @@ export interface ExamListItem {
   lessonTitle: string | null;
 }
 
+/** Who produced an answer's current score. */
+export type GradeSource = 'Auto' | 'Ai' | 'Teacher';
+
+/** Outcome of an exam-wide AI grading pass. */
+export interface AiGradingResult {
+  attemptsProcessed: number;
+  answersGraded: number;
+  answersSkipped: number;
+  attemptsFailed: number;
+  /** Set when the pass stopped early (spent AI quota); the counts cover what ran. */
+  error: string | null;
+}
+
 export interface AttemptSummary {
   attemptId: string;
   studentId: string;
@@ -731,6 +744,8 @@ export interface AttemptSummary {
   submittedAtUtc: string | null;
   status: AttemptStatus;
   totalScore: number | null;
+  /** Answers scored by the AI that the teacher has not confirmed or changed yet. */
+  aiGradesAwaitingReview: number;
 }
 
 export interface QuestionStat {
@@ -739,6 +754,8 @@ export interface QuestionStat {
   questionType: QuestionType;
   answered: number;
   correct: number;
+  /** Essay question carrying a model answer, i.e. one the AI can grade. */
+  hasModelAnswer: boolean;
 }
 
 export interface ExamResults {
@@ -766,6 +783,10 @@ export interface AnswerReview {
   teacherComment: string | null;
   correctAnswer: string | null;
   images: QuestionImageInfo[];
+  /** Who produced the score; 'Ai' means it still awaits the teacher's review. */
+  gradedBy: GradeSource | null;
+  aiSuggestedPoints: number | null;
+  aiFeedback: string | null;
 }
 
 export interface AttemptReview {

@@ -81,6 +81,7 @@ try
         }));
     builder.Services.AddHangfireServer();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.

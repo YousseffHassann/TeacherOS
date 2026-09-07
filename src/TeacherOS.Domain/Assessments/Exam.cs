@@ -53,9 +53,17 @@ public class ExamQuestion : BaseEntity
     public required string QuestionText { get; set; }
     public decimal Points { get; set; } = 1;
     public int SortOrder { get; set; }
-    /// <summary>TrueFalse: "true"/"false". ShortAnswer: expected text (case-insensitive match). Essay: null.</summary>
+    /// <summary>
+    /// TrueFalse: "true"/"false". ShortAnswer: expected text (case-insensitive match).
+    /// Essay: an optional model answer / marking guide — never shown to students during the
+    /// exam; when present it turns on AI grading for the question (see EssayGradingService).
+    /// </summary>
     public string? CorrectAnswer { get; set; }
     public string? Explanation { get; set; }
+
+    /// <summary>An essay question the AI can grade: it carries a model answer to grade against.</summary>
+    public bool HasModelAnswer =>
+        QuestionType == QuestionType.Essay && !string.IsNullOrWhiteSpace(CorrectAnswer);
 
     public Exam? Exam { get; set; }
     public ICollection<ExamOption> Options { get; set; } = new List<ExamOption>();
@@ -109,6 +117,33 @@ public class ExamAttempt : BaseEntity, ITenantOwned
     public Exam? Exam { get; set; }
     public Student? Student { get; set; }
     public ICollection<ExamAnswer> Answers { get; set; } = new List<ExamAnswer>();
+
+    /// <summary>
+    /// Re-derives the total and the status from the answers after any of them is scored
+    /// (teacher, AI or auto). Every grading path goes through here so "Graded" always means
+    /// "every answer has points". Returns true when this call is what finalized the attempt.
+    /// </summary>
+    public bool RecomputeScore()
+    {
+        if (Status == AttemptStatus.InProgress) return false;
+        var wasGraded = Status == AttemptStatus.Graded;
+        TotalScore = Answers.Sum(a => a.AwardedPoints ?? 0);
+        Status = Answers.All(a => a.AwardedPoints is not null)
+            ? AttemptStatus.Graded
+            : AttemptStatus.Submitted;
+        return !wasGraded && Status == AttemptStatus.Graded;
+    }
+}
+
+/// <summary>Who produced an answer's current score.</summary>
+public enum GradeSource
+{
+    /// <summary>Objective question scored at submission (MCQ, true/false, exact short answer).</summary>
+    Auto = 1,
+    /// <summary>Scored by the AI against the teacher's model answer; awaits the teacher's review.</summary>
+    Ai = 2,
+    /// <summary>Scored (or confirmed) by the teacher — final.</summary>
+    Teacher = 3
 }
 
 public class ExamAnswer : BaseEntity
@@ -121,6 +156,19 @@ public class ExamAnswer : BaseEntity
     public bool? IsCorrect { get; set; }
     public decimal? AwardedPoints { get; set; }
     public string? TeacherComment { get; set; }
+
+    /// <summary>Who set <see cref="AwardedPoints"/>; null while the answer is unscored.
+    /// <see cref="GradeSource.Ai"/> means the score still awaits the teacher's review.</summary>
+    public GradeSource? GradedBy { get; set; }
+    /// <summary>The AI's proposed score, kept even after the teacher overrides it.</summary>
+    public decimal? AiSuggestedPoints { get; set; }
+    /// <summary>The AI's short justification, shown to the teacher while reviewing.</summary>
+    public string? AiFeedback { get; set; }
+    public DateTime? AiGradedAtUtc { get; set; }
+    public string? AiModelName { get; set; }
+
+    /// <summary>An AI score the teacher has not confirmed or changed yet.</summary>
+    public bool AwaitsTeacherReview => GradedBy == GradeSource.Ai;
 
     public ExamQuestion? Question { get; set; }
 }

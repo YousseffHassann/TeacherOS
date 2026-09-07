@@ -442,7 +442,8 @@ public class ExamQuestionConfiguration : IEntityTypeConfiguration<ExamQuestion>
     {
         b.Property(x => x.QuestionType).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.QuestionText).HasMaxLength(4000);
-        b.Property(x => x.CorrectAnswer).HasMaxLength(1000);
+        // Essay model answers (AI marking guides) need room; the objective kinds stay short.
+        b.Property(x => x.CorrectAnswer).HasMaxLength(4000);
         b.Property(x => x.Explanation).HasMaxLength(2000);
         b.Property(x => x.Points).HasPrecision(9, 2);
         b.HasIndex(x => x.ExamId);
@@ -489,6 +490,10 @@ public class ExamAnswerConfiguration : IEntityTypeConfiguration<ExamAnswer>
         b.Property(x => x.AnswerText).HasMaxLength(8000);
         b.Property(x => x.TeacherComment).HasMaxLength(2000);
         b.Property(x => x.AwardedPoints).HasPrecision(9, 2);
+        b.Property(x => x.GradedBy).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.AiSuggestedPoints).HasPrecision(9, 2);
+        b.Property(x => x.AiFeedback).HasMaxLength(2000);
+        b.Property(x => x.AiModelName).HasMaxLength(100);
         b.HasIndex(x => new { x.ExamAttemptId, x.ExamQuestionId }).IsUnique();
         b.HasOne(x => x.Question).WithMany().HasForeignKey(x => x.ExamQuestionId).OnDelete(DeleteBehavior.Restrict);
     }
