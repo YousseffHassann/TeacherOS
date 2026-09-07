@@ -15,6 +15,11 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     public string? Topic { get; set; }
     public DateTime? LessonDateUtc { get; set; }
     public bool IsPublished { get; set; }
+    /// <summary>
+    /// Staff can lock the discussion: while closed, students can read the thread and react
+    /// but cannot post comments or replies. Staff keep posting so they can leave a closing note.
+    /// </summary>
+    public bool CommentsClosed { get; set; }
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }

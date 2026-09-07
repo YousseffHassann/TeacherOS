@@ -5,21 +5,40 @@ import { FormsModule } from '@angular/forms';
 import { LessonCommentsApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, LessonComment } from '../../core/models';
+import { ApiProblem, LessonComment, LessonCommentThread } from '../../core/models';
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
 
 /**
  * Discussion thread under a lesson. Shared across the staff lesson page and the student
  * portal — the API decides per caller what may be posted or deleted, the component only
- * renders what it gets back (canDelete flags, author badges).
+ * renders what it gets back (canDelete flags, author badges, the thread lock and who may
+ * lift it).
  */
 @Component({
   selector: 'app-lesson-comments',
   imports: [DatePipe, NgTemplateOutlet, FormsModule, TPipe],
   template: `
     <div class="card comments-card">
-      <h3>{{ 'comments.title' | t }} <span class="muted count">({{ comments().length }})</span></h3>
+      <div class="thread-head">
+        <h3>
+          {{ 'comments.title' | t }} <span class="muted count">({{ comments().length }})</span>
+          @if (closed()) {
+            <span class="badge badge-off">🔒 {{ 'comments.closed' | t }}</span>
+          }
+        </h3>
+        @if (canClose()) {
+          <button class="btn btn-outline btn-small no-print" type="button" [disabled]="toggling()" (click)="toggleClosed()">
+            {{ (closed() ? 'comments.reopen' : 'comments.close') | t }}
+          </button>
+        }
+      </div>
+
+      @if (closed()) {
+        <p class="closed-notice muted">
+          {{ (canClose() ? 'comments.closedStaffHint' : 'comments.closedNotice') | t }}
+        </p>
+      }
 
       @if (error()) {
         <div class="alert alert-danger">{{ error() }}</div>
@@ -64,7 +83,7 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
               </div>
             }
           </div>
-          @if (!comment.parentCommentId) {
+          @if (!comment.parentCommentId && canPost()) {
             <button class="link" (click)="replyTo.set(comment)">{{ 'comments.reply' | t }}</button>
           }
           @if (comment.canDelete) {
@@ -73,24 +92,30 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
         </div>
       </ng-template>
 
-      <form class="composer no-print" (ngSubmit)="post()">
-        @if (replyTo(); as target) {
-          <div class="replying muted">
-            {{ 'comments.replyingTo' | t }} {{ i18n.name(target.authorName, target.authorNameAr) }}
-            <button class="link" type="button" (click)="replyTo.set(null)">{{ 'common.cancel' | t }}</button>
+      @if (canPost()) {
+        <form class="composer no-print" (ngSubmit)="post()">
+          @if (replyTo(); as target) {
+            <div class="replying muted">
+              {{ 'comments.replyingTo' | t }} {{ i18n.name(target.authorName, target.authorNameAr) }}
+              <button class="link" type="button" (click)="replyTo.set(null)">{{ 'common.cancel' | t }}</button>
+            </div>
+          }
+          <div class="composer-row">
+            <textarea [placeholder]="'comments.placeholder' | t" [(ngModel)]="draft" name="commentDraft" rows="2" dir="auto"></textarea>
+            <button class="btn btn-primary" type="submit" [disabled]="posting() || !draft.trim()">
+              {{ 'comments.post' | t }}
+            </button>
           </div>
-        }
-        <div class="composer-row">
-          <textarea [placeholder]="'comments.placeholder' | t" [(ngModel)]="draft" name="commentDraft" rows="2" dir="auto"></textarea>
-          <button class="btn btn-primary" type="submit" [disabled]="posting() || !draft.trim()">
-            {{ 'comments.post' | t }}
-          </button>
-        </div>
-      </form>
+        </form>
+      }
     </div>
   `,
   styles: `
     .comments-card { margin-bottom: 1rem; }
+    .thread-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+    .thread-head h3 { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0; }
+    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
+    .closed-notice { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; }
     .count { font-weight: 500; font-size: 0.9rem; }
     .comment { padding: 0.7rem 0.2rem; border-bottom: 1px solid var(--line); }
     .comment:last-of-type { border-bottom: 0; }
@@ -133,6 +158,10 @@ export class LessonComments {
   protected readonly palette = REACTIONS;
   protected readonly comments = signal<LessonComment[]>([]);
   protected readonly loaded = signal(false);
+  /** Thread lock as reported by the API; staff (canClose) may still post while closed. */
+  protected readonly closed = signal(false);
+  protected readonly canClose = signal(false);
+  protected readonly toggling = signal(false);
   protected readonly replyTo = signal<LessonComment | null>(null);
   protected readonly paletteFor = signal<string | null>(null);
   protected readonly posting = signal(false);
@@ -140,6 +169,7 @@ export class LessonComments {
   protected draft = '';
 
   protected readonly topLevel = computed(() => this.comments().filter((c) => !c.parentCommentId));
+  protected readonly canPost = computed(() => this.loaded() && (!this.closed() || this.canClose()));
 
   constructor() {
     effect(() => this.reload(this.lessonId()));
@@ -165,6 +195,23 @@ export class LessonComments {
         const problem = response.error as ApiProblem | null;
         this.error.set(problem?.detail ?? this.i18n.t('common.error'));
         this.posting.set(false);
+      },
+    });
+  }
+
+  /** Staff: locks or reopens the thread. The API answers with the whole thread, so no reload. */
+  protected toggleClosed(): void {
+    if (this.toggling()) return;
+    this.toggling.set(true);
+    this.error.set(null);
+    this.api.setClosed(this.lessonId(), !this.closed()).subscribe({
+      next: (thread) => {
+        this.applyThread(thread);
+        this.toggling.set(false);
+      },
+      error: (response: HttpErrorResponse) => {
+        this.showError(response);
+        this.toggling.set(false);
       },
     });
   }
@@ -209,11 +256,19 @@ export class LessonComments {
     this.error.set(problem?.detail ?? this.i18n.t('common.error'));
   }
 
+  private applyThread(thread: LessonCommentThread): void {
+    this.closed.set(thread.isClosed);
+    this.canClose.set(thread.canClose);
+    this.comments.set(thread.comments);
+    // A pending reply target is stale once a student loses the right to post.
+    if (thread.isClosed && !thread.canClose) this.replyTo.set(null);
+  }
+
   private reload(lessonId: string): void {
     this.api.list(lessonId).subscribe({
-      next: (list) => {
+      next: (thread) => {
         this.loaded.set(true);
-        this.comments.set(list);
+        this.applyThread(thread);
       },
       error: (response: HttpErrorResponse) => {
         this.loaded.set(true);

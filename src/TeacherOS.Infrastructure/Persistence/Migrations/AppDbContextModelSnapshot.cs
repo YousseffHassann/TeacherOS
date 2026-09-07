@@ -1223,6 +1223,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("CommentsClosed")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uniqueidentifier");
 

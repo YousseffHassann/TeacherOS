@@ -25,15 +25,30 @@ public sealed record LessonCommentDto(
     IReadOnlyList<LessonCommentReactionSummaryDto> Reactions,
     bool CanDelete);
 
+/// <summary>
+/// The whole discussion under a lesson plus its lock state. <see cref="IsClosed"/> tells
+/// the client to hide the composer for students; <see cref="CanClose"/> is true for staff,
+/// who see the close/reopen control and can still post while the thread is closed.
+/// </summary>
+public sealed record LessonCommentThreadDto(
+    bool IsClosed,
+    bool CanClose,
+    IReadOnlyList<LessonCommentDto> Comments);
+
 public sealed record AddLessonCommentRequest(string Body, Guid? ParentCommentId);
 
 public sealed record SetReactionRequest(string Emoji);
 
+public sealed record SetCommentsClosedRequest(bool Closed);
+
 public interface ILessonCommentService
 {
     /// <summary>Whole thread for a lesson, oldest first; replies carry ParentCommentId.</summary>
-    Task<IReadOnlyList<LessonCommentDto>> GetForLessonAsync(Guid lessonId, CancellationToken ct = default);
+    Task<LessonCommentThreadDto> GetForLessonAsync(Guid lessonId, CancellationToken ct = default);
+    /// <summary>Students are refused while the thread is closed; staff can always post.</summary>
     Task<LessonCommentDto> AddAsync(Guid lessonId, AddLessonCommentRequest request, CancellationToken ct = default);
+    /// <summary>Staff only: locks or reopens the discussion. Idempotent.</summary>
+    Task<LessonCommentThreadDto> SetClosedAsync(Guid lessonId, SetCommentsClosedRequest request, CancellationToken ct = default);
     /// <summary>Authors delete their own comments; staff can moderate any. Replies go with the parent.</summary>
     Task DeleteAsync(Guid lessonId, Guid commentId, CancellationToken ct = default);
     /// <summary>Adds or replaces the caller's single reaction on a comment.</summary>
@@ -64,9 +79,9 @@ public sealed class LessonCommentService(
         currentUser.IsInRole(RoleNames.CenterAdmin) ||
         currentUser.IsInRole(RoleNames.PlatformAdmin);
 
-    public async Task<IReadOnlyList<LessonCommentDto>> GetForLessonAsync(Guid lessonId, CancellationToken ct = default)
+    public async Task<LessonCommentThreadDto> GetForLessonAsync(Guid lessonId, CancellationToken ct = default)
     {
-        await RequireLessonAccessAsync(lessonId, ct);
+        var lesson = await RequireLessonAccessAsync(lessonId, ct);
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
 
         // Correlated lookup instead of an inner join: a comment must not vanish from the
@@ -84,12 +99,14 @@ public sealed class LessonCommentService(
             })
             .ToListAsync(ct);
 
-        return rows.Select(r => new LessonCommentDto(
+        var thread = rows.Select(r => new LessonCommentDto(
             r.Id, r.LessonId, r.ParentCommentId, r.AuthorUserId,
             r.Author?.Name ?? "", string.IsNullOrWhiteSpace(r.Author?.NameAr) ? null : r.Author.NameAr, r.AuthorIsStaff,
             r.Body, r.CreatedAtUtc,
             Summarize(r.Reactions.Select(x => (x.Emoji, x.UserId)), userId),
             r.AuthorUserId == userId || IsStaff)).ToList();
+
+        return new LessonCommentThreadDto(lesson.CommentsClosed, IsStaff, thread);
     }
 
     public async Task<LessonCommentDto> AddAsync(Guid lessonId, AddLessonCommentRequest request, CancellationToken ct = default)
@@ -97,6 +114,13 @@ public sealed class LessonCommentService(
         await addValidator.ValidateAndThrowAsync(request, ct);
         var lesson = await RequireLessonAccessAsync(lessonId, ct);
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+
+        // Staff bypass the lock so the teacher can answer open questions or leave a
+        // closing note; students are refused for top-level comments and replies alike.
+        if (lesson.CommentsClosed && !IsStaff)
+            throw new ConflictException(ValidationMessages.L(
+                "Comments are closed on this lesson.",
+                "التعليقات مغلقة على هذا الدرس."));
 
         if (request.ParentCommentId is { } parentId)
         {
@@ -122,6 +146,20 @@ public sealed class LessonCommentService(
         await unitOfWork.SaveChangesAsync(ct);
 
         return await BuildDtoAsync(lessonId, comment.Id, ct);
+    }
+
+    public async Task<LessonCommentThreadDto> SetClosedAsync(Guid lessonId, SetCommentsClosedRequest request, CancellationToken ct = default)
+    {
+        if (!IsStaff) throw new ForbiddenAccessException();
+        var lesson = await RequireLessonAccessAsync(lessonId, ct);
+
+        if (lesson.CommentsClosed != request.Closed)
+        {
+            lesson.CommentsClosed = request.Closed;
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+
+        return await GetForLessonAsync(lessonId, ct);
     }
 
     public async Task DeleteAsync(Guid lessonId, Guid commentId, CancellationToken ct = default)
