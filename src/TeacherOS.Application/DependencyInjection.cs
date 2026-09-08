@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Academics;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Arena;
 using TeacherOS.Application.Ai.Assistant;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Attendance;
@@ -70,6 +71,10 @@ public static class DependencyInjection
         services.AddScoped<ICenterBrandingService, CenterBrandingService>();
         services.AddScoped<IPlatformBillingService, PlatformBillingService>();
         services.AddScoped<IAiToolsService, AiToolsService>();
+        services.AddScoped<IArenaService, ArenaService>();
+        services.AddScoped<IXpService, XpService>();
+        // Live-game push seam; the API replaces this with the SignalR implementation.
+        services.AddScoped<IArenaRealtimeNotifier, NullArenaRealtimeNotifier>();
         services.AddScoped<IStudentImportService, StudentImportService>();
         services.AddScoped<INameTransliterator, NameTransliterator>();
         services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();

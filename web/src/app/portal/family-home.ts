@@ -9,6 +9,7 @@ import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
+import { ArenaChildCard } from './arena-child-card';
 import { ThemeService } from '../core/theme';
 
 /** Parent portal: single dashboard with an overview card per child. */
@@ -93,7 +94,7 @@ export class FamilyShell {
 
 @Component({
   selector: 'app-family-home',
-  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe],
+  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard],
   template: `
     @if (data(); as d) {
       <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
@@ -134,6 +135,8 @@ export class FamilyShell {
               <div class="muted small">{{ 'fportal.overduePayments' | t }}</div>
             </div>
           </div>
+
+          <app-arena-child-card [studentId]="child.studentId" />
 
           <div class="pay-links">
             @if (child.canPayOnline && child.outstandingBalance > 0) {

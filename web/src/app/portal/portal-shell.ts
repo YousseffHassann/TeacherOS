@@ -24,6 +24,7 @@ import { ThemeService } from '../core/theme';
           <a routerLink="/portal/grades" routerLinkActive="active">{{ 'sportal.myGrades' | t }}</a>
           <a routerLink="/portal/payments" routerLinkActive="active">{{ 'sportal.payments' | t }}</a>
         <a routerLink="/portal/ask" routerLinkActive="active">{{ 'sportal.askAi' | t }} ✨</a>
+          <a routerLink="/portal/arena" routerLinkActive="active">{{ 'nav.arena' | t }} 🏟️</a>
           <a routerLink="/portal/messages" routerLinkActive="active">
             {{ 'nav.messages' | t }}
             @if (chatUnread.count() > 0) {
