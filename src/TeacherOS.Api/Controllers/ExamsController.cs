@@ -1,5 +1,9 @@
+using Hangfire;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using TeacherOS.Api.Jobs;
+using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
@@ -13,7 +17,10 @@ namespace TeacherOS.Api.Controllers;
 public sealed class ExamsController(
     IExamService examService,
     IExamAttemptService attemptService,
-    IExamGenerationService examGenerationService) : ControllerBase
+    IEssayGradingService essayGradingService,
+    IExamGenerationService examGenerationService,
+    IBackgroundJobClient backgroundJobs,
+    ICurrentUser currentUser) : ControllerBase
 {
     private const string Staff = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}";
 
@@ -63,6 +70,14 @@ public sealed class ExamsController(
         return NoContent();
     }
 
+    /// <summary>Sets or clears an essay question's model answer — the marking guide the AI
+    /// grades against. Allowed even after attempts exist (students never see it).</summary>
+    [HttpPut("{examId:guid}/questions/{questionId:guid}/model-answer")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<ExamQuestionDto>> SetModelAnswer(
+        Guid examId, Guid questionId, SetModelAnswerRequest request, CancellationToken ct) =>
+        Ok(await examService.SetModelAnswerAsync(examId, questionId, request.ModelAnswer, ct));
+
     // --- Teacher: results & manual grading ---
 
     [HttpGet("{examId:guid}/results")]
@@ -81,6 +96,28 @@ public sealed class ExamsController(
         Guid attemptId, Guid questionId, GradeAnswerRequest request, CancellationToken ct) =>
         Ok(await attemptService.GradeAnswerAsync(attemptId, questionId, request, ct));
 
+    // --- Teacher: AI grading of essays (one model call per attempt; rate-limited like AI tools) ---
+
+    /// <summary>AI-grades every pending essay answer across the exam's submitted attempts.
+    /// Scores are marked as AI-graded and stay open for the teacher's review.</summary>
+    [HttpPost("{examId:guid}/ai-grade")]
+    [Authorize(Roles = Staff)]
+    [EnableRateLimiting("ai")]
+    public async Task<ActionResult<AiGradingResultDto>> AiGradeExam(
+        Guid examId, AiGradeRequest request, CancellationToken ct) =>
+        Ok(await essayGradingService.GradeExamAsync(examId, request, ct));
+
+    /// <summary>AI-grades one attempt's pending essay answers and returns the refreshed review.</summary>
+    [HttpPost("attempts/{attemptId:guid}/ai-grade")]
+    [Authorize(Roles = Staff)]
+    [EnableRateLimiting("ai")]
+    public async Task<ActionResult<AttemptReviewDto>> AiGradeAttempt(
+        Guid attemptId, AiGradeRequest request, CancellationToken ct)
+    {
+        await essayGradingService.GradeAttemptAsync(attemptId, request, ct);
+        return Ok(await attemptService.GetAttemptAsync(attemptId, ct));
+    }
+
     // --- Student: attempt flow (enrollment + availability enforced in the service) ---
 
     [HttpPost("{examId:guid}/start")]
@@ -90,8 +127,24 @@ public sealed class ExamsController(
 
     [HttpPost("{examId:guid}/submit")]
     [Authorize(Roles = RoleNames.Student)]
-    public async Task<ActionResult<AttemptResultDto>> Submit(Guid examId, SubmitAttemptRequest request, CancellationToken ct) =>
-        Ok(await attemptService.SubmitAsync(examId, request, ct));
+    public async Task<ActionResult<AttemptResultDto>> Submit(Guid examId, SubmitAttemptRequest request, CancellationToken ct)
+    {
+        var result = await attemptService.SubmitAsync(examId, request, ct);
+
+        // Essays with a model answer are AI-graded in the background so the submit itself stays
+        // fast and never fails on a provider hiccup. The job is a no-op when nothing qualifies.
+        if (result.PendingManualGrading)
+        {
+            // Capture identity now — the background job runs with no HTTP principal.
+            var tenantId = currentUser.TenantId!.Value;
+            var userId = currentUser.UserId ?? Guid.Empty;
+            var roles = currentUser.Roles.ToArray();
+            backgroundJobs.Enqueue<EssayGradingJob>(job =>
+                job.RunAsync(result.AttemptId, tenantId, userId, roles, CancellationToken.None));
+        }
+
+        return Ok(result);
+    }
 
     [HttpGet("{examId:guid}/my-review")]
     [Authorize(Roles = RoleNames.Student)]

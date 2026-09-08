@@ -21,6 +21,12 @@ public interface ILessonWatchService
     Task<LessonWatchReportDto> GetLessonReportAsync(Guid lessonId, CancellationToken ct = default);
 
     /// <summary>
+    /// Staff: one student's progress on every published video delivered to them, grouped
+    /// by lesson. Lessons without videos are omitted; unstarted videos are listed at 0%.
+    /// </summary>
+    Task<StudentWatchReportDto> GetStudentReportAsync(Guid studentId, CancellationToken ct = default);
+
+    /// <summary>
     /// Counts a viewing sitting for a student opening a video, enforcing the resource's
     /// <see cref="LessonResource.MaxViews"/>. Grants within one sitting window count once,
     /// so a refresh or grant renewal never burns a view. Throws when the budget is spent.
@@ -206,6 +212,74 @@ public sealed class LessonWatchService(
         return new LessonWatchReportDto(lessonId, report);
     }
 
+    public async Task<StudentWatchReportDto> GetStudentReportAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var student = await students.Query()
+            .Where(s => s.Id == studentId)
+            .Select(s => new { s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException(nameof(Student), studentId);
+        var studentName = $"{student.FirstName} {student.LastName}";
+        var studentNameAr = NullIfEmpty($"{student.FirstNameAr} {student.LastNameAr}".Trim());
+
+        // Same audience rule the portal applies: only the videos the student can actually open.
+        var scope = await enrollments.Query()
+            .Where(e => e.StudentId == studentId && e.Status == GroupStudentStatus.Active)
+            .Select(e => new { e.GroupId, e.Group!.CourseId })
+            .ToListAsync(ct);
+        var groupIds = scope.Select(s => s.GroupId).ToHashSet();
+        var courseIds = scope.Select(s => s.CourseId).ToHashSet();
+
+        var delivered = await lessons.Query()
+            .Where(l => l.IsPublished)
+            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
+            .Where(l => l.Resources.Any(r => r.ResourceType == LessonResourceType.Video))
+            .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
+            .Select(l => new
+            {
+                l.Id, l.Title, CourseTitle = l.Course!.Title,
+                GroupName = l.Group != null ? l.Group.Name : null,
+                l.LessonDateUtc,
+                Videos = l.Resources
+                    .Where(r => r.ResourceType == LessonResourceType.Video)
+                    .OrderBy(r => r.SortOrder)
+                    .Select(r => new { r.Id, r.FileName, r.MaxViews })
+                    .ToList()
+            })
+            .ToListAsync(ct);
+        if (delivered.Count == 0)
+            return new StudentWatchReportDto(student.Id, studentName, studentNameAr, 0, 0, []);
+
+        var videoIds = delivered.SelectMany(l => l.Videos.Select(v => v.Id)).ToList();
+        var byResource = await watches.Query()
+            .Where(w => w.StudentId == studentId && videoIds.Contains(w.LessonResourceId))
+            .ToDictionaryAsync(w => w.LessonResourceId, ct);
+
+        var report = delivered.Select(l => new StudentLessonWatchDto(
+            l.Id, l.Title, l.CourseTitle, l.GroupName, l.LessonDateUtc,
+            l.Videos.Select(v =>
+            {
+                byResource.TryGetValue(v.Id, out var w);
+                return new StudentVideoWatchDto(
+                    v.Id,
+                    v.FileName,
+                    w?.DurationSeconds ?? 0,
+                    Math.Round(w?.WatchedSeconds ?? 0, 1),
+                    PercentOf(w),
+                    w?.CompletedAtUtc,
+                    w is null ? null : w.UpdatedAtUtc ?? w.CreatedAtUtc,
+                    w?.ViewCount ?? 0,
+                    v.MaxViews);
+            }).ToList()))
+            .ToList();
+
+        return new StudentWatchReportDto(
+            student.Id, studentName, studentNameAr,
+            videoIds.Count,
+            report.Sum(l => l.Videos.Count(v => v.CompletedAtUtc is not null)),
+            report);
+    }
+
     public async Task RegisterViewAsync(LessonResource resource, Guid studentId, CancellationToken ct = default)
     {
         var watch = await watches.Query()
@@ -316,8 +390,11 @@ public sealed class LessonWatchService(
     }
 
     private static int PercentOf(LessonResourceWatch? w) =>
-        w is null || w.DurationSeconds <= 0 ? 0
-        : w.CompletedAtUtc is not null ? 100 // completed stays 100% even under the 95% threshold
+        w is null ? 0
+        // Completed stays 100% even under the 95% threshold — and even with no duration at
+        // all, as when staff credit a video the student never opened online.
+        : w.CompletedAtUtc is not null ? 100
+        : w.DurationSeconds <= 0 ? 0
         : (int)Math.Clamp(Math.Round(100 * w.WatchedSeconds / w.DurationSeconds), 0, 100);
 
     private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;

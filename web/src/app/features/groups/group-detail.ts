@@ -23,6 +23,7 @@ import { I18n, TPipe } from '../../core/i18n';
           </p>
         </div>
         <div class="head-actions">
+          <a class="btn" [routerLink]="['/groups', g.id, 'wheel']">{{ 'wheel.open' | t }}</a>
           <a class="btn btn-outline" [routerLink]="['/groups', g.id, 'edit']">{{ 'groups.editGroup' | t }}</a>
           <a class="btn btn-outline" routerLink="/groups">{{ 'common.back' | t }}</a>
         </div>

@@ -95,6 +95,53 @@ Open a group → **Enroll students** → pick one or many. The system enforces t
 capacity and never duplicates an enrollment. Dropping a student keeps their history;
 re-enrolling reactivates them. A student can be in several groups (different subjects).
 
+### 🎡 Wheel of Fate (random student picker)
+
+Open a group → **Spin the wheel** (also the 🎡 icon in the groups list). Every active
+student in the group becomes a slice; press **Spin** (or the space bar) and the wheel
+ratchets past the names, lands with a fanfare and confetti, and shows who answers next —
+with a verdict line nobody can argue with. Useful for picking who goes to the board,
+who reads next, or who gets the bonus question.
+
+- **No repeats** (on by default) drops each picked student from the wheel until everyone
+  has had a turn; **Reset** starts a new round. Tap any name under the wheel to skip an
+  absent student or bring one back.
+- **Only today’s attendees** appears once you have taken attendance for the group today
+  and limits the wheel to students marked Present or Late.
+- **Projector mode** puts the wheel full-screen for the class display; **Sound** and
+  **Say the name** (browser voice) can be switched off.
+
+Picked names and the switches are remembered per group on that device, so a round
+survives a page refresh.
+
+### 🏟️ Arena (live quiz games)
+
+**Arena** in the sidebar turns any topic into a live game show: you host on the projector,
+students answer on their phones against the clock, and every game feeds their XP league.
+
+1. **New game** → title, course, group (or all groups of the course) and seconds per
+   question → **Create & add questions**.
+2. Add questions from any mix of sources: **Generate with AI** (topic, count, difficulty,
+   Arabic or English — edit anything afterwards), **From an exam** (multiple-choice and
+   true/false questions are copied), **From the question bank** (tick approved questions),
+   or type **Multiple choice** / **True / False** questions by hand. Click a shape to mark
+   the correct option; per-question seconds and points are optional.
+3. **Open lobby** → the host screen shows a six-digit **code**. Students open Arena in their
+   portal and either tap the game (it appears for their group automatically) or type the
+   code. Names pop onto the screen as they join.
+4. **Start** (or the space bar): each question runs a countdown; the answer tally counts
+   up; the reveal happens automatically when time is up or everyone has answered (or press
+   **Reveal now**). The reveal shows the answer split, the correct option, your explanation
+   and the top five — then **Next question**, and **Show podium** after the last one.
+5. The podium awards **XP** (played, correct answers, podium/champion, perfect run, hot
+   streak, fastest answer) and sends every parent a message with their child's placing.
+
+Points reward speed — a correct answer is worth full points instantly, sliding to half at
+the deadline, plus a bonus for consecutive correct answers. Late answers are refused, and
+students never see whether they were right until the reveal. **Results** breaks the game
+down question by question (class accuracy, the hardest question, fastest answer), and the
+**XP league** at the bottom of the Arena page ranks any group by total XP.
+
 ---
 
 ## 5. Lessons & protected content
@@ -156,16 +203,30 @@ get notified.
 
 1. Set title, group, availability window (from/to) and duration in minutes.
 2. Add questions: **multiple choice** (mark the correct option), **true/false**,
-   **short answer** (expected answer), or **essay** (manually graded). Points per question.
+   **short answer** (expected answer), or **essay**. Points per question.
+   An essay can carry a **model answer** (the key points a full-mark answer must
+   contain). Students never see it — it is your marking guide, and it turns on
+   **AI grading** for that essay. Leave it empty to grade the essay yourself.
 3. **Publish** when ready. Students can start once, inside the window; a live
    countdown runs and the exam **auto-submits at the deadline**.
 
 > Once any student has started, questions are **frozen** — you can no longer edit them
-> (fairness). Plan the paper before publishing.
+> (fairness). The one exception is the essay **model answer**, which stays editable on
+> the edit page so you can add it later and still have the submitted essays graded.
 
 **Grading & results:** objective questions are **graded automatically** the moment a
-student submits. Open **Results** to see scores, per-question statistics (which
-questions everyone missed), and to grade **essay** answers — totals recompute as you go.
+student submits. Essays with a model answer are **graded by the AI** right after the
+submission: the score counts towards the total immediately, but the answer shows as
+**"AI graded · review"** together with the AI's feedback until you look at it. Open
+**Results** to see scores, per-question statistics (which questions everyone missed),
+and to review or grade essays — totals recompute as you go:
+
+- **Confirm** an AI score as-is or type your own points and comment, then save. Saving
+  is the review: the "review" flag clears and the AI will never change that score again.
+- **✨ Grade essays with AI** scores every pending essay across all submitted attempts
+  (for example after you added a model answer to an exam already taken). Tick *re-grade
+  earlier AI scores* if you improved the model answer; your own scores are never touched.
+- Essays without a model answer stay **pending** for manual grading, as before.
 
 **Grades** combines assignments + exams into a per-student summary.
 

@@ -7,18 +7,25 @@ import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { ThemeService } from '../core/theme';
 import { SubscriptionState } from '../core/models';
-import { NotificationBell } from '../core/notification-bell';
+import { NotificationUnread } from '../core/notification-unread';
+import { Brand } from '../core/brand';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, NotificationBell],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, Brand],
   template: `
     <div class="shell">
       <header class="mobile-bar no-print">
         <button class="icon-btn menu-btn" (click)="menuOpen.set(true)" aria-label="Menu">☰</button>
-        <div class="logo">{{ 'app.name' | t }}</div>
+        <a class="logo" routerLink="/dashboard" aria-label="Muthabr"><app-brand size="sm" /></a>
         <div class="mobile-actions">
-          <app-notification-bell />
+          <!-- One-tap inbox access while the drawer (and its badged link) is closed. -->
+          <a class="icon-btn bell" routerLink="/notifications" [attr.aria-label]="'notif.title' | t">
+            🔔
+            @if (notifUnread.count() > 0) {
+              <span class="bell-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
+            }
+          </a>
           <button class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t">
             {{ theme.isDark() ? '☀️' : '🌙' }}
           </button>
@@ -30,7 +37,7 @@ import { NotificationBell } from '../core/notification-bell';
       }
 
       <aside class="sidebar no-print" [class.open]="menuOpen()">
-        <div class="logo">{{ 'app.name' | t }}</div>
+        <a class="logo" routerLink="/dashboard" aria-label="Muthabr"><app-brand size="md" /></a>
         <nav (click)="menuOpen.set(false)">
           <a routerLink="/dashboard" routerLinkActive="active">{{ 'nav.dashboard' | t }}</a>
           <a routerLink="/students" routerLinkActive="active">{{ 'nav.students' | t }}</a>
@@ -41,6 +48,7 @@ import { NotificationBell } from '../core/notification-bell';
           <a routerLink="/lessons" routerLinkActive="active">{{ 'nav.lessons' | t }}</a>
           <a routerLink="/assignments" routerLinkActive="active">{{ 'nav.assignments' | t }}</a>
           <a routerLink="/exams" routerLinkActive="active">{{ 'nav.exams' | t }}</a>
+          <a routerLink="/arena" routerLinkActive="active">{{ 'nav.arena' | t }} 🏟️</a>
           <a routerLink="/attendance" routerLinkActive="active">{{ 'nav.attendance' | t }}</a>
           <a routerLink="/checkin" routerLinkActive="active">{{ 'nav.checkin' | t }}</a>
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
@@ -54,6 +62,12 @@ import { NotificationBell } from '../core/notification-bell';
             {{ 'nav.messages' | t }}
             @if (chatUnread.count() > 0) {
               <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
+            }
+          </a>
+          <a routerLink="/notifications" routerLinkActive="active">
+            {{ 'notif.title' | t }}
+            @if (notifUnread.count() > 0) {
+              <span class="nav-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
             }
           </a>
           <a routerLink="/assistant" routerLinkActive="active">{{ 'nav.assistant' | t }} ✨</a>
@@ -73,7 +87,6 @@ import { NotificationBell } from '../core/notification-bell';
             <button class="theme-toggle" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
               {{ theme.isDark() ? '☀️' : '🌙' }}
             </button>
-            <app-notification-bell />
           </div>
           <div class="user-name">{{ auth.displayName() }}</div>
           <div class="user-roles muted">{{ auth.user()?.roles?.join(', ') }}</div>
@@ -101,18 +114,29 @@ import { NotificationBell } from '../core/notification-bell';
     </div>
   `,
   styles: `
-    .shell { display: flex; min-height: 100dvh; }
+    /* Two independent columns: the sidebar and the content each scroll on their
+       own, so each scrollbar sits on its own column's edge and follows the writing
+       direction (sidebar's inner edge, content's outer edge) with no doubled bar. */
+    .shell { display: flex; height: 100dvh; }
     .sidebar {
       width: 230px;
       background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+      border-inline-end: 1px solid var(--side-line);
       color: var(--side-ink);
       display: flex;
       flex-direction: column;
       padding: 1.25rem 1rem;
       gap: 1.5rem;
       flex-shrink: 0;
+      height: 100dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--side-line) transparent;
+      transition: scrollbar-color 0.2s ease;
     }
-    .logo { font-size: 1.3rem; font-weight: 800; color: var(--side-ink-strong); }
+    .sidebar:hover { scrollbar-color: var(--line-strong) transparent; }
+    .logo { display: inline-flex; color: var(--side-ink-strong); padding: 0.1rem 0.25rem; }
     nav { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
     nav a {
       color: var(--side-ink);
@@ -123,12 +147,12 @@ import { NotificationBell } from '../core/notification-bell';
     }
     nav a:hover { background: var(--side-hover); }
     nav a.active {
-      background: linear-gradient(135deg, var(--brand), var(--brand-2));
-      color: #fff;
-      box-shadow: var(--shadow-1);
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 650;
     }
     .nav-dot {
-      background: var(--danger); color: #fff; border-radius: 999px;
+      background: var(--danger); color: var(--on-danger); border-radius: 999px;
       font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.4rem;
       margin-inline-start: 0.35rem; vertical-align: middle;
     }
@@ -145,7 +169,7 @@ import { NotificationBell } from '../core/notification-bell';
     .user-name { font-weight: 650; color: var(--side-ink-strong); }
     .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
     .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
-    .content { flex: 1; padding: 1.5rem 2rem; min-width: 0; }
+    .content { flex: 1; min-width: 0; padding: 1.5rem 2rem; overflow-y: auto; overscroll-behavior: contain; }
 
     /* Mobile: the sidebar becomes an off-canvas drawer behind a hamburger. */
     .mobile-bar { display: none; }
@@ -160,12 +184,19 @@ import { NotificationBell } from '../core/notification-bell';
         position: sticky; top: 0; z-index: 40;
         padding: 0.55rem 0.9rem;
         background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
+        border-bottom: 1px solid var(--side-line);
         color: var(--side-ink-strong);
       }
-      .mobile-bar .logo { font-size: 1.1rem; flex: 1; }
+      .mobile-bar .logo { flex: 1; padding: 0; }
       .mobile-bar .icon-btn { color: var(--side-ink-strong); border-color: var(--side-line); }
       .mobile-actions { display: flex; gap: 0.5rem; align-items: center; }
       .menu-btn { font-size: 1.25rem; }
+      .bell { position: relative; }
+      .bell-dot {
+        position: absolute; top: -6px; inset-inline-end: -6px;
+        background: var(--danger); color: var(--on-danger); border-radius: 999px;
+        font-size: 0.62rem; font-weight: 700; line-height: 1.25; padding: 0.05rem 0.35rem;
+      }
       .sidebar {
         position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 60;
         width: min(80vw, 300px);
@@ -179,6 +210,12 @@ import { NotificationBell } from '../core/notification-bell';
       nav a { padding: 0.7rem 0.85rem; } /* comfortable tap targets */
       .content { padding: 1rem 0.9rem; }
     }
+
+    /* Print sheets need the document to flow, not a clipped 100dvh scroller. */
+    @media print {
+      .shell { display: block; height: auto; }
+      .content { overflow: visible; }
+    }
   `,
 })
 export class ShellLayout {
@@ -186,6 +223,7 @@ export class ShellLayout {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
+  protected readonly notifUnread = inject(NotificationUnread);
   private readonly billingApi = inject(BillingApi);
 
   protected readonly subscription = signal<SubscriptionState | null>(null);
@@ -199,5 +237,6 @@ export class ShellLayout {
         .subscribe((status) => this.subscription.set(status.subscription));
     }
     this.chatUnread.init();
+    this.notifUnread.init();
   }
 }

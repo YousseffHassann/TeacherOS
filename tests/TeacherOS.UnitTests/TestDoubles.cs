@@ -155,6 +155,13 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(Guid StudentId, string ArenaTitle, int Rank, int Players, int Xp)> ArenaResults { get; } = [];
+    public Task NotifyArenaResultAsync(Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default)
+    {
+        ArenaResults.Add((studentId, arenaTitle, rank, playerCount, xpEarned));
+        return Task.CompletedTask;
+    }
+
     public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {

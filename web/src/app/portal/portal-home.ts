@@ -2,6 +2,8 @@ import { DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
+import { ArenaApi } from '../core/arena.api';
+import { StudentXp } from '../core/arena.models';
 import { I18n, TPipe } from '../core/i18n';
 import { StudentDashboard } from '../core/models';
 
@@ -39,6 +41,12 @@ import { StudentDashboard } from '../core/models';
           <div class="stat-value">{{ d.attendance.totalSessions > 0 ? d.attendance.attendanceRate + '%' : '—' }}</div>
           <div class="muted">{{ 'sportal.attendanceRate' | t }}</div>
         </div>
+        @if (xp(); as x) {
+          <a class="card stat arena" routerLink="/portal/arena">
+            <div class="stat-value">{{ x.totalXp }} <span class="xp-unit">XP</span></div>
+            <div class="muted">🏟️ {{ 'arena.level' | t }} {{ x.level }}@if (x.groupRanks[0]; as r) { · #{{ r.rank }} }</div>
+          </a>
+        }
         <a class="card stat" routerLink="/portal/lessons">
           <div class="stat-value">{{ d.publishedLessons }}</div>
           <div class="muted">{{ 'sportal.myLessons' | t }}</div>
@@ -57,14 +65,19 @@ import { StudentDashboard } from '../core/models';
     .pay-cta { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.2rem; color: inherit; border-color: var(--brand); }
     .pay-cta:hover { background: var(--raised); }
     .cta-amount { font-size: 1.6rem; font-weight: 800; }
+    .stat.arena { border-color: var(--brand); background: var(--brand-soft); }
+    .xp-unit { font-size: 0.9rem; font-weight: 700; color: var(--ink-soft); }
   `,
 })
 export class PortalHomePage {
   private readonly api = inject(StudentPortalApi);
   protected readonly i18n = inject(I18n);
   protected readonly data = signal<StudentDashboard | null>(null);
+  private readonly arenaApi = inject(ArenaApi);
+  protected readonly xp = signal<StudentXp | null>(null);
 
   constructor() {
     this.api.dashboard().subscribe((d) => this.data.set(d));
+    this.arenaApi.myXp().subscribe({ next: (x) => this.xp.set(x), error: () => this.xp.set(null) });
   }
 }

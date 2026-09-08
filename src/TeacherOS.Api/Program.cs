@@ -81,6 +81,7 @@ try
         }));
     builder.Services.AddHangfireServer();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
@@ -94,6 +95,7 @@ try
     builder.Services.AddScoped<IDocumentProcessingNotifier, SignalRDocumentProcessingNotifier>();
     builder.Services.AddScoped<IAssistantProgressNotifier, SignalRAssistantProgressNotifier>();
     builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
+    builder.Services.AddScoped<IArenaRealtimeNotifier, SignalRArenaRealtimeNotifier>();
 
     // MVC + JSON
     builder.Services.AddControllers().AddJsonOptions(options =>
@@ -279,6 +281,7 @@ try
     app.MapHub<DocumentProcessingHub>("/hubs/document-processing");
     app.MapHub<AssistantHub>("/hubs/assistant");
     app.MapHub<ChatHub>("/hubs/chat");
+    app.MapHub<ArenaHub>("/hubs/arena");
 
     // Job monitoring UI — development only (the dashboard has no auth wired here).
     if (app.Environment.IsDevelopment())

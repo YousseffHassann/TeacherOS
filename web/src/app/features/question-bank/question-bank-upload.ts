@@ -79,7 +79,7 @@ import { ApiProblem, DocumentProcessingUpdate, DocumentUpload, Subject } from '.
     </div>
   `,
   styles: `
-    .form-card { max-width: 640px; display: flex; flex-direction: column; gap: 0.5rem; }
+    .form-card {  display: flex; flex-direction: column; gap: 0.5rem; }
     .form-card label { font-weight: 600; margin-top: 0.5rem; }
     .form-card .btn { margin-top: 1rem; align-self: flex-start; }
     .status { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }

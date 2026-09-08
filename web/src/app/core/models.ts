@@ -535,6 +535,39 @@ export interface LessonWatchReport {
   resources: ResourceWatchReport[];
 }
 
+/** One video of a lesson, as one student has watched it. */
+export interface StudentVideoWatch {
+  resourceId: string;
+  fileName: string;
+  durationSeconds: number;
+  watchedSeconds: number;
+  watchedPercent: number;
+  completedAtUtc: string | null;
+  lastWatchedAtUtc: string | null;
+  viewsUsed: number;
+  maxViews: number | null;
+}
+
+/** A lesson delivered to the student, with their progress on each of its videos. */
+export interface StudentLessonWatch {
+  lessonId: string;
+  lessonTitle: string;
+  courseTitle: string;
+  groupName: string | null;
+  lessonDateUtc: string | null;
+  videos: StudentVideoWatch[];
+}
+
+/** One student's progress on every published video delivered to them, newest lesson first. */
+export interface StudentWatchReport {
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  videoCount: number;
+  completedCount: number;
+  lessons: StudentLessonWatch[];
+}
+
 export interface LessonListItem {
   id: string;
   courseId: string;
@@ -725,6 +758,19 @@ export interface ExamListItem {
   lessonTitle: string | null;
 }
 
+/** Who produced an answer's current score. */
+export type GradeSource = 'Auto' | 'Ai' | 'Teacher';
+
+/** Outcome of an exam-wide AI grading pass. */
+export interface AiGradingResult {
+  attemptsProcessed: number;
+  answersGraded: number;
+  answersSkipped: number;
+  attemptsFailed: number;
+  /** Set when the pass stopped early (spent AI quota); the counts cover what ran. */
+  error: string | null;
+}
+
 export interface AttemptSummary {
   attemptId: string;
   studentId: string;
@@ -734,6 +780,8 @@ export interface AttemptSummary {
   submittedAtUtc: string | null;
   status: AttemptStatus;
   totalScore: number | null;
+  /** Answers scored by the AI that the teacher has not confirmed or changed yet. */
+  aiGradesAwaitingReview: number;
 }
 
 export interface QuestionStat {
@@ -742,6 +790,8 @@ export interface QuestionStat {
   questionType: QuestionType;
   answered: number;
   correct: number;
+  /** Essay question carrying a model answer, i.e. one the AI can grade. */
+  hasModelAnswer: boolean;
 }
 
 export interface ExamResults {
@@ -769,6 +819,10 @@ export interface AnswerReview {
   teacherComment: string | null;
   correctAnswer: string | null;
   images: QuestionImageInfo[];
+  /** Who produced the score; 'Ai' means it still awaits the teacher's review. */
+  gradedBy: GradeSource | null;
+  aiSuggestedPoints: number | null;
+  aiFeedback: string | null;
 }
 
 export interface AttemptReview {
@@ -1287,4 +1341,11 @@ export interface LessonComment {
   createdAtUtc: string;
   reactions: LessonCommentReactionSummary[];
   canDelete: boolean;
+}
+
+/** The thread plus its lock state: closed hides the composer for students; canClose marks staff. */
+export interface LessonCommentThread {
+  isClosed: boolean;
+  canClose: boolean;
+  comments: LessonComment[];
 }

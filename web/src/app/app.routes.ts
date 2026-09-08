@@ -45,7 +45,12 @@ export const routes: Routes = [
       { path: 'exams/:id/review', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamReviewPage) },
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
       { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
+      // Muthabr Arena: join a live game, play it, and the XP league.
+      { path: 'arena', loadComponent: () => import('./portal/portal-arena').then((m) => m.PortalArenaPage) },
+      { path: 'arena/league/:groupId', loadComponent: () => import('./portal/portal-arena-league').then((m) => m.PortalArenaLeaguePage) },
+      { path: 'arena/:id', loadComponent: () => import('./portal/portal-arena-play').then((m) => m.PortalArenaPlayPage) },
       { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
+      { path: 'notifications', loadComponent: () => import('./features/notifications/notifications-page').then((m) => m.NotificationsPage) },
       { path: 'pay', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'payments', loadComponent: () => import('./portal/portal-payments').then((m) => m.PortalPaymentsPage) },
       { path: 'my-pass', loadComponent: () => import('./portal/portal-qr').then((m) => m.PortalQrPage) },
@@ -60,6 +65,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/family-home').then((m) => m.FamilyHomePage) },
       { path: 'messages', loadComponent: () => import('./portal/portal-chat').then((m) => m.PortalChatPage) },
+      { path: 'notifications', loadComponent: () => import('./features/notifications/notifications-page').then((m) => m.NotificationsPage) },
       { path: 'pay/:studentId', loadComponent: () => import('./portal/pay').then((m) => m.PayPage) },
       { path: 'payments/:studentId', loadComponent: () => import('./portal/portal-payments').then((m) => m.PortalPaymentsPage) },
       { path: 'settings', loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage) },
@@ -121,6 +127,13 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/students/student-qr').then((m) => m.StudentQrPage),
+      },
+      {
+        path: 'students/:id/videos',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () =>
+          import('./features/students/student-video-progress').then((m) => m.StudentVideoProgressPage),
       },
       {
         path: 'registration',
@@ -189,6 +202,13 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/groups/group-detail').then((m) => m.GroupDetailPage),
+      },
+      {
+        // Classroom random picker; lives under the group so the roster is the pool.
+        path: 'groups/:id/wheel',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/groups/group-wheel').then((m) => m.GroupWheelPage),
       },
       {
         path: 'groups/:id/edit',
@@ -273,6 +293,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/messages/messages-page').then((m) => m.MessagesPage),
       },
       {
+        // Per-user inbox; the shell's role guard is all it needs, like 'settings'.
+        path: 'notifications',
+        loadComponent: () => import('./features/notifications/notifications-page').then((m) => m.NotificationsPage),
+      },
+      {
         path: 'settings',
         loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage),
       },
@@ -305,6 +330,31 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/question-bank/question-bank-page').then((m) => m.QuestionBankPage),
+      },
+      // Muthabr Arena: live in-class quiz games (build → host on the projector → results).
+      {
+        path: 'arena',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/arena/arena-list').then((m) => m.ArenaListPage),
+      },
+      {
+        path: 'arena/:id',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/arena/arena-builder').then((m) => m.ArenaBuilderPage),
+      },
+      {
+        path: 'arena/:id/host',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/arena/arena-host').then((m) => m.ArenaHostPage),
+      },
+      {
+        path: 'arena/:id/results',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/arena/arena-results').then((m) => m.ArenaResultsPage),
       },
       {
         path: 'question-bank/new',

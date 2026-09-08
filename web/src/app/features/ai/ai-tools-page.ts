@@ -309,7 +309,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
       padding: 0.4rem 1rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--ink-soft);
     }
     .tab.active { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
-    .form-card { max-width: 780px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
     .field input, .field select, .field textarea { width: 100%; }
     textarea { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; font-family: inherit; width: 100%; }

@@ -147,7 +147,7 @@ import { PasswordField } from '../../core/password-field';
   `,
   styles: `
     .lead { max-width: 640px; margin-bottom: 1rem; }
-    .form-card { max-width: 640px; margin-bottom: 1rem; }
+    .form-card {  margin-bottom: 1rem; }
     h2 { font-size: 1.05rem; margin-bottom: 0.4rem; }
     form { display: flex; flex-direction: column; }
     .btn { align-self: flex-start; }
@@ -176,7 +176,7 @@ import { PasswordField } from '../../core/password-field';
       background: none; border: 0; padding: 0.45rem 1.1rem; cursor: pointer; font-weight: 600;
       color: var(--ink, inherit);
     }
-    .seg-btn.active { background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; }
+    .seg-btn.active { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
     .ids { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.75rem; margin: 0.25rem 0 0.75rem; }
     .ids legend { font-weight: 600; padding: 0 0.35rem; }
     .id-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; margin-top: 0.5rem; }

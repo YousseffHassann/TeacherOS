@@ -40,6 +40,7 @@ a DI registration, not a rewrite.
 | Payments | `PaymentPlan`, `StudentSubscription`, `PaymentTransaction` |
 | Notifications | `Notification`, `NotificationRecipient` |
 | AI | `AiGeneration` |
+| Arena | `Arena`, `ArenaQuestion`, `ArenaOption`, `ArenaPlayer`, `ArenaAnswer`, `StudentXpEvent` |
 
 Six EF Core migrations build the schema incrementally:
 `InitialCreate` → `AddAcademicStructure` → `AddLessonsAndAttendance` →
@@ -185,7 +186,52 @@ student's **live** attendance/grades/payment facts, and records every generation
 (success or failure) in `AiGenerations`. Output language follows a request parameter
 (`en`/`ar`). All output is a draft the teacher edits — nothing auto-publishes.
 
+### AI essay grading
+
+`EssayGradingService` scores essay answers against the teacher's **model answer**
+(`ExamQuestion.CorrectAnswer` for `Essay` questions — the marking guide students never
+see). The model answer is the opt-in: an essay without one stays manual, exactly like a
+short answer without an expected value. One `EssayGradingJson` call grades every eligible
+answer of an attempt; the reply (`{"grades":[{index, points, feedback}]}`) is parsed
+tolerantly — unknown indexes or non-numeric points leave that answer pending, points are
+clamped to `[0, max]` and rounded to half steps, blank answers score 0 without a call.
+The score lands in `ExamAnswer.AwardedPoints` so totals and the attempt status update at
+once (a finalized standalone exam notifies parents as with teacher grading), but the
+answer is stamped `GradedBy = Ai` with `AiSuggestedPoints`/`AiFeedback`/`AiGradedAtUtc`
+and shows as **"AI graded · review"** until the teacher saves (or confirms) a score — that
+flips it to `GradedBy = Teacher`, and a later AI pass never overwrites a teacher score
+(the optional `regradeAiGraded` flag re-scores only earlier AI grades). Triggers: a
+Hangfire `EssayGradingJob` enqueued after every student submit with pending answers, and
+the teacher's `POST /exams/{id}/ai-grade` (whole exam; a spent quota stops the pass and
+is reported) / `POST /exams/attempts/{id}/ai-grade`. Model answers stay editable on frozen
+exams via `PUT /exams/{id}/questions/{qid}/model-answer`. The student's passed-quiz review
+strips the model answer and the AI's notes.
+
 ---
+
+### Muthabr Arena (live games + XP league)
+
+`ArenaService` is a host-driven state machine — Draft → Lobby → Question ⇄ Reveal → Finished —
+and the single writer: REST calls from the host move it, students only answer, and every
+transition is pushed to the room through the `IArenaRealtimeNotifier` port (SignalR
+`ArenaHub` at `/hubs/arena`, addressed to the players' `user:{id}` groups plus the
+center's `staff:{tenantId}` group, so a connection never proves membership and a guessed
+arena id yields nothing). Push is an enhancement: `GET /arena/{id}/state` rebuilds any screen
+after a load or reconnect and carries `serverTimeUtc` so countdowns follow the server's
+deadline. The clock is authoritative — `QuestionEndsAtUtc` plus a 1.5 s grace refuses late
+answers regardless of the client; a unique index on (player, question) blocks double taps.
+While a question is open, the state a student receives hides correctness entirely (no
+`lastCorrect`/`lastPoints`, and the score is frozen at the start of the question), so a
+reload cannot leak the answer before the reveal. Points are `XpRules.QuestionPoints`
+(full marks for an instant correct answer sliding to half at the deadline, +10 % per streak
+step up to five); `FinishAsync` ranks players, writes `StudentXpEvent` rows
+(`XpRules.AwardsFor`: played, correct×10, champion/podium, perfect, streak ≥ 5, fastest correct
+of the room), notifies parents through `INotificationService.NotifyArenaResultAsync`
+(`NotificationType.ArenaResult`), and pushes the podium. Levels, badges and league ranks are
+computed from the ledger on every read (`XpService`) — nothing stored can drift. Question
+sources: hand-typed, an exam (MCQ/true-false copied, open formats skipped), approved bank
+questions, or the existing exam generator restricted to tap-to-answer formats (offline stub
+included). Questions lock once the game starts; arenas soft-delete.
 
 ## 3. API surface (route groups)
 
@@ -203,7 +249,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |
 | `attendance` | sessions CRUD-lite, bulk mark (upsert), `/sessions/{id}/qr-checkin`, `/student/{id}` summary, standalone `/qr-checkin` |
 | `assignments` | CRUD, submissions roster (missing students included), grade, `/submit` (Student role), `/remind` |
-| `exams` | builder CRUD (questions freeze once attempted), `/start` + `/submit` (Student), `/results`, attempt review + `/grade/{questionId}` |
+| `exams` | builder CRUD (questions freeze once attempted; essay model answers stay editable via `/questions/{qid}/model-answer`), `/start` + `/submit` (Student; enqueues AI essay grading), `/results`, attempt review + `/grade/{questionId}`, AI grading `/{id}/ai-grade` + `/attempts/{id}/ai-grade` |
 | `grades` | per-student combined summary |
 | `payments` | plans, record, transactions, `/overdue` (computed live), `/send-reminders` |
 | `notifications` | `/my`, unread-count, mark read, `/announcements` |
@@ -211,6 +257,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `ai` | 5 generators + `/history` — rate-limited |
 | `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
 | `billing` | `/subscription`, `/checkout`, Paymob webhook/return; admin billing under `admin/tenants/{id}/billing` |
+| `arena` | staff: CRUD, `/questions` (replace), `/questions/from-exam/{examId}`, `/questions/from-bank`, `/questions/generate` (AI, rate-limited), host controls `/open` `/next` `/reveal` `/finish`, `/results`; students: `/open` (games for my groups), `/join` (code), `/{id}/join`, `/{id}/answer`; both: `/{id}/state`; league: `/xp/me`, `/xp/students/{id}` (staff, or the linked parent), `/xp/groups/{id}` |
 
 Interactive docs: `/swagger` (Development only).
 
@@ -300,6 +347,7 @@ computation per billing cycle, and AI exam-JSON parsing.
 | `IFileStorage` | Local disk | S3/Azure Blob (streaming endpoint needs a ranged-read variant) |
 | `IQrCodeImageGenerator` | QRCoder PNG | any renderer |
 | `IStreamTokenService` | HMAC | alternative schemes |
+| `IArenaRealtimeNotifier` | SignalR `ArenaHub` | any push transport (no-op default keeps tests silent) |
 
 Deliberately deferred (schema-compatible via a future migration): `CourseTeachers`
 multi-teacher assignment, lesson files on cloud storage, exports, WhatsApp channel.

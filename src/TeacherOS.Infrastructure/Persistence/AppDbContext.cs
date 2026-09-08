@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Ai;
+using TeacherOS.Domain.Arena;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Common;
@@ -91,6 +92,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<QuestionTag> QuestionTags => Set<QuestionTag>();
+    public DbSet<Domain.Arena.Arena> Arenas => Set<Domain.Arena.Arena>();
+    public DbSet<ArenaQuestion> ArenaQuestions => Set<ArenaQuestion>();
+    public DbSet<ArenaOption> ArenaOptions => Set<ArenaOption>();
+    public DbSet<ArenaPlayer> ArenaPlayers => Set<ArenaPlayer>();
+    public DbSet<ArenaAnswer> ArenaAnswers => Set<ArenaAnswer>();
+    public DbSet<StudentXpEvent> StudentXpEvents => Set<StudentXpEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

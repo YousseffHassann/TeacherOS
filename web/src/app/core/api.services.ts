@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  AiGradingResult,
   AiHistoryItem,
   AssessmentStatus,
   Assignment,
@@ -16,6 +17,7 @@ import {
   GeneratedExam,
   GeneratedText,
   Exam,
+  ExamQuestion,
   ExamListItem,
   ExamResults,
   GroupReport,
@@ -69,6 +71,7 @@ import {
   PortalProfile,
   StudentQrCardSheet,
   StudentQrCode,
+  StudentWatchReport,
   Subject,
   AskableCourse,
   AskResult,
@@ -91,6 +94,7 @@ import {
   ConversationListItem,
   ChatMessage,
   LessonComment,
+  LessonCommentThread,
   PayerPayments,
 } from './models';
 
@@ -165,6 +169,11 @@ export class StudentsApi {
 
   qrCode(id: string): Observable<StudentQrCode> {
     return this.http.get<StudentQrCode>(`${this.base}/${id}/qr-code`);
+  }
+
+  /** The student's progress on every published video delivered to them, grouped by lesson. Staff only. */
+  watchReport(id: string): Observable<StudentWatchReport> {
+    return this.http.get<StudentWatchReport>(`${this.base}/${id}/watch-report`);
   }
 
   regenerateQrCode(id: string): Observable<StudentQrCode> {
@@ -666,6 +675,24 @@ export class ExamsApi {
       awardedPoints,
       teacherComment,
     });
+  }
+
+  /** Sets or clears an essay question's model answer — allowed even after attempts exist. */
+  setModelAnswer(examId: string, questionId: string, modelAnswer: string | null): Observable<ExamQuestion> {
+    return this.http.put<ExamQuestion>(
+      `${this.base}/${examId}/questions/${questionId}/model-answer`,
+      { modelAnswer },
+    );
+  }
+
+  /** AI-grades every pending essay answer of the exam (teacher scores are never touched). */
+  aiGradeExam(examId: string, regradeAiGraded: boolean): Observable<AiGradingResult> {
+    return this.http.post<AiGradingResult>(`${this.base}/${examId}/ai-grade`, { regradeAiGraded });
+  }
+
+  /** AI-grades one attempt's pending essay answers and returns the refreshed review. */
+  aiGradeAttempt(attemptId: string, regradeAiGraded: boolean): Observable<AttemptReview> {
+    return this.http.post<AttemptReview>(`${this.base}/attempts/${attemptId}/ai-grade`, { regradeAiGraded });
   }
 
   // --- Student attempt flow ---
@@ -1229,12 +1256,17 @@ export class LessonCommentsApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/lessons`;
 
-  list(lessonId: string): Observable<LessonComment[]> {
-    return this.http.get<LessonComment[]>(`${this.base}/${lessonId}/comments`);
+  list(lessonId: string): Observable<LessonCommentThread> {
+    return this.http.get<LessonCommentThread>(`${this.base}/${lessonId}/comments`);
   }
 
   add(lessonId: string, body: string, parentCommentId: string | null): Observable<LessonComment> {
     return this.http.post<LessonComment>(`${this.base}/${lessonId}/comments`, { body, parentCommentId });
+  }
+
+  /** Staff: closes or reopens the discussion; students can still read a closed thread. */
+  setClosed(lessonId: string, closed: boolean): Observable<LessonCommentThread> {
+    return this.http.put<LessonCommentThread>(`${this.base}/${lessonId}/comments/closed`, { closed });
   }
 
   delete(lessonId: string, commentId: string): Observable<void> {

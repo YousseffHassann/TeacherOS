@@ -60,6 +60,10 @@ course teachers in Egypt and the Arab world.
   status, an always-accurate overdue list.
 - 📝 **Exams that grade themselves** — timers, auto-submit, instant objective grading,
   per-question stats showing what the class didn't understand.
+- 🏟️ **Muthabr Arena** — turn any lesson into a live game show: you host on the
+  projector, students answer on their phones against the clock, and every game builds
+  their XP league — levels, badges, a class leaderboard, and a message home when they
+  make the podium.
 - ✨ **An AI teaching assistant** — drafts exams, homework, lesson summaries, and
   polite parent messages grounded in each student's actual record. You always edit
   before anything goes out.

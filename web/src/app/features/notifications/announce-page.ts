@@ -43,9 +43,7 @@ import { WhatsAppShareList } from './whatsapp-share';
 
     <app-whatsapp-share [contacts]="whatsAppContacts()" />
   `,
-  styles: `
-    .form-card { max-width: 640px; }
-  `,
+
 })
 export class AnnouncePage {
   private readonly api = inject(NotificationsApi);

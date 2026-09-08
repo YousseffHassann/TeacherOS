@@ -28,9 +28,13 @@ interface PendingImage {
 }
 
 interface QuestionDraft {
+  /** Saved question id (null for one added in this session). Frozen exams edit essay model
+   *  answers per question through it. */
+  id: string | null;
   questionType: QuestionType;
   questionText: string;
   points: number;
+  /** TrueFalse: "true"/"false". ShortAnswer: expected answer. Essay: model answer (AI marking guide). */
   correctAnswer: string | null;
   explanation: string | null;
   options: OptionDraft[];
@@ -223,6 +227,36 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
                 <input [(ngModel)]="q.correctAnswer" />
               </div>
             }
+            @case ('Essay') {
+              <div class="field">
+                <label>{{ 'exams.modelAnswer' | t }}</label>
+                <textarea rows="3" [(ngModel)]="q.correctAnswer"
+                          [placeholder]="'exams.modelAnswerEmpty' | t" maxlength="4000"></textarea>
+                <p class="muted small">{{ 'exams.modelAnswerHint' | t }}</p>
+              </div>
+            }
+          }
+        </div>
+      }
+    } @else if (essayQuestions().length) {
+      <div class="questions-head">
+        <h2>{{ 'exams.modelAnswers' | t }}</h2>
+      </div>
+      <p class="muted small model-hint">{{ 'exams.modelAnswersHint' | t }}</p>
+      @for (q of essayQuestions(); track q.id) {
+        <div class="card question-card">
+          <strong>{{ q.questionText }}</strong>
+          <textarea rows="3" [(ngModel)]="q.correctAnswer"
+                    [placeholder]="'exams.modelAnswerEmpty' | t" maxlength="4000"></textarea>
+          <div class="model-actions">
+            <span class="muted small">{{ 'exams.modelAnswerHint' | t }}</span>
+            <button class="btn btn-outline btn-small" [disabled]="savingModelAnswer() === q.id"
+                    (click)="saveModelAnswer(q)">
+              {{ (savingModelAnswer() === q.id ? 'common.saving' : 'exams.saveModelAnswer') | t }}
+            </button>
+          </div>
+          @if (modelAnswerSaved() === q.id) {
+            <span class="badge badge-ok">{{ 'exams.modelAnswerSaved' | t }}</span>
           }
         </div>
       }
@@ -235,11 +269,11 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
     </div>
   `,
   styles: `
-    .form-card { max-width: 780px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
     .field textarea, .field input, .field select { width: 100%; }
-    .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; max-width: 780px; }
-    .question-card { max-width: 780px; margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }
+    .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; }
+    .question-card { margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }
     .q-head { display: flex; gap: 0.6rem; align-items: center; }
     .q-head select { border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
     .q-head .points { width: 80px; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
@@ -258,9 +292,12 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
                                 background: var(--card, #fff); }
     .q-image-item.pending img { opacity: 0.75; border-style: dashed; }
     .add-image { justify-self: start; cursor: pointer; }
+    .model-hint { margin: 0 0 0.6rem; }
+    .model-actions { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+    .badge { justify-self: start; }
     .inline { margin: 0; }
     .small { font-size: 0.8rem; }
-    .save-row { max-width: 780px; display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+    .save-row {  display: flex; justify-content: flex-end; margin-top: 0.5rem; }
   `,
 })
 export class ExamFormPage {
@@ -286,6 +323,9 @@ export class ExamFormPage {
   protected readonly courseLessons = signal<LessonListItem[]>([]);
   protected readonly questions = signal<QuestionDraft[]>([]);
   protected readonly frozen = signal(false);
+  /** Frozen exams: id of the essay question whose model answer is being saved / was just saved. */
+  protected readonly savingModelAnswer = signal<string | null>(null);
+  protected readonly modelAnswerSaved = signal<string | null>(null);
 
   protected courseId = '';
   protected groupId: string | null = null;
@@ -297,6 +337,10 @@ export class ExamFormPage {
   protected availableFrom: string | null = null;
   protected availableTo: string | null = null;
   protected status: AssessmentStatus = 'Draft';
+
+  protected readonly essayQuestions = computed(() =>
+    this.questions().filter((q) => q.questionType === 'Essay' && q.id),
+  );
 
   protected readonly courseGroups = computed(() =>
     this.allGroups().filter((g) => g.courseId === this.courseId),
@@ -340,6 +384,7 @@ export class ExamFormPage {
         this.availableTo = exam.availableToUtc?.slice(0, 16) ?? null;
         this.status = exam.status;
         this.questions.set(exam.questions.map((q) => ({
+          id: q.id,
           questionType: q.questionType,
           questionText: q.questionText,
           points: q.points,
@@ -372,6 +417,7 @@ export class ExamFormPage {
     this.questions.update((list) => [
       ...list,
       {
+        id: null,
         questionType: 'Mcq',
         questionText: '',
         points: 1,
@@ -400,6 +446,28 @@ export class ExamFormPage {
     }
     if (question.questionType === 'TrueFalse') question.correctAnswer = 'true';
     if (question.questionType === 'Essay') question.correctAnswer = null;
+  }
+
+  /** Frozen exams: the model answer is the one question field that stays editable (students
+   *  never see it), saved per question through its own endpoint. */
+  saveModelAnswer(question: QuestionDraft): void {
+    const examId = this.id();
+    if (!examId || !question.id) return;
+    this.savingModelAnswer.set(question.id);
+    this.modelAnswerSaved.set(null);
+    this.error.set(null);
+    this.api.setModelAnswer(examId, question.id, question.correctAnswer?.trim() || null).subscribe({
+      next: (saved) => {
+        question.correctAnswer = saved.correctAnswer;
+        this.savingModelAnswer.set(null);
+        this.modelAnswerSaved.set(question.id);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.error.set(problem?.detail ?? problem?.title ?? 'Saving failed.');
+        this.savingModelAnswer.set(null);
+      },
+    });
   }
 
   setCorrect(question: QuestionDraft, optionIndex: number): void {

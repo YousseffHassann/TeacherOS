@@ -268,7 +268,8 @@ public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiC
         var jsonMode = prompt.Kind is AiPromptKind.ExamJson
             or AiPromptKind.QuestionExtractionJson
             or AiPromptKind.QuestionClassificationJson
-            or AiPromptKind.NameTransliterationJson;
+            or AiPromptKind.NameTransliterationJson
+            or AiPromptKind.EssayGradingJson;
         const int JsonHeadroomTokens = 8000;
         var generationConfig = new Dictionary<string, object>
         {
@@ -382,6 +383,9 @@ public sealed class StubCompletionProvider : IAiCompletionProvider
             // Arabic→Latin table, and any row still missing a name is flagged for the teacher —
             // which is honest, where inventing sample names would corrupt a real roster.
             AiPromptKind.NameTransliterationJson => """{"names":[]}""",
+            // Offline: grade nothing. Invented scores would land in real grade books, so the
+            // essays simply stay pending for the teacher — the honest outcome without a model.
+            AiPromptKind.EssayGradingJson => """{"grades":[]}""",
             AiPromptKind.KnowledgeAnswerText => """
                 Based on the course materials, the key idea is explained in the uploaded notes: review the
                 highlighted section for the definition and the worked example that follows it.

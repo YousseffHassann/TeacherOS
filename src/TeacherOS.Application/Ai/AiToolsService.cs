@@ -80,7 +80,8 @@ public sealed class AiToolsService(
                 Rules: MCQ questions need 4 options with exactly one isCorrect=true and correctAnswer=null.
                 TrueFalse questions need correctAnswer "true" or "false" and empty options.
                 ShortAnswer questions put the expected answer in correctAnswer, empty options.
-                Essay questions have correctAnswer=null and empty options.
+                Essay questions put a concise model answer (the key points a full-mark answer must
+                contain) in correctAnswer and have empty options.
                 Write all question text in {{LanguageName(request.Language)}}.
                 """,
             User: $"Create {request.QuestionCount} {request.Difficulty} questions about \"{request.Topic}\" " +

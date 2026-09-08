@@ -114,7 +114,7 @@ import { PasswordField } from '../../core/password-field';
     }
   `,
   styles: `
-    .form-card { max-width: 720px; }
+     
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
     .children-card, .portal-card { margin-top: 1rem; }
     .portal-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }

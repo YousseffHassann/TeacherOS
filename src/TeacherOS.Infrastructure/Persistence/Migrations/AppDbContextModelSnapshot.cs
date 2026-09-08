@@ -392,6 +392,291 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.ToTable("AiToolExecutions");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Arena.Arena", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CurrentQuestionIndex")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DefaultTimeLimitSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("FinishedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("HostUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("JoinCode")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<DateTime?>("QuestionEndsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("QuestionStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "JoinCode");
+
+                    b.HasIndex("TenantId", "Status");
+
+                    b.ToTable("Arenas", (string)null);
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaAnswer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AnsweredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ArenaPlayerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArenaQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("PointsAwarded")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResponseMs")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SelectedOptionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArenaQuestionId");
+
+                    b.HasIndex("ArenaPlayerId", "ArenaQuestionId")
+                        .IsUnique();
+
+                    b.ToTable("ArenaAnswers");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArenaQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("OptionText")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArenaQuestionId");
+
+                    b.ToTable("ArenaOptions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaPlayer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AnsweredCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ArenaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BestStreak")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CorrectCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CurrentStreak")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FinalRank")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("JoinedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("NameAr")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("XpAwarded")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("ArenaId", "StudentId")
+                        .IsUnique();
+
+                    b.ToTable("ArenaPlayers");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaQuestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArenaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Explanation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("int");
+
+                    b.Property<string>("QuestionText")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("QuestionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("TimeLimitSeconds")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArenaId", "SortOrder");
+
+                    b.ToTable("ArenaQuestions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.StudentXpEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReferenceId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("StudentId", "CreatedAtUtc");
+
+                    b.ToTable("StudentXpEvents");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Assessments.Assignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -584,6 +869,21 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AiFeedback")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("AiGradedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AiModelName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal?>("AiSuggestedPoints")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.Property<string>("AnswerText")
                         .HasMaxLength(8000)
                         .HasColumnType("nvarchar(max)");
@@ -597,6 +897,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ExamQuestionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GradedBy")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<bool?>("IsCorrect")
                         .HasColumnType("bit");
@@ -691,8 +995,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("CorrectAnswer")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<Guid>("ExamId")
                         .HasColumnType("uniqueidentifier");
@@ -1203,6 +1507,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("CommentsClosed")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uniqueidentifier");
@@ -3283,6 +3590,95 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Navigation("Conversation");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Arena.Arena", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Academics.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Academics.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Course");
+
+                    b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaAnswer", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Arena.ArenaPlayer", "Player")
+                        .WithMany("Answers")
+                        .HasForeignKey("ArenaPlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Arena.ArenaQuestion", "Question")
+                        .WithMany()
+                        .HasForeignKey("ArenaQuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Player");
+
+                    b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaOption", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Arena.ArenaQuestion", "Question")
+                        .WithMany("Options")
+                        .HasForeignKey("ArenaQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaPlayer", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Arena.Arena", "Arena")
+                        .WithMany("Players")
+                        .HasForeignKey("ArenaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Arena");
+
+                    b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaQuestion", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Arena.Arena", "Arena")
+                        .WithMany("Questions")
+                        .HasForeignKey("ArenaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Arena");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.StudentXpEvent", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Assessments.Assignment", b =>
                 {
                     b.HasOne("TeacherOS.Domain.Academics.Course", "Course")
@@ -3857,6 +4253,23 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("TeacherOS.Domain.Ai.AiConversation", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.Arena", b =>
+                {
+                    b.Navigation("Players");
+
+                    b.Navigation("Questions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaPlayer", b =>
+                {
+                    b.Navigation("Answers");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Arena.ArenaQuestion", b =>
+                {
+                    b.Navigation("Options");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.Assignment", b =>
