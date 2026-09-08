@@ -5,6 +5,20 @@ const TEACHING_STAFF = ['Teacher', 'CenterAdmin', 'PlatformAdmin'];
 
 export const routes: Routes = [
   {
+    // Public front page. Signed-in users never see it: the guest guard sends them to
+    // their own home (dashboard / portal / family) exactly as it does on /login.
+    path: '',
+    pathMatch: 'full',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./features/marketing/landing-page').then((m) => m.LandingPage),
+  },
+  {
+    // The same page, reachable while signed in — for showing it to a colleague or a
+    // prospect from your own account without logging out.
+    path: 'welcome',
+    loadComponent: () => import('./features/marketing/landing-page').then((m) => m.LandingPage),
+  },
+  {
     path: 'login',
     canActivate: [guestGuard],
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginPage),
