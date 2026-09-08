@@ -274,6 +274,9 @@ Interactive docs: `/swagger` (Development only).
 - **i18n/RTL:** runtime dictionaries (~450 keys × en/ar) in `core/i18n.ts`, exposed via
   the impure `| t` pipe; switching language flips `document.dir`/`lang` and persists.
   Add new UI strings in both dictionaries.
+- A public landing page at `/` (`features/marketing`, copy in `landing-content.ts`, guest-guarded so
+  signed-in users bounce to their home) with Sign in and Create-your-center calls to action;
+  registration creates the tenant and waits for platform approval, so the page never calls it a "demo".
 - Three layouts: teacher sidebar shell (`/`), student portal (`/portal`), parent portal
   (`/family`). `ProtectedPlayer` handles all protected media (grants, renewal, watermark).
 - Dev proxy-free: `environment.apiUrl` points at `http://localhost:5080/api/v1`;

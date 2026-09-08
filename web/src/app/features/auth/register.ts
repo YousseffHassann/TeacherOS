@@ -93,6 +93,7 @@ import { PasswordField } from '../../core/password-field';
         </button>
 
         <a class="muted switch-link" routerLink="/login">{{ 'auth.haveAccount' | t }}</a>
+        <a class="muted switch-link" routerLink="/">{{ 'auth.backHome' | t }}</a>
         }
       </form>
     </div>
