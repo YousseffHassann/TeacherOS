@@ -52,6 +52,8 @@ public interface INotificationService
     Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default);
     /// <summary>Exam grade to a student's parents; called once an attempt is fully graded.</summary>
     Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default);
+    /// <summary>Arena placement to a student's parents; called once when the host finishes the game.</summary>
+    Task NotifyArenaResultAsync(Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default);
     /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
     /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
     Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
@@ -215,6 +217,23 @@ public sealed class NotificationService(
             ValidationMessages.L(
                 $"{student.FullName} scored {score:0.##}/{maxScore:0.##} in \"{examTitle}\".",
                 $"حصل {ArabicOr(student)} على {score:0.##}/{maxScore:0.##} في امتحان \"{examTitle}\"."),
+            ct);
+    }
+
+    public async Task NotifyArenaResultAsync(
+        Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default)
+    {
+        var student = await students.GetByIdAsync(studentId, ct);
+        if (student is null) return;
+
+        var medal = rank switch { 1 => "🥇 ", 2 => "🥈 ", 3 => "🥉 ", _ => "🎮 " };
+        await NotifyParentsAsync(
+            studentId,
+            NotificationType.ArenaResult,
+            ValidationMessages.L(medal + "Arena result", medal + "نتيجة الساحة"),
+            ValidationMessages.L(
+                $"{student.FullName} finished #{rank} of {playerCount} in today's Arena \"{arenaTitle}\" and earned {xpEarned} XP.",
+                $"حصل {ArabicOr(student)} على المركز {rank} من {playerCount} في ساحة \"{arenaTitle}\" اليوم وكسب {xpEarned} نقطة خبرة."),
             ct);
     }
 

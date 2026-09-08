@@ -40,6 +40,7 @@ a DI registration, not a rewrite.
 | Payments | `PaymentPlan`, `StudentSubscription`, `PaymentTransaction` |
 | Notifications | `Notification`, `NotificationRecipient` |
 | AI | `AiGeneration` |
+| Arena | `Arena`, `ArenaQuestion`, `ArenaOption`, `ArenaPlayer`, `ArenaAnswer`, `StudentXpEvent` |
 
 Six EF Core migrations build the schema incrementally:
 `InitialCreate` → `AddAcademicStructure` → `AddLessonsAndAttendance` →
@@ -208,6 +209,30 @@ strips the model answer and the AI's notes.
 
 ---
 
+### Muthabr Arena (live games + XP league)
+
+`ArenaService` is a host-driven state machine — Draft → Lobby → Question ⇄ Reveal → Finished —
+and the single writer: REST calls from the host move it, students only answer, and every
+transition is pushed to the room through the `IArenaRealtimeNotifier` port (SignalR
+`ArenaHub` at `/hubs/arena`, addressed to the players' `user:{id}` groups plus the
+center's `staff:{tenantId}` group, so a connection never proves membership and a guessed
+arena id yields nothing). Push is an enhancement: `GET /arena/{id}/state` rebuilds any screen
+after a load or reconnect and carries `serverTimeUtc` so countdowns follow the server's
+deadline. The clock is authoritative — `QuestionEndsAtUtc` plus a 1.5 s grace refuses late
+answers regardless of the client; a unique index on (player, question) blocks double taps.
+While a question is open, the state a student receives hides correctness entirely (no
+`lastCorrect`/`lastPoints`, and the score is frozen at the start of the question), so a
+reload cannot leak the answer before the reveal. Points are `XpRules.QuestionPoints`
+(full marks for an instant correct answer sliding to half at the deadline, +10 % per streak
+step up to five); `FinishAsync` ranks players, writes `StudentXpEvent` rows
+(`XpRules.AwardsFor`: played, correct×10, champion/podium, perfect, streak ≥ 5, fastest correct
+of the room), notifies parents through `INotificationService.NotifyArenaResultAsync`
+(`NotificationType.ArenaResult`), and pushes the podium. Levels, badges and league ranks are
+computed from the ledger on every read (`XpService`) — nothing stored can drift. Question
+sources: hand-typed, an exam (MCQ/true-false copied, open formats skipped), approved bank
+questions, or the existing exam generator restricted to tap-to-answer formats (offline stub
+included). Questions lock once the game starts; arenas soft-delete.
+
 ## 3. API surface (route groups)
 
 Base: `/api/v1`. All routes JWT-protected unless noted; teacher routes require
@@ -232,6 +257,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `ai` | 5 generators + `/history` — rate-limited |
 | `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
 | `billing` | `/subscription`, `/checkout`, Paymob webhook/return; admin billing under `admin/tenants/{id}/billing` |
+| `arena` | staff: CRUD, `/questions` (replace), `/questions/from-exam/{examId}`, `/questions/from-bank`, `/questions/generate` (AI, rate-limited), host controls `/open` `/next` `/reveal` `/finish`, `/results`; students: `/open` (games for my groups), `/join` (code), `/{id}/join`, `/{id}/answer`; both: `/{id}/state`; league: `/xp/me`, `/xp/students/{id}` (staff, or the linked parent), `/xp/groups/{id}` |
 
 Interactive docs: `/swagger` (Development only).
 
@@ -321,6 +347,7 @@ computation per billing cycle, and AI exam-JSON parsing.
 | `IFileStorage` | Local disk | S3/Azure Blob (streaming endpoint needs a ranged-read variant) |
 | `IQrCodeImageGenerator` | QRCoder PNG | any renderer |
 | `IStreamTokenService` | HMAC | alternative schemes |
+| `IArenaRealtimeNotifier` | SignalR `ArenaHub` | any push transport (no-op default keeps tests silent) |
 
 Deliberately deferred (schema-compatible via a future migration): `CourseTeachers`
 multi-teacher assignment, lesson files on cloud storage, exports, WhatsApp channel.

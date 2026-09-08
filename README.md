@@ -224,6 +224,24 @@ guaranteed (tenant isolation, RBAC, validation, ProblemDetails, audit columns):
   request-completion line; failed logins and revoked-refresh-token replays are logged
   as security audit events.
 
+**Phase 9 — Muthabr Arena (live games + XP league):** a Kahoot-style game mode built on
+the pieces above. The teacher builds a game from an existing exam, the question bank, an
+AI prompt (works offline with the stub) or by hand, then opens a **lobby** on the
+projector (`/arena/{id}/host`): a six-digit join code, live roster, per-question countdown
+bar, auto-reveal when the clock hits zero or everyone has answered, answer distribution,
+a running leaderboard and a confetti podium. Students play on their phones
+(`/portal/arena`): games open for their group appear with one tap, or they type the code;
+four big colour/shape tiles, and correctness is only pushed at the reveal, so nothing can be
+read off a neighbour's screen. Scoring is speed-scaled with a streak bonus, the server clock
+is authoritative (late answers are refused), and every transition is pushed over a SignalR
+hub (`/hubs/arena`) with a REST `state` endpoint as the source of truth for reconnects.
+Finishing a game writes an append-only **XP ledger** per student (played, correct, podium,
+champion, perfect run, hot streak, lightning) that drives levels, badges, a per-group
+league table (teacher list page and student portal), the student's home tile, a card on the
+parent's family portal, and a **positive parent notification** ("Ali finished #2 of 18 in
+today's Arena and earned 240 XP") — the first message home that is good news. Teachers get
+per-question accuracy and the hardest question on the results page.
+
 ## Production deployment checklist
 
 Set these as environment variables (never in appsettings.json) — the boot guard enforces

@@ -48,6 +48,7 @@ import { Brand } from '../core/brand';
           <a routerLink="/lessons" routerLinkActive="active">{{ 'nav.lessons' | t }}</a>
           <a routerLink="/assignments" routerLinkActive="active">{{ 'nav.assignments' | t }}</a>
           <a routerLink="/exams" routerLinkActive="active">{{ 'nav.exams' | t }}</a>
+          <a routerLink="/arena" routerLinkActive="active">{{ 'nav.arena' | t }} 🏟️</a>
           <a routerLink="/attendance" routerLinkActive="active">{{ 'nav.attendance' | t }}</a>
           <a routerLink="/checkin" routerLinkActive="active">{{ 'nav.checkin' | t }}</a>
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>

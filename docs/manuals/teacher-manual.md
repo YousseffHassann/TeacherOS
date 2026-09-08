@@ -114,6 +114,34 @@ who reads next, or who gets the bonus question.
 Picked names and the switches are remembered per group on that device, so a round
 survives a page refresh.
 
+### 🏟️ Arena (live quiz games)
+
+**Arena** in the sidebar turns any topic into a live game show: you host on the projector,
+students answer on their phones against the clock, and every game feeds their XP league.
+
+1. **New game** → title, course, group (or all groups of the course) and seconds per
+   question → **Create & add questions**.
+2. Add questions from any mix of sources: **Generate with AI** (topic, count, difficulty,
+   Arabic or English — edit anything afterwards), **From an exam** (multiple-choice and
+   true/false questions are copied), **From the question bank** (tick approved questions),
+   or type **Multiple choice** / **True / False** questions by hand. Click a shape to mark
+   the correct option; per-question seconds and points are optional.
+3. **Open lobby** → the host screen shows a six-digit **code**. Students open Arena in their
+   portal and either tap the game (it appears for their group automatically) or type the
+   code. Names pop onto the screen as they join.
+4. **Start** (or the space bar): each question runs a countdown; the answer tally counts
+   up; the reveal happens automatically when time is up or everyone has answered (or press
+   **Reveal now**). The reveal shows the answer split, the correct option, your explanation
+   and the top five — then **Next question**, and **Show podium** after the last one.
+5. The podium awards **XP** (played, correct answers, podium/champion, perfect run, hot
+   streak, fastest answer) and sends every parent a message with their child's placing.
+
+Points reward speed — a correct answer is worth full points instantly, sliding to half at
+the deadline, plus a bonus for consecutive correct answers. Late answers are refused, and
+students never see whether they were right until the reveal. **Results** breaks the game
+down question by question (class accuracy, the hardest question, fastest answer), and the
+**XP league** at the bottom of the Arena page ranks any group by total XP.
+
 ---
 
 ## 5. Lessons & protected content

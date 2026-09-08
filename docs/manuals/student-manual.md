@@ -59,6 +59,15 @@ you're ready.
 **My Grades** collects everything — assignment scores, exam results and your overall
 percentage.
 
+### Arena 🏟️
+
+When your teacher opens a live game, it appears on **Arena** for your group — tap it, or type
+the six-digit code from the screen. Watch the projector for the question and tap the tile
+with the matching colour/shape on your phone: faster correct answers earn more points, and
+a streak of correct answers adds a bonus. You only find out if you were right at the reveal.
+Every finished game adds **XP** to your league card — level, badges, your rank in the group
+and your game history — and your parents hear how you placed.
+
 ### Tips
 
 - Can't see a lesson your friend sees? You may be in a different group — ask your teacher.
@@ -118,6 +127,14 @@ percentage.
 ### الدرجات
 
 صفحة **درجاتي** تجمع كل شيء: درجات الواجبات ونتائج الامتحانات ونسبتك الإجمالية.
+
+### الساحة 🏟️
+
+عندما يفتح معلمك لعبة مباشرة تظهر في صفحة **الساحة** لمجموعتك — اضغط عليها أو اكتب كود اللعبة
+المكوّن من 6 أرقام المعروض على الشاشة. راقب شاشة العرض لقراءة السؤال، ثم اضغط على المربع ذي اللون
+والشكل المطابق في هاتفك: الإجابة الصحيحة الأسرع تكسب نقاطًا أكثر، وسلسلة الإجابات الصحيحة تضيف
+مكافأة. لن تعرف إن كانت إجابتك صحيحة إلا عند كشف الإجابة. كل لعبة مكتملة تضيف **نقاط خبرة** إلى
+بطاقة دوريك — المستوى والشارات وترتيبك في المجموعة وسجل ألعابك — ويصل والديك ترتيبك.
 
 ### نصائح
 
