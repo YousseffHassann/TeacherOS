@@ -171,14 +171,15 @@ public sealed class EssayGradingService(
             }
         }
 
-        var finalized = attempt.RecomputeScore();
+        var change = attempt.RecomputeScore();
         await unitOfWork.SaveChangesAsync(ct);
 
-        // Same rule as teacher grading: finalizing a standalone exam tells the parents once.
-        if (finalized && attempt.Exam!.LessonId is null)
+        // Same rule as teacher grading: finalizing a standalone exam tells the parents, and a
+        // regrade that moves an already-final total tells them again as an update.
+        if (change != GradeChange.None && attempt.Exam!.LessonId is null)
             await notificationService.NotifyExamGradedAsync(
                 attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
-                attempt.Exam.Questions.Sum(q => q.Points), ct);
+                attempt.Exam.Questions.Sum(q => q.Points), isUpdate: change == GradeChange.Revised, ct: ct);
 
         return new AttemptAiGradingResult(graded, targets.Count - graded);
     }

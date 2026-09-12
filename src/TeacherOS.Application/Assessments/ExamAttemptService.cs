@@ -227,7 +227,7 @@ public sealed class ExamAttemptService(
         // Lesson quizzes are retakeable practice gates, so their attempts stay quiet.
         if (attempt.Status == AttemptStatus.Graded && exam.LessonId is null)
             await notificationService.NotifyExamGradedAsync(
-                student.Id, exam.Title, attempt.TotalScore ?? 0, exam.Questions.Sum(q => q.Points), ct);
+                student.Id, exam.Title, attempt.TotalScore ?? 0, exam.Questions.Sum(q => q.Points), isUpdate: false, ct: ct);
 
         return new AttemptResultDto(
             attempt.Id, attempt.Status, attempt.TotalScore,
@@ -351,16 +351,19 @@ public sealed class ExamAttemptService(
         // leaves the "awaiting review" state and no later AI pass may overwrite it.
         answer.GradedBy = GradeSource.Teacher;
 
-        var finalized = attempt.RecomputeScore();
+        var change = attempt.RecomputeScore();
 
         await unitOfWork.SaveChangesAsync(ct);
 
-        // Scoring the last pending answer finalizes the attempt — tell the parents once.
-        // Regrading an already-final attempt doesn't re-notify (see SubmitAsync for quizzes).
-        if (finalized && attempt.Exam!.LessonId is null)
+        // Scoring the last pending answer finalizes the attempt — tell the parents. Changing a
+        // score on an already-final attempt tells them again, worded as an update, so a corrected
+        // grade never sits silently behind the one they were first sent. Re-saving the same score
+        // (editing only the comment, or confirming the AI's score) stays quiet. Lesson quizzes
+        // never notify (see SubmitAsync).
+        if (change != GradeChange.None && attempt.Exam!.LessonId is null)
             await notificationService.NotifyExamGradedAsync(
                 attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
-                attempt.Exam.Questions.Sum(q => q.Points), ct);
+                attempt.Exam.Questions.Sum(q => q.Points), isUpdate: change == GradeChange.Revised, ct: ct);
 
         return ToReview(attempt);
     }

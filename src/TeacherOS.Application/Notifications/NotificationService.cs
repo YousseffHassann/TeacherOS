@@ -50,8 +50,9 @@ public interface INotificationService
     Task<ReminderResultDto> SendHomeworkRemindersAsync(Guid assignmentId, CancellationToken ct = default);
     /// <summary>Absence alert to a student's parents; called by attendance marking.</summary>
     Task NotifyAbsenceAsync(Guid studentId, DateTime sessionDateUtc, CancellationToken ct = default);
-    /// <summary>Exam grade to a student's parents; called once an attempt is fully graded.</summary>
-    Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default);
+    /// <summary>Exam grade to a student's parents; called once an attempt is fully graded, and again
+    /// (with <paramref name="isUpdate"/> set) whenever a final attempt's total is revised afterwards.</summary>
+    Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, bool isUpdate = false, CancellationToken ct = default);
     /// <summary>Arena placement to a student's parents; called once when the host finishes the game.</summary>
     Task NotifyArenaResultAsync(Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default);
     /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
@@ -204,20 +205,26 @@ public sealed class NotificationService(
     }
 
     public async Task NotifyExamGradedAsync(
-        Guid studentId, string examTitle, decimal score, decimal maxScore, CancellationToken ct = default)
+        Guid studentId, string examTitle, decimal score, decimal maxScore, bool isUpdate = false, CancellationToken ct = default)
     {
         var student = await students.GetByIdAsync(studentId, ct);
         if (student is null) return;
 
         // Parents only — the student sees the score in their own portal.
-        await NotifyParentsAsync(
-            studentId,
-            NotificationType.GradePosted,
-            ValidationMessages.L("Exam grade posted", "نتيجة الامتحان"),
-            ValidationMessages.L(
+        // A corrected score is worded as an update so parents don't read it as a duplicate of
+        // the result they were first sent.
+        var title = isUpdate
+            ? ValidationMessages.L("Exam grade updated", "تحديث نتيجة الامتحان")
+            : ValidationMessages.L("Exam grade posted", "نتيجة الامتحان");
+        var message = isUpdate
+            ? ValidationMessages.L(
+                $"{student.FullName}'s grade in \"{examTitle}\" was updated to {score:0.##}/{maxScore:0.##}.",
+                $"تم تعديل درجة {ArabicOr(student)} في امتحان \"{examTitle}\" إلى {score:0.##}/{maxScore:0.##}.")
+            : ValidationMessages.L(
                 $"{student.FullName} scored {score:0.##}/{maxScore:0.##} in \"{examTitle}\".",
-                $"حصل {ArabicOr(student)} على {score:0.##}/{maxScore:0.##} في امتحان \"{examTitle}\"."),
-            ct);
+                $"حصل {ArabicOr(student)} على {score:0.##}/{maxScore:0.##} في امتحان \"{examTitle}\".");
+
+        await NotifyParentsAsync(studentId, NotificationType.GradePosted, title, message, ct);
     }
 
     public async Task NotifyArenaResultAsync(
