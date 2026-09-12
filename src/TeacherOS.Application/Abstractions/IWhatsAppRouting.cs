@@ -63,6 +63,9 @@ public interface INexusWaGateway
 
     /// <summary>Unlinks the number (WhatsApp → Linked devices side is dropped).</summary>
     Task<bool> LogoutInstanceAsync(string instanceId, CancellationToken ct = default);
+
+    /// <summary>Deletes the instance on the platform (removes its session and history).</summary>
+    Task<bool> DeleteInstanceAsync(string instanceId, CancellationToken ct = default);
 }
 
 /// <summary>

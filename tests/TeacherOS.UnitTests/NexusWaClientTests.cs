@@ -197,8 +197,8 @@ public class NexusWaClientTests
     [Fact]
     public async Task CreateInstance_WhenTheNameIsTaken_AndTheEngineStartsIt_AdoptsTheExistingInstance()
     {
-        // An unlinked instance is only logged out on NexusWa, never deleted, so the next
-        // connect for the same center hits name_taken — and should reuse that instance
+        // An unlink deletes its instance only best-effort (NexusWa can refuse), so the next
+        // connect for the same center can hit name_taken — and should reuse that instance
         // when the engine can still bring it up.
         var handler = new SequenceHandler(
             Json(HttpStatusCode.Conflict, """{"code":"instances.name_taken"}"""),
@@ -250,6 +250,27 @@ public class NexusWaClientTests
     {
         var handler = new SequenceHandler(Json(HttpStatusCode.Forbidden, """{"code":"instances.quota_exceeded"}"""));
         Assert.Null(await Build(handler).CreateInstanceAsync("nour-center"));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task DeleteInstance_SendsDeleteToTheInstancePath_AndReportsSuccess()
+    {
+        var handler = new SequenceHandler(new HttpResponseMessage(HttpStatusCode.NoContent));
+        Assert.True(await Build(handler).DeleteInstanceAsync("inst-7"));
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.EndsWith("/v1/instances/inst-7", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.Equal("nwa_live_key_secret", Assert.Single(request.Headers.GetValues("X-Api-Key")));
+    }
+
+    [Fact]
+    public async Task DeleteInstance_WhenTheInstanceIsAlreadyGone_CountsAsSuccess()
+    {
+        // 404 is the outcome an unlink wanted: nothing left on the platform to clean up.
+        var handler = new SequenceHandler(Json(HttpStatusCode.NotFound, """{"code":"instances.not_found"}"""));
+        Assert.True(await Build(handler).DeleteInstanceAsync("inst-7"));
         Assert.Single(handler.Requests);
     }
 
