@@ -194,7 +194,7 @@ public class ExamAttemptServiceTests : IDisposable
         ]));
 
         var alert = Assert.Single(_notifications.GradeAlerts);
-        Assert.Equal((_student.Id, _exam.Title, 3m, 10m), alert);
+        Assert.Equal((_student.Id, _exam.Title, 3m, 10m, false), alert);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ManualGrading_FinalGradeNotifiesParentsOnce()
+    public async Task ManualGrading_FinalGradeNotifiesParents()
     {
         await _service.StartAsync(_exam.Id);
         var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
@@ -220,11 +220,74 @@ public class ExamAttemptServiceTests : IDisposable
 
         await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
         var alert = Assert.Single(_notifications.GradeAlerts);
-        Assert.Equal((_student.Id, _exam.Title, 6m, 10m), alert);
+        Assert.Equal((_student.Id, _exam.Title, 6m, 10m, false), alert);
+    }
 
-        // Regrading an already-final attempt must not re-notify.
-        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(5, null));
+    [Fact]
+    public async Task ManualGrading_PartialProgress_DoesNotNotifyUntilFinal()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_shortAnswer.Id, "some answer", null), // auto-graded wrong → 0
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)        // manual, pending
+        ]));
+
+        // Teacher overrides the auto-graded short answer while the essay is still pending.
+        await _service.GradeAnswerAsync(submitted.AttemptId, _shortAnswer.Id, new GradeAnswerRequest(1, null));
+        Assert.Empty(_notifications.GradeAlerts); // attempt is not final yet
+
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+        var alert = Assert.Single(_notifications.GradeAlerts);
+        Assert.Equal((_student.Id, _exam.Title, 5m, 10m, false), alert);
+    }
+
+    [Fact]
+    public async Task Regrade_ChangedScore_NotifiesParentsAgainAsUpdate()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),   // +2
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)   // manual
+        ]));
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+
+        // Teacher reviews the essay again and corrects the score → parents get the new grade.
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(5, "Rechecked"));
+
+        Assert.Equal(2, _notifications.GradeAlerts.Count);
+        Assert.Equal((_student.Id, _exam.Title, 7m, 10m, true), _notifications.GradeAlerts[^1]);
+    }
+
+    [Fact]
+    public async Task Regrade_SameScore_DoesNotNotifyParentsAgain()
+    {
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)
+        ]));
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+
+        // Only the comment changed — nothing new to tell the parents.
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, "Well done"));
+
         Assert.Single(_notifications.GradeAlerts);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_Regrade_DoesNotNotifyParents()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_essay.Id, "Long answer", null)
+        ]));
+
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(4, null));
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(5, null));
+
+        Assert.Empty(_notifications.GradeAlerts);
     }
 
     [Fact]
