@@ -90,10 +90,13 @@ public sealed class WhatsAppSettingsService(
         var tenant = await RequireTenantAsync(ct);
         if (tenant.WhatsAppGateway == TenantWhatsAppGateway.NexusWa)
         {
-            // Unlink on the platform, then forget the id locally. The WaPilot columns are
-            // untouched either way — flipping the flag back must restore the old link.
+            // Delete the instance on the platform so unlinks stop piling up instances there,
+            // then forget the id locally. Best-effort: a refused delete still clears the id
+            // (the teacher is never stuck) and the next connect provisions afresh. The
+            // WaPilot columns are untouched either way — flipping the flag back must restore
+            // the old link.
             if (!string.IsNullOrWhiteSpace(tenant.NexusWaInstanceId))
-                await nexusWa.LogoutInstanceAsync(tenant.NexusWaInstanceId, ct);
+                await nexusWa.DeleteInstanceAsync(tenant.NexusWaInstanceId, ct);
             tenant.NexusWaInstanceId = null;
             await unitOfWork.SaveChangesAsync(ct);
             return;
