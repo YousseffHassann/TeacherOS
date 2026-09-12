@@ -84,9 +84,9 @@ public sealed class NexusWaClient(
     }
 
     /// <summary>Returns the id of a usable instance for this center, creating one when
-    /// needed. Names are unique per NexusWa tenant and an unlinked instance is only logged
-    /// out, never deleted (NexusWa cannot delete one that has conversations), so a plain
-    /// create after an unlink answers <c>instances.name_taken</c>. The existing instance is
+    /// needed. Names are unique per NexusWa tenant and an unlink deletes its instance only
+    /// best-effort (NexusWa can refuse to delete one that has conversations), so a plain
+    /// create after an unlink can still answer <c>instances.name_taken</c>. The existing instance is
     /// adopted when the engine can still start it; when it cannot (NexusWa's logout leaves
     /// the engine-side session gone and its start never re-creates it — a dead row), a fresh
     /// instance is created under a suffixed name instead, so the teacher still gets a QR.</summary>
@@ -273,6 +273,29 @@ public sealed class NexusWaClient(
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "NexusWa instance {Instance} logout failed", instanceId);
+            return false;
+        }
+    }
+
+    public async Task<bool> DeleteInstanceAsync(string instanceId, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return false;
+        try
+        {
+            using var request = Request(
+                HttpMethod.Delete, $"v1/instances/{Uri.EscapeDataString(instanceId)}",
+                Guid.NewGuid().ToString());
+            using var response = await Client().SendAsync(request, ct);
+            // Already gone is the outcome an unlink wanted: nothing left to clean up.
+            if (response.StatusCode == HttpStatusCode.NotFound) return true;
+            if (!response.IsSuccessStatusCode)
+                logger.LogWarning("NexusWa instance {Instance} delete returned {Status}",
+                    instanceId, (int)response.StatusCode);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "NexusWa instance {Instance} delete failed", instanceId);
             return false;
         }
     }

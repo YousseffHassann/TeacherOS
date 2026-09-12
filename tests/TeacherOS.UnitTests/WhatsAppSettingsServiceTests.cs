@@ -15,6 +15,8 @@ public class WhatsAppSettingsServiceTests : IDisposable
         public List<string> Created { get; } = [];
         public List<string> Started { get; } = [];
         public List<string> LoggedOut { get; } = [];
+        public List<string> Deleted { get; } = [];
+        public bool DeleteSucceeds { get; set; } = true;
         public WhatsAppInstanceState State { get; set; } = new("notAuthorized", "UVI=", null);
 
         public Task<string?> CreateInstanceAsync(string name, CancellationToken ct = default)
@@ -36,6 +38,12 @@ public class WhatsAppSettingsServiceTests : IDisposable
         {
             LoggedOut.Add(instanceId);
             return Task.FromResult(true);
+        }
+
+        public Task<bool> DeleteInstanceAsync(string instanceId, CancellationToken ct = default)
+        {
+            Deleted.Add(instanceId);
+            return Task.FromResult(DeleteSucceeds);
         }
     }
 
@@ -126,7 +134,7 @@ public class WhatsAppSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task FlagOn_Clear_LogsOut_ButNeverTouchesTheWaPilotColumns()
+    public async Task FlagOn_Clear_DeletesTheInstance_ButNeverTouchesTheWaPilotColumns()
     {
         _tenant.WhatsAppGateway = TenantWhatsAppGateway.NexusWa;
         _tenant.NexusWaInstanceId = "nwi-1";
@@ -136,11 +144,28 @@ public class WhatsAppSettingsServiceTests : IDisposable
 
         await _service.ClearAsync();
 
-        Assert.Equal("nwi-1", Assert.Single(_nexusWa.LoggedOut));
+        // Deleted, not merely logged out: otherwise every reconnect leaves one more instance behind.
+        Assert.Equal("nwi-1", Assert.Single(_nexusWa.Deleted));
+        Assert.Empty(_nexusWa.LoggedOut);
         Assert.Null(_tenant.NexusWaInstanceId);
         // Flipping the flag back must restore the old link untouched.
         Assert.Equal("classic-inst", _tenant.WhatsAppIdInstance);
         Assert.Equal("classic-token", _tenant.WhatsAppApiToken);
+    }
+
+    [Fact]
+    public async Task FlagOn_Clear_StillForgetsTheId_WhenThePlatformRefusesToDelete()
+    {
+        _tenant.WhatsAppGateway = TenantWhatsAppGateway.NexusWa;
+        _tenant.NexusWaInstanceId = "nwi-1";
+        _db.Context.SaveChanges();
+        _nexusWa.DeleteSucceeds = false;
+
+        await _service.ClearAsync();
+
+        // Best-effort: the teacher is never stuck on a link the platform won't drop.
+        Assert.Equal("nwi-1", Assert.Single(_nexusWa.Deleted));
+        Assert.Null(_tenant.NexusWaInstanceId);
     }
 
     // --- the teacher's own gateway choice ---
@@ -186,6 +211,7 @@ public class WhatsAppSettingsServiceTests : IDisposable
         Assert.Equal("classic-token", _tenant.WhatsAppApiToken);
         Assert.Equal("nwi-1", _tenant.NexusWaInstanceId); // and the NexusWa link waits for a switch back
         Assert.Empty(_nexusWa.LoggedOut); // switching is not unlinking
+        Assert.Empty(_nexusWa.Deleted);
     }
 
     public void Dispose() => _db.Dispose();
