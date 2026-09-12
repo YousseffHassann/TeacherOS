@@ -32,6 +32,9 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.NexusWaInstanceId).HasMaxLength(100);
         b.Property(x => x.LogoStoragePath).HasMaxLength(500);
         b.Property(x => x.LogoContentType).HasMaxLength(50);
+        b.Property(x => x.BrandAccentColor).HasMaxLength(9);
+        b.Property(x => x.BrandTagline).HasMaxLength(200);
+        b.Property(x => x.BrandTaglineAr).HasMaxLength(200);
         b.Property(x => x.MonthlyPriceEgp).HasPrecision(12, 2);
         b.HasIndex(x => x.Slug).IsUnique();
         // One NexusWa instance belongs to exactly one center — the send path resolves the
@@ -265,6 +268,8 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.Property(x => x.Description).HasMaxLength(4000);
         b.Property(x => x.Summary).HasMaxLength(4000);
         b.Property(x => x.Topic).HasMaxLength(200);
+        b.Property(x => x.PosterStoragePath).HasMaxLength(500);
+        b.Property(x => x.PosterContentType).HasMaxLength(50);
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => x.CourseId);
         b.HasIndex(x => x.GroupId);

@@ -133,6 +133,27 @@ once a month; the scan enforces fees). The center logo lives in private storage
 extension **and** magic bytes (`ImageSignature`; SVG excluded), and is embedded in the
 sheet DTO as a `data:` URL so the print page needs no per-card image requests.
 
+### Center identity & lesson posters
+
+`Tenant.BrandAccentColor` (`#rrggbb`), `BrandTagline`/`BrandTaglineAr` and the existing logo
+form the portal identity. `CenterBrandingService.GetPortalAsync` serves it to every role of
+the center at `GET /api/v1/portal/branding`; `UpdateIdentityAsync` validates the hex and the
+tagline length. `Lesson.PosterStoragePath`/`PosterContentType` hold the optional cover
+(`LessonPosterService`: extension whitelist + magic bytes via `ImageSignature`, 3 MB cap,
+storage category `lesson-posters`, the old file deleted only after the replacement commits).
+
+Both images render in plain `<img>` tags, so they follow the exam-figure model — an
+`[AllowAnonymous]` endpoint authorized by an HMAC stream token bound to the owner id and the
+user (`GET /api/v1/lessons/{id}/poster?token=`, `GET /api/v1/portal/branding/{tenantId}/logo?token=`).
+`SignedImageUrls` adds two image-specific twists: the token expiry is aligned to the UTC day
+boundary (24–48 h), so every URL issued during one day is byte-identical and
+`Cache-Control: private, max-age=86400` actually hits; and a `v=` tag hashed from the stored
+path busts the cache when the file is replaced. Posters are deliberately not gated like
+resources: a locked lesson still shows its cover (blurred client-side) — that is the teaser.
+The SPA derives the whole `--brand*` token family from the accent (`core/brand-accent.ts`,
+tuned per theme) and paints it on the portal shell element; lessons without a poster get a
+deterministic generated cover (`app-lesson-cover`: accent → hashed-hue gradient + monogram).
+
 ### Protected lesson content (videos, PDFs)
 
 Server-side rules (in `LessonResourceService` / `LocalFileStorage`):

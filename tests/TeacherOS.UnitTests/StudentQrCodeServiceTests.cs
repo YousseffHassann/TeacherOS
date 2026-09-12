@@ -48,7 +48,7 @@ public class StudentQrCodeServiceTests : IDisposable
                 new FakeCurrentUser { TenantId = _tenantId }, _clock,
                 new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
         _branding = new CenterBrandingService(
-            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, _storage, _db.UnitOfWork);
+            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, _storage, new FakeStreamTokenService(), TestImageUrls.Create(), _db.UnitOfWork);
         _service = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
             new QrCoderImageGenerator(), _payments, _branding, _clock);

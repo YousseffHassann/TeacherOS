@@ -12,6 +12,7 @@ namespace TeacherOS.Api.Controllers;
 public sealed class LessonsController(
     ILessonService lessonService,
     ILessonResourceService resourceService,
+    ILessonPosterService posterService,
     ILessonCommentService commentService,
     ILessonWatchService watchService) : ControllerBase
 {
@@ -52,6 +53,42 @@ public sealed class LessonsController(
     {
         await lessonService.DeleteAsync(lessonId, ct);
         return NoContent();
+    }
+
+    // --- Poster (cover image) ---
+
+    /// <summary>Replaces the lesson's cover image (multipart: file). PNG, JPG or WebP up to 3 MB.</summary>
+    [HttpPut("{lessonId:guid}/poster")]
+    [Authorize(Roles = Staff)]
+    [RequestSizeLimit(4_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 4_000_000)]
+    public async Task<ActionResult<LessonPosterDto>> UploadPoster(Guid lessonId, IFormFile file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            throw new ConflictException(ValidationMessages.L(
+                "Attach an image to upload.", "أرفق صورة للرفع."));
+
+        await using var stream = file.OpenReadStream();
+        var upload = new FileUpload(stream, file.FileName, file.ContentType, file.Length);
+        return Ok(await posterService.UploadAsync(lessonId, upload, ct));
+    }
+
+    [HttpDelete("{lessonId:guid}/poster")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<LessonPosterDto>> RemovePoster(Guid lessonId, CancellationToken ct) =>
+        Ok(await posterService.RemoveAsync(lessonId, ct));
+
+    /// <summary>
+    /// Serves the poster authorized by its signed token (img elements cannot send JWTs).
+    /// Cacheable per user for a day — the URL changes whenever the poster is replaced.
+    /// </summary>
+    [HttpGet("{lessonId:guid}/poster")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Poster(Guid lessonId, [FromQuery] string token, CancellationToken ct)
+    {
+        var image = await posterService.OpenAsync(lessonId, token, ct);
+        Response.Headers.CacheControl = $"private, max-age={SignedImageUrls.CacheSeconds}";
+        return PhysicalFile(image.PhysicalPath, image.ContentType);
     }
 
     // --- Protected resources ---

@@ -20,6 +20,15 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     /// but cannot post comments or replies. Staff keep posting so they can leave a closing note.
     /// </summary>
     public bool CommentsClosed { get; set; }
+    /// <summary>
+    /// Optional cover image for the student's lesson cards and page header. A private-storage
+    /// path (random name), never a public URL: the SPA gets a short-lived signed URL per user,
+    /// like every other stored image. Null = the portal draws a generated cover instead.
+    /// </summary>
+    public string? PosterStoragePath { get; set; }
+    /// <summary>Trusted content type of <see cref="PosterStoragePath"/>, derived from the
+    /// validated extension at upload — never the client's header.</summary>
+    public string? PosterContentType { get; set; }
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }
