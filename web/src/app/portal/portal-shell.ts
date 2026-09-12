@@ -1,21 +1,26 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
-import { Brand } from '../core/brand';
+import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { NotificationUnread } from '../core/notification-unread';
 import { ThemeService } from '../core/theme';
+import { CenterIdentityBadge } from './center-identity-badge';
 
-/** Student portal layout: lighter chrome than the teacher app, same i18n/RTL. */
+/**
+ * Student portal layout: lighter chrome than the teacher app, same i18n/RTL — and it wears the
+ * center's identity: the teacher's logo and name in the top bar, and the accent colour painted
+ * as `--brand*` tokens on this element so every page inside follows it.
+ */
 @Component({
   selector: 'app-portal-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, Brand],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, CenterIdentityBadge],
   template: `
     <div class="pshell">
       <header class="topbar no-print">
-        <a class="logo" routerLink="/portal" aria-label="Muthabr"><app-brand size="sm" /></a>
+        <a class="logo" routerLink="/portal" [attr.aria-label]="'sportal.home' | t"><app-center-identity /></a>
         <nav>
           <a routerLink="/portal" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active">{{ 'sportal.home' | t }}</a>
           <a routerLink="/portal/lessons" routerLinkActive="active">{{ 'sportal.myLessons' | t }}</a>
@@ -102,6 +107,8 @@ export class PortalShell {
   protected readonly chatUnread = inject(ChatUnread);
   protected readonly notifUnread = inject(NotificationUnread);
   private readonly api = inject(StudentPortalApi);
+  private readonly identity = inject(CenterIdentity);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** True for online-only students, who have no QR pass to show. */
   protected readonly onlineOnly = signal(false);
@@ -110,5 +117,7 @@ export class PortalShell {
     this.chatUnread.init();
     this.notifUnread.init();
     this.api.me().subscribe((profile) => this.onlineOnly.set(profile.isOnlineOnly));
+    this.identity.refresh();
+    effect(() => this.identity.applyTo(this.host.nativeElement, this.identity.tokens()));
   }
 }

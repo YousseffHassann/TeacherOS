@@ -1,18 +1,55 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { ArenaApi } from '../core/arena.api';
 import { StudentXp } from '../core/arena.models';
+import { CenterIdentity } from '../core/center-identity';
 import { I18n, TPipe } from '../core/i18n';
-import { StudentDashboard } from '../core/models';
+import { LessonListItem, StudentDashboard } from '../core/models';
+import { LessonCover } from '../features/lessons/lesson-cover';
+import { CenterIdentityBadge } from './center-identity-badge';
 
+/**
+ * Student home. Opens with the center's own hero — logo, name, tagline, a welcome — and the
+ * one thing to do next: the newest lesson with unwatched videos (or the newest open lesson)
+ * as a poster card, so a student lands on "continue" rather than on a wall of numbers.
+ */
 @Component({
   selector: 'app-portal-home',
-  imports: [RouterLink, TPipe, DecimalPipe],
+  imports: [RouterLink, TPipe, DecimalPipe, LessonCover, CenterIdentityBadge],
   template: `
     @if (data(); as d) {
-      <h1>{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} 👋</h1>
+      <section class="hero card" [class.with-lesson]="!!d.continueLesson">
+        <div class="hero-brand">
+          <app-center-identity size="lg" />
+          @if (tagline(); as line) {
+            <p class="tagline">{{ line }}</p>
+          }
+          <h1 class="welcome">{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} 👋</h1>
+        </div>
+        @if (d.continueLesson; as c) {
+          <a class="continue" [routerLink]="['/portal/lessons', c.id]">
+            <app-lesson-cover [posterUrl]="c.posterUrl" [title]="c.title" [seed]="c.id" [kicker]="c.courseTitle">
+              @if (c.isNew) {
+                <span class="ribbon">{{ 'lessons.newBadge' | t }}</span>
+              }
+              @if (c.videoCount) {
+                <span class="bar"><span class="fill" [style.width.%]="progress(c)"></span></span>
+              }
+            </app-lesson-cover>
+            <div class="continue-body">
+              <div class="eyebrow">{{ (c.watchedVideoCount ? 'sportal.continueLearning' : 'sportal.startLearning') | t }}</div>
+              <div class="c-title">{{ c.title }}</div>
+              <div class="muted small">
+                {{ c.courseTitle }}
+                @if (c.videoCount) { · 🎬 {{ c.watchedVideoCount }}/{{ c.videoCount }} }
+              </div>
+              <span class="btn c-btn">{{ (c.watchedVideoCount ? 'sportal.continue' : 'sportal.open') | t }}</span>
+            </div>
+          </a>
+        }
+      </section>
 
       @if (d.canPayOnline && d.outstandingBalance > 0) {
         <a class="card pay-cta" routerLink="/portal/pay">
@@ -57,6 +94,35 @@ import { StudentDashboard } from '../core/models';
     }
   `,
   styles: `
+    .hero {
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.4rem; align-items: center;
+      background: linear-gradient(135deg, var(--brand-soft), transparent 55%), var(--card);
+      border-color: var(--brand-ring); padding: 1.4rem;
+    }
+    .hero.with-lesson { grid-template-columns: minmax(0, 1fr) minmax(250px, 340px); }
+    .hero-brand { display: grid; gap: 0.45rem; min-width: 0; }
+    .tagline { margin: 0; color: var(--ink-soft); font-size: 1rem; }
+    .welcome { margin: 0.5rem 0 0; font-size: 1.3rem; }
+    .continue {
+      display: block; color: inherit; border-radius: 12px; overflow: hidden; background: var(--card);
+      border: 1px solid var(--line); box-shadow: var(--shadow-1);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .continue:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); border-color: var(--brand); }
+    .continue-body { padding: 0.8rem 0.95rem 0.95rem; display: grid; gap: 0.2rem; }
+    .eyebrow { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brand); }
+    :host-context(html[lang='ar']) .eyebrow { letter-spacing: 0; text-transform: none; }
+    .c-title { font-weight: 750; font-size: 1.05rem; }
+    .small { font-size: 0.82rem; }
+    .c-btn { margin-top: 0.45rem; justify-self: start; padding: 0.4rem 0.95rem; font-size: 0.85rem; }
+    .ribbon {
+      position: absolute; top: 0.6rem; inset-inline-start: 0.6rem; background: var(--brand); color: var(--on-brand);
+      font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 0.18rem 0.5rem; border-radius: 6px;
+    }
+    :host-context(html[lang='ar']) .ribbon { letter-spacing: 0; text-transform: none; }
+    .bar { position: absolute; inset-inline: 0; bottom: 0; height: 5px; background: rgba(255, 255, 255, 0.35); }
+    .fill { display: block; height: 100%; background: var(--brand); }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1rem; margin-top: 1.2rem; }
     a.stat { color: inherit; display: block; }
     a.stat:hover { border-color: var(--brand); }
@@ -67,17 +133,31 @@ import { StudentDashboard } from '../core/models';
     .cta-amount { font-size: 1.6rem; font-weight: 800; }
     .stat.arena { border-color: var(--brand); background: var(--brand-soft); }
     .xp-unit { font-size: 0.9rem; font-weight: 700; color: var(--ink-soft); }
+    @media (max-width: 720px) { .hero.with-lesson { grid-template-columns: 1fr; } }
   `,
 })
 export class PortalHomePage {
   private readonly api = inject(StudentPortalApi);
+  private readonly identity = inject(CenterIdentity);
   protected readonly i18n = inject(I18n);
   protected readonly data = signal<StudentDashboard | null>(null);
   private readonly arenaApi = inject(ArenaApi);
   protected readonly xp = signal<StudentXp | null>(null);
 
+  /** The tagline in the current language, falling back to the other one. */
+  protected readonly tagline = computed(() => {
+    const b = this.identity.branding();
+    if (!b) return null;
+    return this.i18n.lang() === 'ar' ? b.taglineAr || b.tagline : b.tagline || b.taglineAr;
+  });
+
   constructor() {
     this.api.dashboard().subscribe((d) => this.data.set(d));
     this.arenaApi.myXp().subscribe({ next: (x) => this.xp.set(x), error: () => this.xp.set(null) });
+  }
+
+  protected progress(lesson: LessonListItem): number {
+    const total = lesson.videoCount ?? 0;
+    return total > 0 ? Math.round((100 * (lesson.watchedVideoCount ?? 0)) / total) : 0;
   }
 }

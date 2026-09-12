@@ -7,12 +7,18 @@ import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
 import { ApiProblem, Lesson, LessonListItem, LessonResource, ResourceWatch } from '../core/models';
 import { LessonComments } from '../features/lessons/lesson-comments';
+import { LessonCover } from '../features/lessons/lesson-cover';
 import { LinkEmbed } from '../features/lessons/link-embed';
 import { ProtectedPlayer } from '../features/lessons/protected-player';
 
+/**
+ * The student's lessons as poster cards: the teacher's poster (or a generated cover) on top,
+ * a "new" ribbon for the last week's lessons, a progress bar for videos, and — for locked
+ * lessons — the same cover blurred behind a lock, so what comes next is a teaser, not a hole.
+ */
 @Component({
   selector: 'app-portal-lessons',
-  imports: [RouterLink, DatePipe, TPipe],
+  imports: [RouterLink, DatePipe, TPipe, LessonCover],
   template: `
     <h1>{{ 'sportal.myLessons' | t }}</h1>
     @if (lessons(); as list) {
@@ -20,48 +26,73 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
         @for (lesson of list; track lesson.id) {
           @if (lesson.isLocked) {
             <div class="card lesson locked">
-              <h3>🔒 {{ lesson.title }}</h3>
-              <p class="muted">
-                {{ lesson.courseTitle }}
-                @if (lesson.topic) { · {{ lesson.topic }} }
-              </p>
-              @if (lesson.lockKind === 'Payment') {
-                <p class="muted small">{{ 'sportal.lockedByPaymentHint' | t }}</p>
-                <a class="btn btn-small" routerLink="/portal/pay">{{ 'sportal.payToUnlock' | t }}</a>
-              } @else if (lesson.lockKind === 'Videos') {
+              <app-lesson-cover
+                [posterUrl]="lesson.posterUrl"
+                [title]="lesson.title"
+                [seed]="lesson.id"
+                [kicker]="lesson.courseTitle"
+                [locked]="true"
+              >
+                @if (lesson.isNew) {
+                  <span class="ribbon">{{ 'lessons.newBadge' | t }}</span>
+                }
+              </app-lesson-cover>
+              <div class="body">
+                <h3>{{ lesson.title }}</h3>
                 <p class="muted small">
-                  {{ 'sportal.lockedByVideosHint' | t }} <strong>{{ lesson.lockedByLessonTitle }}</strong>
+                  <span class="course-chip">{{ lesson.courseTitle }}</span>
+                  @if (lesson.topic) { {{ lesson.topic }} }
                 </p>
-                <a class="btn btn-outline btn-small" [routerLink]="['/portal/lessons', lesson.lockedByLessonId]">
-                  {{ 'sportal.goToLesson' | t }}
-                </a>
-              } @else {
-                <p class="muted small">
-                  {{ 'sportal.lockedHint' | t }} <strong>{{ lesson.lockedByExamTitle }}</strong>
-                </p>
-                <a class="btn btn-outline btn-small" routerLink="/portal/exams">{{ 'sportal.goToQuiz' | t }}</a>
-              }
+                @if (lesson.lockKind === 'Payment') {
+                  <p class="muted small">{{ 'sportal.lockedByPaymentHint' | t }}</p>
+                  <a class="btn btn-small" routerLink="/portal/pay">{{ 'sportal.payToUnlock' | t }}</a>
+                } @else if (lesson.lockKind === 'Videos') {
+                  <p class="muted small">
+                    {{ 'sportal.lockedByVideosHint' | t }} <strong>{{ lesson.lockedByLessonTitle }}</strong>
+                  </p>
+                  <a class="btn btn-outline btn-small" [routerLink]="['/portal/lessons', lesson.lockedByLessonId]">
+                    {{ 'sportal.goToLesson' | t }}
+                  </a>
+                } @else {
+                  <p class="muted small">
+                    {{ 'sportal.lockedHint' | t }} <strong>{{ lesson.lockedByExamTitle }}</strong>
+                  </p>
+                  <a class="btn btn-outline btn-small" routerLink="/portal/exams">{{ 'sportal.goToQuiz' | t }}</a>
+                }
+              </div>
             </div>
           } @else {
             <a class="card lesson" [routerLink]="['/portal/lessons', lesson.id]">
-              <h3>{{ lesson.title }}</h3>
-              <p class="muted">
-                {{ lesson.courseTitle }}
-                @if (lesson.topic) { · {{ lesson.topic }} }
-              </p>
-              <p class="muted small">
-                @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
-                {{ lesson.resourceCount }} 📎
+              <app-lesson-cover [posterUrl]="lesson.posterUrl" [title]="lesson.title" [seed]="lesson.id" [kicker]="lesson.courseTitle">
+                @if (lesson.isNew) {
+                  <span class="ribbon">{{ 'lessons.newBadge' | t }}</span>
+                }
                 @if (lesson.videoCount) {
-                  · <span [class.all-watched]="lesson.watchedVideoCount === lesson.videoCount">
-                    🎬 {{ lesson.watchedVideoCount }}/{{ lesson.videoCount }} {{ 'lessons.videosWatched' | t }}
+                  <span class="bar" [class.done]="lesson.watchedVideoCount === lesson.videoCount">
+                    <span class="fill" [style.width.%]="progress(lesson)"></span>
                   </span>
                 }
-              </p>
+              </app-lesson-cover>
+              <div class="body">
+                <h3>{{ lesson.title }}</h3>
+                <p class="muted small">
+                  <span class="course-chip">{{ lesson.courseTitle }}</span>
+                  @if (lesson.topic) { {{ lesson.topic }} }
+                </p>
+                <p class="muted small meta">
+                  @if (lesson.lessonDateUtc) { {{ lesson.lessonDateUtc | date: 'mediumDate' }} · }
+                  {{ lesson.resourceCount }} 📎
+                  @if (lesson.videoCount) {
+                    · <span [class.all-watched]="lesson.watchedVideoCount === lesson.videoCount">
+                      🎬 {{ lesson.watchedVideoCount }}/{{ lesson.videoCount }} {{ 'lessons.videosWatched' | t }}
+                    </span>
+                  }
+                </p>
+              </div>
             </a>
           }
         } @empty {
-          <p class="muted">{{ 'lessons.empty' | t }}</p>
+          <p class="muted">{{ 'sportal.noLessonsYet' | t }}</p>
         }
       </div>
     } @else {
@@ -69,14 +100,33 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
     }
   `,
   styles: `
-    .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; margin-top: 1rem; }
-    .lesson { color: inherit; display: block; }
-    .lesson:hover { border-color: var(--brand); }
-    .lesson h3 { margin-bottom: 0.3rem; }
+    .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .lesson {
+      color: inherit; display: flex; flex-direction: column; padding: 0; overflow: hidden;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    a.lesson:hover { border-color: var(--brand); transform: translateY(-2px); }
+    .body { padding: 0.8rem 0.95rem 0.95rem; display: grid; gap: 0.3rem; align-content: start; }
+    .body h3 { margin: 0; font-size: 1.02rem; }
+    .body p { margin: 0; }
     .small { font-size: 0.82rem; }
-    .locked { opacity: 0.8; border-style: dashed; }
-    .locked:hover { border-color: var(--line); }
-    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
+    .meta { margin-top: 0.15rem; }
+    .course-chip {
+      display: inline-block; font-size: 0.72rem; font-weight: 700; color: var(--brand);
+      background: var(--brand-soft); padding: 0.1rem 0.5rem; border-radius: 6px; margin-inline-end: 0.3rem;
+    }
+    .locked { border-style: dashed; }
+    .locked .body h3 { color: var(--ink-soft); }
+    .ribbon {
+      position: absolute; top: 0.6rem; inset-inline-start: 0.6rem; background: var(--brand); color: var(--on-brand);
+      font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 0.18rem 0.5rem; border-radius: 6px; z-index: 1;
+    }
+    :host-context(html[lang='ar']) .ribbon { letter-spacing: 0; text-transform: none; }
+    .bar { position: absolute; inset-inline: 0; bottom: 0; height: 5px; background: rgba(255, 255, 255, 0.35); }
+    .fill { display: block; height: 100%; background: var(--brand); }
+    .bar.done .fill { background: var(--ok, #1a7f37); }
+    .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; justify-self: start; }
     .all-watched { color: var(--ok, #1a7f37); font-weight: 600; }
   `,
 })
@@ -87,19 +137,27 @@ export class PortalLessonsPage {
   constructor() {
     this.api.lessons().subscribe((list) => this.lessons.set(list));
   }
+
+  protected progress(lesson: LessonListItem): number {
+    const total = lesson.videoCount ?? 0;
+    return total > 0 ? Math.round((100 * (lesson.watchedVideoCount ?? 0)) / total) : 0;
+  }
 }
 
 @Component({
   selector: 'app-portal-lesson-view',
-  imports: [RouterLink, TPipe, ProtectedPlayer, LinkEmbed, LessonComments],
+  imports: [RouterLink, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonCover],
   template: `
     @if (lesson(); as l) {
-      <div class="page-head">
-        <div>
-          <h1>{{ l.title }}</h1>
-          <p class="muted">{{ l.courseTitle }} @if (l.topic) { · {{ l.topic }} }</p>
+      <div class="hero card">
+        <app-lesson-cover [posterUrl]="l.posterUrl" [title]="l.title" [seed]="l.id" [kicker]="l.courseTitle" ratio="3 / 1" />
+        <div class="hero-scrim">
+          <div class="hero-text">
+            <span class="hero-chip">{{ l.courseTitle }}@if (l.topic) { · {{ l.topic }} }</span>
+            <h1>{{ l.title }}</h1>
+          </div>
+          <a class="btn btn-outline back" routerLink="/portal/lessons">{{ 'common.back' | t }}</a>
         </div>
-        <a class="btn btn-outline" routerLink="/portal/lessons">{{ 'common.back' | t }}</a>
       </div>
 
       @if (l.summary) {
@@ -168,6 +226,20 @@ export class PortalLessonsPage {
     }
   `,
   styles: `
+    .hero { position: relative; padding: 0; overflow: hidden; margin-bottom: 1rem; }
+    .hero-scrim {
+      position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem;
+      padding: 1rem 1.2rem; color: #fff;
+      background: linear-gradient(180deg, rgba(8, 12, 24, 0) 25%, rgba(8, 12, 24, 0.8) 100%);
+    }
+    .hero-text { min-width: 0; }
+    .hero h1 { color: #fff; margin: 0.25rem 0 0; font-size: clamp(1.15rem, 3.5vw, 1.7rem); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); }
+    .hero-chip {
+      display: inline-block; font-size: 0.72rem; font-weight: 700; color: #fff;
+      background: rgba(255, 255, 255, 0.2); padding: 0.12rem 0.55rem; border-radius: 6px; backdrop-filter: blur(4px);
+    }
+    .back { color: #fff; border-color: rgba(255, 255, 255, 0.65); flex-shrink: 0; }
+    .back:hover { background: rgba(255, 255, 255, 0.15); }
     .section { margin-bottom: 1rem; white-space: pre-wrap; }
     .resource-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
     .resource-row:last-of-type { border-bottom: 0; }
