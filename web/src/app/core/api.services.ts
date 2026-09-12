@@ -21,6 +21,7 @@ import {
   ExamListItem,
   ExamResults,
   GroupReport,
+  LessonPoster,
   MyAssignment,
   MyExam,
   MyNotification,
@@ -31,6 +32,7 @@ import {
   PaymentStatusInfo,
   PaymobEnvironment,
   PaymobSettings,
+  PortalBranding,
   SavePaymobSettings,
   PaymentTransactionInfo,
   PortalAccount,
@@ -82,6 +84,7 @@ import {
   KnowledgeDocumentInfo,
   TeacherDashboard,
   TeacherStatistics,
+  UpdateCenterIdentity,
   WhatsAppSettings, WhatsAppGateway,
   DocumentUpload,
   QuestionSummary,
@@ -553,6 +556,17 @@ export class LessonsApi {
   markWatched(resourceId: string, studentId: string): Observable<void> {
     return this.http.post<void>(`${this.base}/resources/${resourceId}/watch/${studentId}/mark-watched`, {});
   }
+
+  /** Replaces the lesson's cover image (PNG/JPG/WebP up to 3 MB). Staff only. */
+  uploadPoster(lessonId: string, file: File): Observable<LessonPoster> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.put<LessonPoster>(`${this.base}/${lessonId}/poster`, form);
+  }
+
+  removePoster(lessonId: string): Observable<LessonPoster> {
+    return this.http.delete<LessonPoster>(`${this.base}/${lessonId}/poster`);
+  }
 }
 
 export interface AssignmentPayload {
@@ -754,6 +768,21 @@ export class BrandingApi {
 
   removeLogo(): Observable<CenterBranding> {
     return this.http.delete<CenterBranding>(`${this.base}/logo`);
+  }
+
+  /** Portal accent colour (blank = default) and bilingual tagline. */
+  updateIdentity(request: UpdateCenterIdentity): Observable<CenterBranding> {
+    return this.http.put<CenterBranding>(`${this.base}/identity`, request);
+  }
+}
+
+/** The center identity the portals wear — read by the student and family shells. */
+@Injectable({ providedIn: 'root' })
+export class PortalBrandingApi {
+  private readonly http = inject(HttpClient);
+
+  get(): Observable<PortalBranding> {
+    return this.http.get<PortalBranding>(`${environment.apiUrl}/portal/branding`);
   }
 }
 

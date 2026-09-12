@@ -24,7 +24,10 @@ public sealed record StudentDashboardDto(
     StudentAttendanceSummaryDto Attendance,
     decimal OutstandingBalance,
     string CurrencyCode,
-    bool CanPayOnline);
+    bool CanPayOnline,
+    // The lesson to put front and centre on the home page: the newest one with videos still
+    // unwatched, else the newest one the student can open. Null when nothing is open yet.
+    LessonListItemDto? ContinueLesson = null);
 
 public sealed record MyAssignmentDto(
     Guid Id, string Title, string CourseTitle, string? Instructions,
@@ -86,8 +89,12 @@ public sealed class StudentPortalQueries(
     IPaymentService payments,
     IPaymobConfigService paymobConfig,
     ILessonGateService lessonGates,
+    ISignedImageUrls imageUrls,
     IClock clock) : IStudentPortalQueries
 {
+    /// <summary>A lesson counts as "new" on the cards for this long after it was created.</summary>
+    private static readonly TimeSpan NewBadgeWindow = TimeSpan.FromDays(7);
+
     public async Task<StudentPortalProfileDto> GetMyProfileAsync(CancellationToken ct = default)
     {
         var student = await RequireStudentAsync(ct);
@@ -99,7 +106,11 @@ public sealed class StudentPortalQueries(
         var student = await RequireStudentAsync(ct);
         var myAssignments = await GetMyAssignmentsAsync(ct);
         var myExams = await GetMyExamsAsync(ct);
-        var lessonsCount = (await GetMyLessonsAsync(ct)).Count;
+        var myLessons = await GetMyLessonsAsync(ct);
+        // Locked lessons never lead the home page: "continue" must be something they can open.
+        var open = myLessons.Where(l => !l.IsLocked).ToList();
+        var continueLesson = open.FirstOrDefault(l => l.VideoCount > 0 && l.WatchedVideoCount < l.VideoCount)
+            ?? open.FirstOrDefault();
         var grades = await gradeService.GetStudentSummaryAsync(student.Id, ct);
         var attendance = await attendanceService.GetStudentSummaryAsync(student.Id, ct);
         var status = await payments.GetStudentStatusAsync(student.Id, ct);
@@ -111,12 +122,13 @@ public sealed class StudentPortalQueries(
             student.FullNameAr,
             myAssignments.Count(a => a.MyStatus == "Missing"),
             myExams.Count(e => e.MyStatus == "NotStarted" && (e.AvailableToUtc is null || e.AvailableToUtc > now)),
-            lessonsCount,
+            myLessons.Count,
             grades.AveragePercent,
             attendance,
             status.Balance,
             "EGP",
-            canPayOnline);
+            canPayOnline,
+            continueLesson);
     }
 
     public async Task<IReadOnlyList<LessonListItemDto>> GetMyLessonsAsync(CancellationToken ct = default)
@@ -146,16 +158,29 @@ public sealed class StudentPortalQueries(
                 .Select(l => l.Id)
                 .ToListAsync(ct)).ToHashSet();
 
-        var list = await query
+        // The poster path never leaves the server: it is projected only to sign the image URL.
+        var newSince = clock.UtcNow - NewBadgeWindow;
+        var rows = await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
-            .Select(l => new LessonListItemDto(
-                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
-                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
-                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList(),
-                false, null,
-                l.Resources.Count(r => r.ResourceType == LessonResourceType.Video)))
+            .Select(l => new
+            {
+                Item = new LessonListItemDto(
+                    l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                    l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
+                    l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                        .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList(),
+                    false, null,
+                    l.Resources.Count(r => r.ResourceType == LessonResourceType.Video)),
+                l.PosterStoragePath,
+                l.CreatedAtUtc
+            })
             .ToListAsync(ct);
+        var list = rows.Select(x => x.Item with
+        {
+            HasPoster = x.PosterStoragePath != null,
+            PosterUrl = imageUrls.LessonPoster(x.Item.Id, x.PosterStoragePath),
+            IsNew = x.CreatedAtUtc >= newSince
+        }).ToList();
 
         var lessonIds = list.Select(l => l.Id).ToList();
         var watchedByLesson = await resourceWatches.Query()
@@ -205,19 +230,28 @@ public sealed class StudentPortalQueries(
         await lessonGates.EnsureNotLockedAsync(student.Id, lessonId, ct);
         var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
 
-        var dto = await lessons.Query()
+        var row = await lessons.Query()
             .Where(l => l.Id == lessonId && l.IsPublished)
             .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
-            .Select(l => new LessonDto(
-                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
-                l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
-                    r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null, null, r.MaxViews)).ToList(),
-                l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
-                    .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+            .Select(l => new
+            {
+                Dto = new LessonDto(
+                    l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                    l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
+                    l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
+                        r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
+                        r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null, null, r.MaxViews)).ToList(),
+                    l.Sessions.Where(s => groupIds.Contains(s.GroupId)).OrderBy(s => s.SessionDateUtc)
+                        .Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()),
+                l.PosterStoragePath
+            })
             .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException(nameof(Lesson), lessonId);
+        var dto = row.Dto with
+        {
+            HasPoster = row.PosterStoragePath != null,
+            PosterUrl = imageUrls.LessonPoster(row.Dto.Id, row.PosterStoragePath)
+        };
         return await WithMyWatchesAsync(dto, student.Id, ct);
     }
 

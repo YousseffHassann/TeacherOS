@@ -163,13 +163,43 @@ export interface StudentQrCode {
   paymentCurrent: boolean;
 }
 
-/** The center's identity as printed on student QR cards: bilingual name + the teacher's logo. */
+/** The center's identity as the teacher edits it: bilingual name, logo, portal accent + tagline. */
 export interface CenterBranding {
   centerName: string;
   centerNameAr: string | null;
   hasLogo: boolean;
   /** `data:image/...;base64,…` — null when no logo is set. */
   logoDataUrl: string | null;
+  /** Portal accent colour as `#rrggbb`; null = the Muthabr default. */
+  accentColor: string | null;
+  tagline: string | null;
+  taglineAr: string | null;
+}
+
+export interface UpdateCenterIdentity {
+  accentColor: string | null;
+  tagline: string | null;
+  taglineAr: string | null;
+}
+
+/** The center identity the student and parent portals wear. */
+export interface PortalBranding {
+  centerName: string;
+  centerNameAr: string | null;
+  tenantType: 'SoloTeacher' | 'Center';
+  hasLogo: boolean;
+  /** Signed, per-user image URL (API-relative); null when the center has no logo. */
+  logoUrl: string | null;
+  accentColor: string | null;
+  tagline: string | null;
+  taglineAr: string | null;
+}
+
+/** A lesson's cover state after an upload or removal. */
+export interface LessonPoster {
+  lessonId: string;
+  hasPoster: boolean;
+  posterUrl: string | null;
 }
 
 /** One student's pass on the bulk print sheet. */
@@ -591,6 +621,11 @@ export interface LessonListItem {
   lockKind?: 'Quiz' | 'Videos' | 'Payment' | null;
   lockedByLessonId?: string | null;
   lockedByLessonTitle?: string | null;
+  /** Cover image: a signed per-user URL (API-relative). Null = draw a generated cover. */
+  hasPoster?: boolean;
+  posterUrl?: string | null;
+  /** Student portal only: created within the last week ("new" ribbon). */
+  isNew?: boolean;
 }
 
 export interface LessonSession {
@@ -849,6 +884,8 @@ export interface StudentDashboard {
   outstandingBalance: number;
   currencyCode: string;
   canPayOnline: boolean;
+  /** The lesson to put front and centre: newest with unwatched videos, else newest open. */
+  continueLesson?: LessonListItem | null;
 }
 
 export type MyAssignmentStatus = 'Missing' | 'Submitted' | 'Late' | 'Graded';

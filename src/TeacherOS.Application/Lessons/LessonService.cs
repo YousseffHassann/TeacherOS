@@ -23,6 +23,7 @@ public sealed class LessonService(
     IRepository<Group> groups,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
+    ISignedImageUrls imageUrls,
     IValidator<CreateLessonRequest> createValidator,
     IValidator<UpdateLessonRequest> updateValidator) : ILessonService
 {
@@ -34,28 +35,50 @@ public sealed class LessonService(
         if (groupId is not null) query = query.Where(l => l.GroupId == groupId || l.Sessions.Any(s => s.GroupId == groupId));
         if (published is not null) query = query.Where(l => l.IsPublished == published);
 
-        return await query
+        // The poster path never leaves the server: it is projected only to sign the image URL.
+        var result = await query
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
-            .Select(l => new LessonListItemDto(
-                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
-                l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
+            .Select(l => new
+            {
+                Item = new LessonListItemDto(
+                    l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                    l.Title, l.Topic, l.LessonDateUtc, l.IsPublished, l.Resources.Count,
+                    l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()),
+                l.PosterStoragePath
+            })
             .ToPagedResultAsync(page, pageSize, ct);
+
+        return new PagedResult<LessonListItemDto>(
+            result.Items.Select(x => x.Item with
+            {
+                HasPoster = x.PosterStoragePath != null,
+                PosterUrl = imageUrls.LessonPoster(x.Item.Id, x.PosterStoragePath)
+            }).ToList(),
+            result.Page, result.PageSize, result.TotalCount);
     }
 
     public async Task<LessonDto> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
-        var dto = await lessons.Query()
+        var row = await lessons.Query()
             .Where(l => l.Id == id)
-            .Select(l => new LessonDto(
-                l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
-                l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
-                l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
-                    r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
-                    r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null, null, r.MaxViews)).ToList(),
-                l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()))
-            .FirstOrDefaultAsync(ct);
-        return dto ?? throw new NotFoundException(nameof(Lesson), id);
+            .Select(l => new
+            {
+                Dto = new LessonDto(
+                    l.Id, l.CourseId, l.Course!.Title, l.GroupId, l.Group!.Name,
+                    l.Title, l.Description, l.Summary, l.Topic, l.LessonDateUtc, l.IsPublished,
+                    l.Resources.OrderBy(r => r.SortOrder).Select(r => new LessonResourceDto(
+                        r.Id, r.ResourceType, r.FileName, r.ContentType, r.FileSizeBytes,
+                        r.ExternalUrl, r.SortOrder, r.PdfStoredPath != null, null, r.MaxViews)).ToList(),
+                    l.Sessions.OrderBy(s => s.SessionDateUtc).Select(s => new LessonSessionDto(s.Id, s.GroupId, s.Group!.Name, s.SessionDateUtc)).ToList()),
+                l.PosterStoragePath
+            })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException(nameof(Lesson), id);
+        return row.Dto with
+        {
+            HasPoster = row.PosterStoragePath != null,
+            PosterUrl = imageUrls.LessonPoster(row.Dto.Id, row.PosterStoragePath)
+        };
     }
 
     public async Task<LessonDto> CreateAsync(CreateLessonRequest request, CancellationToken ct = default)

@@ -48,7 +48,13 @@ public sealed record LessonListItemDto(
     // earlier lesson holds the gate.
     string? LockKind = null,
     Guid? LockedByLessonId = null,
-    string? LockedByLessonTitle = null);
+    string? LockedByLessonTitle = null,
+    // Cover image: a signed per-user URL (see ISignedImageUrls), null when the teacher
+    // uploaded none — the SPA then draws a generated cover from the title and brand colour.
+    bool HasPoster = false,
+    string? PosterUrl = null,
+    // Student portal only: published within the last week, for the "new" ribbon.
+    bool IsNew = false);
 
 public sealed record LessonDto(
     Guid Id,
@@ -63,7 +69,9 @@ public sealed record LessonDto(
     DateTime? LessonDateUtc,
     bool IsPublished,
     IReadOnlyList<LessonResourceDto> Resources,
-    IReadOnlyList<LessonSessionDto>? Sessions = null);
+    IReadOnlyList<LessonSessionDto>? Sessions = null,
+    bool HasPoster = false,
+    string? PosterUrl = null);
 
 public sealed record LessonResourceDto(
     Guid Id,

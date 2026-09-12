@@ -76,4 +76,13 @@ public class Tenant : AuditableEntity
     /// <summary>Trusted content type of <see cref="LogoStoragePath"/>, derived from the
     /// validated extension at upload — never the client's header.</summary>
     public string? LogoContentType { get; set; }
+
+    /// <summary>The center's accent colour as "#rrggbb", worn by the student and parent portals
+    /// (buttons, active links, generated lesson covers). Null = the Muthabr default blue.</summary>
+    public string? BrandAccentColor { get; set; }
+
+    /// <summary>A short line under the center name on the portal home ("Physics for Thanawya
+    /// Amma — since 2015"). Bilingual like the name; null hides the line.</summary>
+    public string? BrandTagline { get; set; }
+    public string? BrandTaglineAr { get; set; }
 }

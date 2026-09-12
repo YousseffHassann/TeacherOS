@@ -24,10 +24,12 @@ public sealed class HmacStreamTokenService : IStreamTokenService
         _key = hmac.ComputeHash("teacheros:stream-token:v1"u8.ToArray());
     }
 
-    public string Issue(Guid resourceId, Guid userId, TimeSpan lifetime)
+    public string Issue(Guid resourceId, Guid userId, TimeSpan lifetime) =>
+        IssueUntil(resourceId, userId, _clock.UtcNow.Add(lifetime));
+
+    public string IssueUntil(Guid resourceId, Guid userId, DateTime expiresUtc)
     {
-        var expires = _clock.UtcNow.Add(lifetime).Ticks;
-        var payload = $"{resourceId:N}|{userId:N}|{expires}";
+        var payload = $"{resourceId:N}|{userId:N}|{expiresUtc.Ticks}";
         return $"{Base64Url.EncodeString(payload)}.{Base64Url.Encode(Sign(payload))}";
     }
 
