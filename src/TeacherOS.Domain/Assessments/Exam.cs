@@ -121,18 +121,34 @@ public class ExamAttempt : BaseEntity, ITenantOwned
     /// <summary>
     /// Re-derives the total and the status from the answers after any of them is scored
     /// (teacher, AI or auto). Every grading path goes through here so "Graded" always means
-    /// "every answer has points". Returns true when this call is what finalized the attempt.
+    /// "every answer has points". The result says what the parents should hear about: the
+    /// attempt just became final, or an already-final total was revised.
     /// </summary>
-    public bool RecomputeScore()
+    public GradeChange RecomputeScore()
     {
-        if (Status == AttemptStatus.InProgress) return false;
+        if (Status == AttemptStatus.InProgress) return GradeChange.None;
         var wasGraded = Status == AttemptStatus.Graded;
+        var previousTotal = TotalScore;
         TotalScore = Answers.Sum(a => a.AwardedPoints ?? 0);
         Status = Answers.All(a => a.AwardedPoints is not null)
             ? AttemptStatus.Graded
             : AttemptStatus.Submitted;
-        return !wasGraded && Status == AttemptStatus.Graded;
+
+        if (Status != AttemptStatus.Graded) return GradeChange.None;
+        if (!wasGraded) return GradeChange.Finalized;
+        return TotalScore != previousTotal ? GradeChange.Revised : GradeChange.None;
     }
+}
+
+/// <summary>What <see cref="ExamAttempt.RecomputeScore"/> did to the attempt's final grade.</summary>
+public enum GradeChange
+{
+    /// <summary>Still pending, or a final score was re-saved unchanged — nothing to report.</summary>
+    None = 0,
+    /// <summary>This call scored the last pending answer; the total is final for the first time.</summary>
+    Finalized = 1,
+    /// <summary>The attempt was already final and its total changed.</summary>
+    Revised = 2
 }
 
 /// <summary>Who produced an answer's current score.</summary>

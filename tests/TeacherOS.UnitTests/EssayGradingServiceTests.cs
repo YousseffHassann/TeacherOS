@@ -162,7 +162,43 @@ public class EssayGradingServiceTests : IDisposable
         Assert.Equal(AttemptStatus.Graded, review.Summary.Status);
         Assert.Equal(10m, review.Summary.TotalScore);
         var alert = Assert.Single(_notifications.GradeAlerts);
-        Assert.Equal((_student.Id, _exam.Title, 10m, 10m), alert);
+        Assert.Equal((_student.Id, _exam.Title, 10m, 10m, false), alert);
+    }
+
+    [Fact]
+    public async Task GradeAttempt_RegradeThatMovesFinalTotal_NotifiesParentsAsUpdate()
+    {
+        var attemptId = await SubmitAsync();
+        await _attempts.GradeAnswerAsync(attemptId, _essayManual.Id, new GradeAnswerRequest(3, null));
+        _ai.Reply = """{"grades":[{"index":0,"points":3,"feedback":"First pass."}]}""";
+        await _grading.GradeAttemptAsync(attemptId, new AiGradeRequest());
+        Assert.Equal((_student.Id, _exam.Title, 8m, 10m, false), Assert.Single(_notifications.GradeAlerts));
+
+        // Teacher improves the model answer and re-runs the AI: the final total moves → parents hear again.
+        _ai.Reply = """{"grades":[{"index":0,"points":4.5,"feedback":"Second pass."}]}""";
+        await _grading.GradeAttemptAsync(attemptId, new AiGradeRequest(RegradeAiGraded: true));
+
+        Assert.Equal(2, _notifications.GradeAlerts.Count);
+        Assert.Equal((_student.Id, _exam.Title, 9.5m, 10m, true), _notifications.GradeAlerts[^1]);
+    }
+
+    [Fact]
+    public async Task TeacherReviewOfAiScore_OnFinalAttempt_NotifiesOnlyWhenTheScoreChanges()
+    {
+        var attemptId = await SubmitAsync();
+        await _attempts.GradeAnswerAsync(attemptId, _essayManual.Id, new GradeAnswerRequest(3, null));
+        _ai.Reply = """{"grades":[{"index":0,"points":4,"feedback":"Nearly."}]}""";
+        await _grading.GradeAttemptAsync(attemptId, new AiGradeRequest());
+        Assert.Equal((_student.Id, _exam.Title, 9m, 10m, false), Assert.Single(_notifications.GradeAlerts));
+
+        // Confirming the AI's score is the review, but the parents already have this total.
+        await _attempts.GradeAnswerAsync(attemptId, _essayWithModel.Id, new GradeAnswerRequest(4, "Agreed"));
+        Assert.Single(_notifications.GradeAlerts);
+
+        // Changing it sends the corrected total.
+        await _attempts.GradeAnswerAsync(attemptId, _essayWithModel.Id, new GradeAnswerRequest(5, "Full marks after all"));
+        Assert.Equal(2, _notifications.GradeAlerts.Count);
+        Assert.Equal((_student.Id, _exam.Title, 10m, 10m, true), _notifications.GradeAlerts[^1]);
     }
 
     [Fact]
