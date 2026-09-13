@@ -133,19 +133,21 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
           <input id="maxUses" type="number" min="1" formControlName="maxUses"
                  [placeholder]="'reg.unlimited' | t" />
         </div>
-        <div class="checks">
-          <label class="auto-check" [title]="'reg.autoApproveHint' | t">
-            <input type="checkbox" formControlName="autoApprove" />
-            {{ 'reg.autoApprove' | t }}
-          </label>
-          <label class="auto-check" [title]="'reg.onlineOnlyHint' | t">
-            <input type="checkbox" formControlName="isOnlineOnly" />
-            {{ 'reg.onlineOnly' | t }}
-          </label>
+        <div class="actions">
+          <div class="checks">
+            <label class="auto-check" [title]="'reg.autoApproveHint' | t">
+              <input type="checkbox" formControlName="autoApprove" />
+              {{ 'reg.autoApprove' | t }}
+            </label>
+            <label class="auto-check" [title]="'reg.onlineOnlyHint' | t">
+              <input type="checkbox" formControlName="isOnlineOnly" />
+              {{ 'reg.onlineOnly' | t }}
+            </label>
+          </div>
+          <button class="btn" type="submit" [disabled]="busy() || form.invalid">
+            {{ (busy() ? 'reg.creating' : 'reg.create') | t }}
+          </button>
         </div>
-        <button class="btn" type="submit" [disabled]="busy() || form.invalid">
-          {{ (busy() ? 'reg.creating' : 'reg.create') | t }}
-        </button>
       </form>
       @if (onlineOnly()) {
         <p class="muted online-hint">{{ 'reg.onlineOnlyHint' | t }}</p>
@@ -229,13 +231,22 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
       border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; width: 100%;
     }
     .create-row .btn { padding-block: 0.5rem; }
+    /* Checkboxes and the submit share one full-width footer line. .checks stays a plain
+       block, not a column flexbox: WebKit under-measures a column flexbox's intrinsic
+       width, which let the button slide over the labels on iPhone. */
+    .actions {
+      flex-basis: 100%; display: flex; align-items: center; justify-content: space-between;
+      gap: 0.8rem; flex-wrap: wrap;
+    }
     .auto-check {
-      display: flex; align-items: center; gap: 0.45rem; padding-block: 0.5rem;
+      display: flex; align-items: center; gap: 0.45rem; padding-block: 0.15rem;
       cursor: pointer; white-space: nowrap; user-select: none;
     }
     .auto-check input { accent-color: var(--accent, currentColor); }
-    .checks { display: flex; flex-direction: column; gap: 0.1rem; }
-    .checks .auto-check { padding-block: 0.15rem; }
+    @media (max-width: 600px) {
+      .actions { flex-direction: column; align-items: stretch; }
+      .actions .btn { width: 100%; }
+    }
     .req { color: var(--danger, #c33); margin-inline-start: 0.2rem; }
     .online-hint { margin: -0.6rem 0 1.2rem; font-size: 0.9rem; }
     .small { font-size: 0.8rem; }
