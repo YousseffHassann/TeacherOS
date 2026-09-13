@@ -108,7 +108,9 @@ brochure, a proposal or a feature-comparison sheet.
   transliteration.
 - **Self-signup links** — share a link (or QR); students register themselves and wait in an
   approval queue, or join instantly if you enable auto-approve, landing straight in the group
-  you chose.
+  you chose with the payment plan you preset. Flag a link **online-only** and every signup
+  becomes an online student, enrolled in the group and subscribed to the plan on approval, so
+  they can pay from the portal and start watching without ever visiting the center.
 - **Parents** with relationship types, primary-contact flag, and many-to-many links to
   children.
 - **Portal accounts** for students and parents, created in one click, with credentials

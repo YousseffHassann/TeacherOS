@@ -9,6 +9,7 @@ using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Parents;
+using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Tenancy;
 
@@ -21,7 +22,8 @@ public interface IStudentRegistrationService
     Task<IReadOnlyList<RegistrationLinkDto>> GetLinksAsync(CancellationToken ct = default);
     Task<RegistrationLinkDto> RevokeLinkAsync(Guid linkId, CancellationToken ct = default);
     Task<IReadOnlyList<PendingSignupDto>> GetPendingAsync(CancellationToken ct = default);
-    /// <summary>Unlocks the login, and enrolls into the link's preset group when it still has room.</summary>
+    /// <summary>Unlocks the login, enrolls into the link's preset group when it still has room,
+    /// and subscribes to the link's preset payment plan when it has one.</summary>
     Task<ApproveSignupResultDto> ApproveAsync(Guid studentId, CancellationToken ct = default);
     /// <summary>Marks the signup Rejected and soft-deletes the student + login.</summary>
     Task RejectAsync(Guid studentId, CancellationToken ct = default);
@@ -49,6 +51,8 @@ public sealed class StudentRegistrationService(
     IRepository<StudentParent> parentLinks,
     IRepository<Group> groups,
     IRepository<GroupStudent> groupStudents,
+    IRepository<PaymentPlan> plans,
+    IRepository<StudentSubscription> subscriptions,
     IRepository<Tenant> tenants,
     IRepository<Notification> notifications,
     IRepository<NotificationRecipient> notificationRecipients,
@@ -82,6 +86,20 @@ public sealed class StudentRegistrationService(
             groupName = group.Name;
         }
 
+        string? planName = null;
+        if (request.PaymentPlanId is { } planId)
+        {
+            var plan = await plans.GetByIdAsync(planId, ct)
+                ?? throw new NotFoundException(nameof(PaymentPlan), planId);
+            // Online-only students never attend, so a per-session plan would never bill
+            // them — and with nothing to pay their lessons would stay locked forever.
+            if (request.IsOnlineOnly && plan.BillingCycle == BillingCycle.PerSession)
+                throw new ConflictException(ValidationMessages.L(
+                    "Online-only students cannot use a per-session plan — they never attend sessions. Pick a monthly, quarterly or one-time plan.",
+                    "لا يمكن للطلاب الأونلاين استخدام خطة بالحصة — فهم لا يحضرون حصصًا. اختر خطة شهرية أو ربع سنوية أو لمرة واحدة."));
+            planName = plan.Name;
+        }
+
         var link = new StudentRegistrationLink
         {
             TenantId = tenantId,
@@ -91,22 +109,21 @@ public sealed class StudentRegistrationService(
             GroupId = request.GroupId,
             ExpiresAtUtc = request.ExpiresAtUtc,
             MaxUses = request.MaxUses,
-            AutoApprove = request.AutoApprove
+            AutoApprove = request.AutoApprove,
+            IsOnlineOnly = request.IsOnlineOnly,
+            PaymentPlanId = request.PaymentPlanId
         };
         await links.AddAsync(link, ct);
         await unitOfWork.SaveChangesAsync(ct);
-        return ToDto(link, groupName, pendingCount: 0);
+        return ToDto(link, groupName, planName, pendingCount: 0);
     }
 
     public async Task<IReadOnlyList<RegistrationLinkDto>> GetLinksAsync(CancellationToken ct = default)
     {
         var rows = await links.Query().OrderByDescending(l => l.CreatedAtUtc).ToListAsync(ct);
 
-        var groupIds = rows.Where(l => l.GroupId is not null).Select(l => l.GroupId!.Value).Distinct().ToList();
-        var groupNames = groupIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await groups.Query().Where(g => groupIds.Contains(g.Id))
-                .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+        var groupNames = await GroupNamesAsync(rows.Select(l => l.GroupId), ct);
+        var planNames = await PlanNamesAsync(rows.Select(l => l.PaymentPlanId), ct);
         var pendingCounts = await students.Query()
             .Where(s => s.RegistrationStatus == StudentRegistrationStatus.Pending && s.RegistrationLinkId != null)
             .GroupBy(s => s.RegistrationLinkId!.Value)
@@ -116,6 +133,7 @@ public sealed class StudentRegistrationService(
         return rows.Select(l => ToDto(
                 l,
                 l.GroupId is { } gid ? groupNames.GetValueOrDefault(gid) : null,
+                l.PaymentPlanId is { } pid ? planNames.GetValueOrDefault(pid) : null,
                 pendingCounts.GetValueOrDefault(l.Id)))
             .ToList();
     }
@@ -130,10 +148,13 @@ public sealed class StudentRegistrationService(
         var groupName = link.GroupId is { } gid
             ? await groups.Query().Where(g => g.Id == gid).Select(g => g.Name).FirstOrDefaultAsync(ct)
             : null;
+        var planName = link.PaymentPlanId is { } pid
+            ? await plans.Query().Where(p => p.Id == pid).Select(p => p.Name).FirstOrDefaultAsync(ct)
+            : null;
         var pendingCount = await students.Query()
             .CountAsync(s => s.RegistrationLinkId == link.Id
                 && s.RegistrationStatus == StudentRegistrationStatus.Pending, ct);
-        return ToDto(link, groupName, pendingCount);
+        return ToDto(link, groupName, planName, pendingCount);
     }
 
     public async Task<IReadOnlyList<PendingSignupDto>> GetPendingAsync(CancellationToken ct = default)
@@ -151,11 +172,8 @@ public sealed class StudentRegistrationService(
         var linkIds = pending.Where(s => s.RegistrationLinkId is not null)
             .Select(s => s.RegistrationLinkId!.Value).Distinct().ToList();
         var linkRows = await links.Query().Where(l => linkIds.Contains(l.Id)).ToListAsync(ct);
-        var groupIds = linkRows.Where(l => l.GroupId is not null).Select(l => l.GroupId!.Value).Distinct().ToList();
-        var groupNames = groupIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await groups.Query().Where(g => groupIds.Contains(g.Id))
-                .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+        var groupNames = await GroupNamesAsync(linkRows.Select(l => l.GroupId), ct);
+        var planNames = await PlanNamesAsync(linkRows.Select(l => l.PaymentPlanId), ct);
         var linksById = linkRows.ToDictionary(l => l.Id);
 
         return pending.Select(s =>
@@ -166,7 +184,9 @@ public sealed class StudentRegistrationService(
                 s.UserId is { } uid ? emails.GetValueOrDefault(uid) : null,
                 link?.Name,
                 link?.GroupId is { } gid ? groupNames.GetValueOrDefault(gid) : null,
-                s.CreatedAtUtc);
+                s.CreatedAtUtc,
+                s.IsOnlineOnly,
+                link?.PaymentPlanId is { } pid ? planNames.GetValueOrDefault(pid) : null);
         }).ToList();
     }
 
@@ -185,6 +205,7 @@ public sealed class StudentRegistrationService(
 
         var link = student.RegistrationLinkId is { } linkId ? await links.GetByIdAsync(linkId, ct) : null;
         var enrolled = await TryEnrollInPresetGroupAsync(student, link, ct);
+        var subscribed = await TrySubscribeToPresetPlanAsync(student, link, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
         // Best-effort: tell the student they can sign in now. Never rolls back the approval.
@@ -192,7 +213,7 @@ public sealed class StudentRegistrationService(
         if (tenant is not null)
             await SendApprovedWhatsAppAsync(tenant, student, user?.Email, ct);
 
-        return new ApproveSignupResultDto(StudentService.ToDto(student), enrolled);
+        return new ApproveSignupResultDto(StudentService.ToDto(student), enrolled, subscribed);
     }
 
     public async Task RejectAsync(Guid studentId, CancellationToken ct = default)
@@ -226,7 +247,7 @@ public sealed class StudentRegistrationService(
         var groupName = link.GroupId is { } groupId
             ? await groups.Query().Where(g => g.Id == groupId).Select(g => g.Name).FirstOrDefaultAsync(ct)
             : null;
-        return new RegistrationLinkInfoDto(tenant.Name, tenant.NameAr, link.GradeLevel, groupName);
+        return new RegistrationLinkInfoDto(tenant.Name, tenant.NameAr, link.GradeLevel, groupName, link.IsOnlineOnly);
     }
 
     public async Task<SignupResultDto> SignUpAsync(
@@ -250,6 +271,8 @@ public sealed class StudentRegistrationService(
             GradeLevel = link.GradeLevel ?? GradeLevels.Normalize(request.GradeLevel),
             PhoneNumber = request.PhoneNumber.Trim(),
             EnrollmentDateUtc = clock.UtcNow,
+            // The link decides the mode: an online-only link mints online-only students.
+            IsOnlineOnly = link.IsOnlineOnly,
             RegistrationStatus = link.AutoApprove
                 ? StudentRegistrationStatus.Approved
                 : StudentRegistrationStatus.Pending,
@@ -282,7 +305,10 @@ public sealed class StudentRegistrationService(
 
         await AttachParentAsync(student, tenant.Id, request, ct);
         if (link.AutoApprove)
+        {
             await TryEnrollInPresetGroupAsync(student, link, ct);
+            await TrySubscribeToPresetPlanAsync(student, link, ct);
+        }
         link.UsesCount++;
 
         // Same check-then-act race on the global email unique index as the teacher-facing
@@ -436,6 +462,46 @@ public sealed class StudentRegistrationService(
         return true;
     }
 
+    /// <summary>Mirrors <see cref="TryEnrollInPresetGroupAsync"/> for the preset payment plan:
+    /// same semantics as the teacher assigning the plan from the student page (start = now,
+    /// no group scope), skipped when the plan is gone, idempotent when already subscribed.
+    /// For an online-only student this is what puts a payable balance on the portal.</summary>
+    private async Task<bool> TrySubscribeToPresetPlanAsync(
+        Student student, StudentRegistrationLink? link, CancellationToken ct)
+    {
+        if (link?.PaymentPlanId is not { } planId) return false;
+        if (await plans.GetByIdAsync(planId, ct) is null) return false; // soft-deleted since
+
+        var alreadyActive = await subscriptions.Query().AnyAsync(s =>
+            s.StudentId == student.Id && s.PaymentPlanId == planId && s.Status == SubscriptionStatus.Active, ct);
+        if (alreadyActive) return true;
+
+        await subscriptions.AddAsync(new StudentSubscription
+        {
+            TenantId = student.TenantId,
+            StudentId = student.Id,
+            PaymentPlanId = planId,
+            StartDateUtc = clock.UtcNow
+        }, ct);
+        return true;
+    }
+
+    private async Task<Dictionary<Guid, string>> GroupNamesAsync(IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var wanted = ids.OfType<Guid>().Distinct().ToList();
+        return wanted.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await groups.Query().Where(g => wanted.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+    }
+
+    private async Task<Dictionary<Guid, string>> PlanNamesAsync(IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var wanted = ids.OfType<Guid>().Distinct().ToList();
+        return wanted.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await plans.Query().Where(p => wanted.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+    }
+
     private async Task NotifyStaffOfSignupAsync(
         Tenant tenant, Student student, bool autoApproved, CancellationToken ct)
     {
@@ -506,11 +572,13 @@ public sealed class StudentRegistrationService(
         }
     }
 
-    private RegistrationLinkDto ToDto(StudentRegistrationLink link, string? groupName, int pendingCount) => new(
-        link.Id, link.Name, link.GradeLevel, link.GroupId, groupName,
+    private RegistrationLinkDto ToDto(
+        StudentRegistrationLink link, string? groupName, string? planName, int pendingCount) => new(
+        link.Id, link.Name, link.GradeLevel, link.GroupId, groupName, link.PaymentPlanId, planName,
         $"{appOptions.Value.PublicWebUrl.TrimEnd('/')}/join/{link.Token}",
         link.ExpiresAtUtc, link.MaxUses, link.UsesCount, pendingCount,
         link.AutoApprove,
+        link.IsOnlineOnly,
         link.IsRevoked,
         link.ExpiresAtUtc is { } expiry && clock.UtcNow >= expiry,
         link.CreatedAtUtc);

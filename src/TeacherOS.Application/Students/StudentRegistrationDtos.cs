@@ -6,7 +6,9 @@ public sealed record CreateRegistrationLinkRequest(
     Guid? GroupId,
     DateTime? ExpiresAtUtc,
     int? MaxUses,
-    bool AutoApprove = false);
+    bool AutoApprove = false,
+    bool IsOnlineOnly = false,
+    Guid? PaymentPlanId = null);
 
 public sealed record RegistrationLinkDto(
     Guid Id,
@@ -14,23 +16,28 @@ public sealed record RegistrationLinkDto(
     string? GradeLevel,
     Guid? GroupId,
     string? GroupName,
+    Guid? PaymentPlanId,
+    string? PlanName,
     string Url,
     DateTime? ExpiresAtUtc,
     int? MaxUses,
     int UsesCount,
     int PendingCount,
     bool AutoApprove,
+    bool IsOnlineOnly,
     bool IsRevoked,
     bool IsExpired,
     DateTime CreatedAtUtc);
 
 /// <summary>What the public signup form needs to render: whose center this is (both
-/// languages) and the presets baked into the link.</summary>
+/// languages) and the presets baked into the link. IsOnlineOnly lets the form tell the
+/// student up front that lessons unlock by paying from the portal.</summary>
 public sealed record RegistrationLinkInfoDto(
     string CenterName,
     string? CenterNameAr,
     string? GradeLevel,
-    string? GroupName);
+    string? GroupName,
+    bool IsOnlineOnly = false);
 
 public sealed record StudentSignupRequest(
     string FirstName,
@@ -61,10 +68,15 @@ public sealed record PendingSignupDto(
     string? LoginEmail,
     string? LinkName,
     string? GroupName,
-    DateTime SubmittedAtUtc);
+    DateTime SubmittedAtUtc,
+    bool IsOnlineOnly = false,
+    string? PlanName = null);
 
 /// <summary>EnrolledInGroup is false when the link had no preset group, or the group
-/// turned out full or inactive at approval time (the approval itself still succeeds).</summary>
+/// turned out full or inactive at approval time (the approval itself still succeeds).
+/// SubscribedToPlan is false when the link had no preset plan or the plan has since been
+/// deleted (the student already holding that plan counts as subscribed).</summary>
 public sealed record ApproveSignupResultDto(
     StudentDto Student,
-    bool EnrolledInGroup);
+    bool EnrolledInGroup,
+    bool SubscribedToPlan = false);

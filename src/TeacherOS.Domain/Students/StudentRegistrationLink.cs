@@ -40,5 +40,13 @@ public class StudentRegistrationLink : AuditableEntity, ITenantOwned
     /// active (and enrolled into the preset group) immediately. For links shared in a
     /// controlled circle; the default keeps the approval gate.</summary>
     public bool AutoApprove { get; set; }
+    /// <summary>Signups through this link become online-only students (see
+    /// <see cref="Student.IsOnlineOnly"/>): no QR pass, materials locked until they pay online.
+    /// Groups are still the lesson audience, so such a link always presets a group AND a
+    /// payment plan — otherwise the approved student would see nothing and have nothing to pay.</summary>
+    public bool IsOnlineOnly { get; set; }
+    /// <summary>Preset payment plan: approved signups are subscribed to it. Required for
+    /// online-only links; optional otherwise.</summary>
+    public Guid? PaymentPlanId { get; set; }
     public bool IsRevoked { get; set; }
 }

@@ -1,16 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable } from 'rxjs';
-import { GroupsApi, RegistrationApi } from '../../core/api.services';
+import { GroupsApi, PaymentsApi, RegistrationApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
 import { GRADE_STAGES, GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/models';
+import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from '../../core/models';
 
 /** Teacher-side of student self-signup: create/share/revoke registration links and
- *  approve or reject the signups waiting behind them. */
+ *  approve or reject the signups waiting behind them. An "online-only" link mints
+ *  online students, who see lessons only through their group and unlock them only by
+ *  paying a plan — so the form makes both required instead of hiding them. */
 @Component({
   selector: 'app-registration-links',
   imports: [ReactiveFormsModule, DatePipe, TPipe, GradeLevelPipe],
@@ -46,7 +48,12 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
               <tbody>
                 @for (row of rows; track row.studentId) {
                   <tr>
-                    <td>{{ i18n.name(row.fullName, row.fullNameAr) }}</td>
+                    <td>
+                      {{ i18n.name(row.fullName, row.fullNameAr) }}
+                      @if (row.isOnlineOnly) {
+                        <span class="badge badge-online">{{ 'students.onlineBadge' | t }}</span>
+                      }
+                    </td>
                     <td>{{ row.gradeLevel | gradeLevel }}</td>
                     <td dir="ltr">{{ row.phoneNumber ?? '—' }}</td>
                     <td dir="ltr">{{ row.loginEmail ?? '—' }}</td>
@@ -92,11 +99,28 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
           </select>
         </div>
         <div class="field">
-          <label for="groupId">{{ 'reg.group' | t }}</label>
+          <label for="groupId">
+            {{ 'reg.group' | t }}
+            @if (onlineOnly()) { <span class="req" [title]="'reg.requiredOnline' | t">*</span> }
+          </label>
           <select id="groupId" formControlName="groupId">
             <option value="">{{ 'reg.noGroup' | t }}</option>
             @for (group of groups(); track group.id) {
               <option [value]="group.id">{{ group.courseTitle }} — {{ group.name }}</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="paymentPlanId">
+            {{ 'reg.plan' | t }}
+            @if (onlineOnly()) { <span class="req" [title]="'reg.requiredOnline' | t">*</span> }
+          </label>
+          <select id="paymentPlanId" formControlName="paymentPlanId">
+            <option value="">{{ 'reg.noPlan' | t }}</option>
+            @for (plan of selectablePlans(); track plan.id) {
+              <option [value]="plan.id">
+                {{ plan.name }} ({{ plan.amount }} · {{ 'pay.cycle.' + plan.billingCycle | t }})
+              </option>
             }
           </select>
         </div>
@@ -109,14 +133,23 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
           <input id="maxUses" type="number" min="1" formControlName="maxUses"
                  [placeholder]="'reg.unlimited' | t" />
         </div>
-        <label class="auto-check" [title]="'reg.autoApproveHint' | t">
-          <input type="checkbox" formControlName="autoApprove" />
-          {{ 'reg.autoApprove' | t }}
-        </label>
-        <button class="btn" type="submit" [disabled]="busy()">
+        <div class="checks">
+          <label class="auto-check" [title]="'reg.autoApproveHint' | t">
+            <input type="checkbox" formControlName="autoApprove" />
+            {{ 'reg.autoApprove' | t }}
+          </label>
+          <label class="auto-check" [title]="'reg.onlineOnlyHint' | t">
+            <input type="checkbox" formControlName="isOnlineOnly" />
+            {{ 'reg.onlineOnly' | t }}
+          </label>
+        </div>
+        <button class="btn" type="submit" [disabled]="busy() || form.invalid">
           {{ (busy() ? 'reg.creating' : 'reg.create') | t }}
         </button>
       </form>
+      @if (onlineOnly()) {
+        <p class="muted online-hint">{{ 'reg.onlineOnlyHint' | t }}</p>
+      }
 
       @if (links(); as rows) {
         @if (rows.length === 0) {
@@ -140,7 +173,12 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
                   <tr>
                     <td>{{ link.name ?? '—' }}</td>
                     <td>{{ link.gradeLevel | gradeLevel }}</td>
-                    <td>{{ link.groupName ?? '—' }}</td>
+                    <td>
+                      {{ link.groupName ?? '—' }}
+                      @if (link.planName) {
+                        <div class="muted small">{{ link.planName }}</div>
+                      }
+                    </td>
                     <td>
                       {{ link.usesCount }}@if (link.maxUses) { / {{ link.maxUses }}}
                       @if (link.pendingCount > 0) {
@@ -156,6 +194,9 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
                       </span>
                       @if (link.autoApprove) {
                         <span class="badge badge-warn">{{ 'reg.auto' | t }}</span>
+                      }
+                      @if (link.isOnlineOnly) {
+                        <span class="badge badge-online">{{ 'students.onlineBadge' | t }}</span>
                       }
                     </td>
                     <td class="row-actions">
@@ -193,6 +234,12 @@ import { ApiProblem, Group, PendingSignup, RegistrationLink } from '../../core/m
       cursor: pointer; white-space: nowrap; user-select: none;
     }
     .auto-check input { accent-color: var(--accent, currentColor); }
+    .checks { display: flex; flex-direction: column; gap: 0.1rem; }
+    .checks .auto-check { padding-block: 0.15rem; }
+    .req { color: var(--danger, #c33); margin-inline-start: 0.2rem; }
+    .online-hint { margin: -0.6rem 0 1.2rem; font-size: 0.9rem; }
+    .small { font-size: 0.8rem; }
+    .badge-online { background: var(--brand-soft); color: var(--brand); margin-inline-start: 0.35rem; }
     .table-scroll { overflow-x: auto; }
     .row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     .btn-sm { padding: 0.3rem 0.8rem; font-size: 0.85rem; }
@@ -204,6 +251,7 @@ export class RegistrationLinksPage {
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(RegistrationApi);
   private readonly groupsApi = inject(GroupsApi);
+  private readonly paymentsApi = inject(PaymentsApi);
   private readonly dialog = inject(DialogService);
   protected readonly i18n = inject(I18n);
   protected readonly gradeStages = GRADE_STAGES;
@@ -211,6 +259,13 @@ export class RegistrationLinksPage {
   protected readonly links = signal<RegistrationLink[] | null>(null);
   protected readonly pending = signal<PendingSignup[] | null>(null);
   protected readonly groups = signal<Group[]>([]);
+  protected readonly plans = signal<PaymentPlan[]>([]);
+  /** Mirrors the form's online-only checkbox for the template. */
+  protected readonly onlineOnly = signal(false);
+  /** Per-session plans bill attended sessions, which online students never have. */
+  protected readonly selectablePlans = computed(() =>
+    this.onlineOnly() ? this.plans().filter((p) => p.billingCycle !== 'PerSession') : this.plans(),
+  );
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly isError = signal(false);
@@ -220,14 +275,32 @@ export class RegistrationLinksPage {
     name: [''],
     gradeLevel: [''],
     groupId: [''],
+    paymentPlanId: [''],
     expiresOn: [''],
     maxUses: [''],
     autoApprove: [false],
+    isOnlineOnly: [false],
   });
 
   constructor() {
     this.reload();
     this.groupsApi.list(1, 200).subscribe((page) => this.groups.set(page.items));
+    this.paymentsApi.plans().subscribe((list) => this.plans.set(list));
+    this.form.controls.isOnlineOnly.valueChanges.subscribe((online) => this.applyOnlineRules(online));
+  }
+
+  /** Online students can only receive lessons through a group and only unlock them by
+   *  paying a plan, so switching the link to online-only makes both required (the server
+   *  enforces the same) and drops a per-session plan that could never bill them. */
+  private applyOnlineRules(online: boolean): void {
+    this.onlineOnly.set(online);
+    const { groupId, paymentPlanId } = this.form.controls;
+    for (const control of [groupId, paymentPlanId]) {
+      control.setValidators(online ? Validators.required : null);
+      control.updateValueAndValidity();
+    }
+    const selected = this.plans().find((p) => p.id === paymentPlanId.value);
+    if (online && selected?.billingCycle === 'PerSession') paymentPlanId.setValue('');
   }
 
   protected status(link: RegistrationLink): 'active' | 'revoked' | 'expired' | 'full' {
@@ -251,10 +324,12 @@ export class RegistrationLinksPage {
         name: value.name.trim() || null,
         gradeLevel: value.gradeLevel || null,
         groupId: value.groupId || null,
+        paymentPlanId: value.paymentPlanId || null,
         // The date input yields a local calendar day; the link stays usable through it.
         expiresAtUtc: value.expiresOn ? new Date(`${value.expiresOn}T23:59:59`).toISOString() : null,
         maxUses: Number.isFinite(maxUses) && maxUses > 0 ? maxUses : null,
         autoApprove: value.autoApprove,
+        isOnlineOnly: value.isOnlineOnly,
       }),
       () => {
         this.form.reset();
@@ -275,11 +350,15 @@ export class RegistrationLinksPage {
   }
 
   approve(row: PendingSignup): void {
-    this.mutate(this.api.approve(row.studentId), (result) =>
-      result.enrolledInGroup || !row.groupName
-        ? `${this.i18n.t('reg.approvedMsg')} — ${this.i18n.name(row.fullName, row.fullNameAr)}`
-        : this.i18n.t('reg.approvedNoGroup'),
-    );
+    this.mutate(this.api.approve(row.studentId), (result) => {
+      // Approval never fails on these, but the teacher must hear when a preset did not land.
+      const misses: string[] = [];
+      if (row.groupName && !result.enrolledInGroup) misses.push(this.i18n.t('reg.approvedNoGroup'));
+      if (row.planName && !result.subscribedToPlan) misses.push(this.i18n.t('reg.approvedNoPlan'));
+      return misses.length > 0
+        ? misses.join(' ')
+        : `${this.i18n.t('reg.approvedMsg')} — ${this.i18n.name(row.fullName, row.fullNameAr)}`;
+    });
   }
 
   async reject(row: PendingSignup): Promise<void> {
