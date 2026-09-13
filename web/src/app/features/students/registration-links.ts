@@ -227,16 +227,18 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
     .card h2 { margin-bottom: 0.8rem; font-size: 1.05rem; }
     .create-row { display: flex; gap: 0.8rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1.2rem; }
     .create-row .field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 9rem; flex: 1; }
-    .create-row input, .create-row select {
+    /* Scoped to .field on purpose: an unscoped ".create-row input" also hit the checkbox
+       inputs, and WebKit honours width:100% on a checkbox — it swallowed the whole label
+       and pushed the label text outside the card on iPhone. */
+    .create-row .field input, .create-row .field select {
       border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; width: 100%;
     }
     .create-row .btn { padding-block: 0.5rem; }
-    /* Checkboxes and the submit share one full-width footer line. .checks stays a plain
-       block, not a column flexbox: WebKit under-measures a column flexbox's intrinsic
-       width, which let the button slide over the labels on iPhone. */
+    /* Checkboxes and the submit share one full-width footer line: checkboxes at the
+       inline start, button at the end; on phones the button wraps onto its own line. */
     .actions {
-      flex-basis: 100%; display: flex; align-items: center; justify-content: space-between;
-      gap: 0.8rem; flex-wrap: wrap;
+      flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 0.8rem;
     }
     .auto-check {
       display: flex; align-items: center; gap: 0.45rem; padding-block: 0.15rem;
@@ -244,8 +246,7 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
     }
     .auto-check input { accent-color: var(--accent, currentColor); }
     @media (max-width: 600px) {
-      .actions { flex-direction: column; align-items: stretch; }
-      .actions .btn { width: 100%; }
+      .actions .btn { flex: 1 1 100%; }
     }
     .req { color: var(--danger, #c33); margin-inline-start: 0.2rem; }
     .online-hint { margin: -0.6rem 0 1.2rem; font-size: 0.9rem; }
