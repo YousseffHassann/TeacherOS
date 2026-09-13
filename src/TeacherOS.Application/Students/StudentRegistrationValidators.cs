@@ -11,6 +11,17 @@ public sealed class CreateRegistrationLinkRequestValidator : AbstractValidator<C
         RuleFor(x => x.Name).MaximumLength(200);
         RuleFor(x => x.GradeLevel).MaximumLength(50);
         RuleFor(x => x.MaxUses).InclusiveBetween(1, 10_000).When(x => x.MaxUses is not null);
+        // An online-only student sees lessons only through a group and can unlock them only
+        // by paying a plan, so an online-only link must preset both — otherwise every signup
+        // would land approved-but-stuck: nothing to watch and nothing to pay.
+        RuleFor(x => x.GroupId).NotNull().When(x => x.IsOnlineOnly)
+            .WithMessage(_ => ValidationMessages.L(
+                "Online-only links must enroll students into a group — it is how they receive lessons.",
+                "روابط الطلاب الأونلاين يجب أن تضم الطلاب إلى مجموعة — فهي طريقة وصول الدروس إليهم."));
+        RuleFor(x => x.PaymentPlanId).NotNull().When(x => x.IsOnlineOnly)
+            .WithMessage(_ => ValidationMessages.L(
+                "Online-only links must set a payment plan — students unlock lessons by paying it from the portal.",
+                "روابط الطلاب الأونلاين يجب أن تحدد خطة دفع — يفتح الطلاب الدروس بسدادها من البوابة."));
     }
 }
 
