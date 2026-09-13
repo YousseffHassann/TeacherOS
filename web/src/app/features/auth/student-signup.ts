@@ -49,6 +49,9 @@ import { PasswordField } from '../../core/password-field';
           @if (link.groupName) {
             <p class="muted preset">{{ 'nav.groups' | t }}: {{ link.groupName }}</p>
           }
+          @if (link.isOnlineOnly) {
+            <p class="online-note">🌐 {{ 'reg.joinOnlineNote' | t }}</p>
+          }
 
           @if (error()) {
             <div class="alert alert-danger">{{ error() }}</div>
@@ -147,6 +150,10 @@ import { PasswordField } from '../../core/password-field';
     .name-row .field { flex: 1; min-width: 0; }
     .name-row input { width: 100%; }
     .preset { margin-top: -0.4rem; }
+    .online-note {
+      border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.55rem 0.8rem;
+      font-size: 0.9rem; color: var(--ink-soft); margin-bottom: 0.6rem;
+    }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
     .state-view { text-align: center; padding: 1.2rem 0 0.6rem; }
     .state-view .state-icon { font-size: 2.6rem; margin-bottom: 0.6rem; }

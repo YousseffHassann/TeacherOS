@@ -90,19 +90,23 @@ export interface Student {
   isOnlineOnly: boolean;
 }
 
-/** A shareable student-signup link a teacher created; `url` is the full join-page address. */
+/** A shareable student-signup link a teacher created; `url` is the full join-page address.
+ *  `isOnlineOnly` links mint online-only students and always carry a group + payment plan. */
 export interface RegistrationLink {
   id: string;
   name: string | null;
   gradeLevel: string | null;
   groupId: string | null;
   groupName: string | null;
+  paymentPlanId: string | null;
+  planName: string | null;
   url: string;
   expiresAtUtc: string | null;
   maxUses: number | null;
   usesCount: number;
   pendingCount: number;
   autoApprove: boolean;
+  isOnlineOnly: boolean;
   isRevoked: boolean;
   isExpired: boolean;
   createdAtUtc: string;
@@ -114,6 +118,7 @@ export interface RegistrationLinkInfo {
   centerNameAr: string | null;
   gradeLevel: string | null;
   groupName: string | null;
+  isOnlineOnly: boolean;
 }
 
 export interface PendingSignup {
@@ -126,6 +131,8 @@ export interface PendingSignup {
   linkName: string | null;
   groupName: string | null;
   submittedAtUtc: string;
+  isOnlineOnly: boolean;
+  planName: string | null;
 }
 
 /** The one thing a signed-up student must save: the auto-generated login email.
@@ -140,6 +147,7 @@ export interface SignupResult {
 export interface ApproveSignupResult {
   student: Student;
   enrolledInGroup: boolean;
+  subscribedToPlan: boolean;
 }
 
 /** Cheap identity facts for the portal chrome — notably whether the student is

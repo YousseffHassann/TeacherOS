@@ -1184,6 +1184,15 @@ const EN: Record<string, string> = {
   'reg.passwordMismatch': 'Passwords do not match.',
   'reg.autoApprove': 'Approve automatically',
   'reg.autoApproveHint': 'Signups through this link skip the approval queue: accounts are active (and enrolled into the preset group) immediately.',
+  'reg.plan': 'Payment plan (assigned on approval)',
+  'reg.noPlan': 'No plan',
+  'reg.onlineOnly': 'Online-only students',
+  'reg.onlineOnlyHint':
+    'Signups through this link become online students: no QR entry pass, and lessons stay locked until they pay from the portal. The group is how they receive lessons and the plan is what they pay, so both are required.',
+  'reg.requiredOnline': 'required for online students',
+  'reg.approvedNoPlan': 'Approved — the preset payment plan no longer exists, so no plan was assigned.',
+  'reg.joinOnlineNote':
+    'This is an online signup: you will follow the lessons from the student portal and unlock them by paying online — no visit to the center needed.',
   'reg.auto': 'Auto-approve',
   'reg.signup': 'Sign up',
   'reg.signingUp': 'Signing up…',
@@ -2515,6 +2524,15 @@ const AR: Record<string, string> = {
   'reg.passwordMismatch': 'كلمتا المرور غير متطابقتين.',
   'reg.autoApprove': 'الموافقة تلقائيًا',
   'reg.autoApproveHint': 'التسجيلات عبر هذا الرابط تتخطى قائمة الموافقة: تُفعَّل الحسابات (وتُسجَّل في المجموعة المحددة) فورًا.',
+  'reg.plan': 'خطة الدفع (تُسند عند الموافقة)',
+  'reg.noPlan': 'بدون خطة',
+  'reg.onlineOnly': 'طلاب أونلاين فقط',
+  'reg.onlineOnlyHint':
+    'التسجيلات عبر هذا الرابط تصبح طلابًا أونلاين: بدون بطاقة دخول QR، وتظل الدروس مقفولة حتى يسددوا من البوابة. المجموعة هي طريقة وصول الدروس إليهم والخطة هي ما يسددونه، لذا كلاهما مطلوب.',
+  'reg.requiredOnline': 'مطلوب لطلاب الأونلاين',
+  'reg.approvedNoPlan': 'تمت الموافقة — خطة الدفع المحددة لم تعد موجودة، فلم تُسند أي خطة.',
+  'reg.joinOnlineNote':
+    'هذا تسجيل أونلاين: ستتابع الدروس من بوابة الطالب وتفتحها بالدفع أونلاين — دون الحاجة لزيارة السنتر.',
   'reg.auto': 'موافقة تلقائية',
   'reg.signup': 'تسجيل',
   'reg.signingUp': 'جارٍ التسجيل…',

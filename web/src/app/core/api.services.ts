@@ -239,6 +239,10 @@ export interface RegistrationLinkPayload {
   expiresAtUtc: string | null;
   maxUses: number | null;
   autoApprove: boolean;
+  /** Signups become online-only students; the server then requires groupId + paymentPlanId. */
+  isOnlineOnly: boolean;
+  /** Preset plan the student is subscribed to on approval. */
+  paymentPlanId: string | null;
 }
 
 export interface StudentSignupPayload {
