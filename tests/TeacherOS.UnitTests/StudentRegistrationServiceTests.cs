@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -5,6 +6,7 @@ using TeacherOS.Application.Common;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Tenancy;
 using TeacherOS.Infrastructure.Auth;
@@ -23,6 +25,8 @@ public class StudentRegistrationServiceTests : IDisposable
     private readonly StudentRegistrationService _service;
     private readonly Tenant _tenant;
     private readonly Group _group;
+    private readonly PaymentPlan _plan;
+    private readonly PaymentPlan _perSessionPlan;
     private readonly User _teacher;
     private readonly Guid _tenantId;
 
@@ -43,12 +47,17 @@ public class StudentRegistrationServiceTests : IDisposable
         var subject = new Subject { TenantId = _tenantId, Name = "Physics" };
         var course = new Course { TenantId = _tenantId, SubjectId = subject.Id, Title = "Mechanics" };
         _group = new Group { TenantId = _tenantId, CourseId = course.Id, Name = "Group A", Capacity = 2 };
+        _plan = new PaymentPlan { TenantId = _tenantId, Name = "Monthly", Amount = 200m };
+        _perSessionPlan = new PaymentPlan
+        {
+            TenantId = _tenantId, Name = "Per session", Amount = 50m, BillingCycle = BillingCycle.PerSession
+        };
         _teacher = new User
         {
             TenantId = _tenantId, FirstName = "Sara", LastName = "Ahmed",
             Email = "sara@physics.app", PasswordHash = "irrelevant"
         };
-        _db.Context.AddRange(_tenant, subject, course, _group, _teacher);
+        _db.Context.AddRange(_tenant, subject, course, _group, _plan, _perSessionPlan, _teacher);
         _db.Context.SaveChanges();
         _db.Context.UserRoles.Add(new UserRole
         {
@@ -61,7 +70,8 @@ public class StudentRegistrationServiceTests : IDisposable
             _db.Repo<StudentRegistrationLink>(), _db.Repo<Student>(), _db.Repo<User>(),
             _db.Repo<Role>(), _db.Repo<UserRole>(), _db.Repo<TeacherOS.Domain.Parents.Parent>(),
             _db.Repo<TeacherOS.Domain.Parents.StudentParent>(), _db.Repo<Group>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Tenant>(),
+            _db.Repo<GroupStudent>(), _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(),
+            _db.Repo<Tenant>(),
             _db.Repo<TeacherOS.Domain.Notifications.Notification>(),
             _db.Repo<TeacherOS.Domain.Notifications.NotificationRecipient>(),
             _dispatcher, _db.UnitOfWork, _currentUser,
@@ -74,9 +84,9 @@ public class StudentRegistrationServiceTests : IDisposable
 
     private Task<RegistrationLinkDto> CreateLinkAsync(
         string? grade = "Secondary 2", Guid? groupId = null, DateTime? expiresAtUtc = null,
-        int? maxUses = null, bool autoApprove = false) =>
+        int? maxUses = null, bool autoApprove = false, bool onlineOnly = false, Guid? planId = null) =>
         _service.CreateLinkAsync(new CreateRegistrationLinkRequest(
-            "Evening intake", grade, groupId, expiresAtUtc, maxUses, autoApprove));
+            "Evening intake", grade, groupId, expiresAtUtc, maxUses, autoApprove, onlineOnly, planId));
 
     /// <summary>The join-page token, as the student's browser would extract it from the URL.</summary>
     private static string Token(RegistrationLinkDto link) => link.Url.Split('/')[^1];
@@ -290,6 +300,105 @@ public class StudentRegistrationServiceTests : IDisposable
         Assert.False(result.EnrolledInGroup);
         Assert.Equal(StudentRegistrationStatus.Approved, (await _db.Context.Students.SingleAsync()).RegistrationStatus);
         Assert.Empty(_db.Context.GroupStudents);
+    }
+
+    [Fact]
+    public async Task CreateLink_OnlineOnly_RequiresGroupAndPlan()
+    {
+        // An online-only student sees lessons only via a group and unlocks them only by
+        // paying a plan — a link missing either would mint approved-but-stuck students.
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateLinkAsync(onlineOnly: true));
+        Assert.Contains(ex.Errors, e => e.PropertyName == nameof(CreateRegistrationLinkRequest.GroupId));
+        Assert.Contains(ex.Errors, e => e.PropertyName == nameof(CreateRegistrationLinkRequest.PaymentPlanId));
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => CreateLinkAsync(onlineOnly: true, groupId: _group.Id));
+        await Assert.ThrowsAsync<ValidationException>(
+            () => CreateLinkAsync(onlineOnly: true, planId: _plan.Id));
+
+        // A center link keeps both optional.
+        var center = await CreateLinkAsync();
+        Assert.False(center.IsOnlineOnly);
+        Assert.Null(center.PlanName);
+    }
+
+    [Fact]
+    public async Task CreateLink_OnlineOnly_RejectsPerSessionPlan()
+    {
+        // Online-only students never attend, so a per-session plan would never bill them.
+        await Assert.ThrowsAsync<ConflictException>(
+            () => CreateLinkAsync(onlineOnly: true, groupId: _group.Id, planId: _perSessionPlan.Id));
+        // The same plan is fine on a center link.
+        var link = await CreateLinkAsync(groupId: _group.Id, planId: _perSessionPlan.Id);
+        Assert.Equal("Per session", link.PlanName);
+    }
+
+    [Fact]
+    public async Task SignUp_OnlineOnlyLink_MintsOnlineOnlyStudent_ApprovalEnrollsAndSubscribes()
+    {
+        var link = await CreateLinkAsync(groupId: _group.Id, onlineOnly: true, planId: _plan.Id);
+        Assert.True(link.IsOnlineOnly);
+        Assert.Equal("Monthly", link.PlanName);
+        GoAnonymous();
+
+        // The join page learns the mode so it can tell the student up front.
+        Assert.True((await _service.GetLinkInfoAsync(Token(link))).IsOnlineOnly);
+        await _service.SignUpAsync(Token(link), Signup());
+
+        GoTeacher();
+        var student = await _db.Context.Students.SingleAsync();
+        Assert.True(student.IsOnlineOnly);
+        Assert.Empty(_db.Context.StudentSubscriptions); // nothing billed while still pending
+
+        var row = Assert.Single(await _service.GetPendingAsync());
+        Assert.True(row.IsOnlineOnly);
+        Assert.Equal("Monthly", row.PlanName);
+
+        var result = await _service.ApproveAsync(row.StudentId);
+
+        Assert.True(result.EnrolledInGroup);
+        Assert.True(result.SubscribedToPlan);
+        var subscription = Assert.Single(_db.Context.StudentSubscriptions);
+        Assert.Equal(_plan.Id, subscription.PaymentPlanId);
+        Assert.Equal(student.Id, subscription.StudentId);
+        Assert.Equal(SubscriptionStatus.Active, subscription.Status);
+        Assert.Equal(_clock.UtcNow, subscription.StartDateUtc);
+        Assert.Null(subscription.GroupId); // time-based plan: no per-session group scope
+    }
+
+    [Fact]
+    public async Task SignUp_OnlineOnlyAutoApproveLink_EnrollsAndSubscribesImmediately()
+    {
+        var link = await CreateLinkAsync(groupId: _group.Id, onlineOnly: true, planId: _plan.Id, autoApprove: true);
+        GoAnonymous();
+
+        await _service.SignUpAsync(Token(link), Signup());
+
+        GoTeacher();
+        var student = await _db.Context.Students.SingleAsync();
+        Assert.True(student.IsOnlineOnly);
+        Assert.Equal(StudentRegistrationStatus.Approved, student.RegistrationStatus);
+        Assert.Equal(_group.Id, Assert.Single(_db.Context.GroupStudents).GroupId);
+        Assert.Equal(_plan.Id, Assert.Single(_db.Context.StudentSubscriptions).PaymentPlanId);
+    }
+
+    [Fact]
+    public async Task Approve_PresetPlanDeleted_StillApproves_WithoutSubscription()
+    {
+        var link = await CreateLinkAsync(groupId: _group.Id, planId: _plan.Id);
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        _db.Context.PaymentPlans.Remove(_plan);
+        await _db.Context.SaveChangesAsync();
+
+        var row = Assert.Single(await _service.GetPendingAsync());
+        var result = await _service.ApproveAsync(row.StudentId);
+
+        Assert.True(result.EnrolledInGroup);
+        Assert.False(result.SubscribedToPlan);
+        Assert.Equal(StudentRegistrationStatus.Approved, (await _db.Context.Students.SingleAsync()).RegistrationStatus);
+        Assert.Empty(_db.Context.StudentSubscriptions);
     }
 
     [Fact]

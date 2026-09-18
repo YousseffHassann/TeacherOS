@@ -17,7 +17,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1535,6 +1535,14 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("LessonDateUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("PosterContentType")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PosterStoragePath")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("Summary")
                         .HasMaxLength(4000)
@@ -3269,6 +3277,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("IsOnlineOnly")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsRevoked")
                         .HasColumnType("bit");
 
@@ -3278,6 +3289,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<string>("Name")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("PaymentPlanId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
@@ -3456,6 +3470,18 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("ApprovedAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("BrandAccentColor")
+                        .HasMaxLength(9)
+                        .HasColumnType("nvarchar(9)");
+
+                    b.Property<string>("BrandTagline")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("BrandTaglineAr")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");

@@ -5,14 +5,15 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LessonsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, Lesson, LessonResource, LessonWatchReport } from '../../core/models';
+import { ApiProblem, Lesson, LessonPoster, LessonResource, LessonWatchReport } from '../../core/models';
 import { LessonComments } from './lesson-comments';
+import { LessonPosterEditor } from './lesson-poster-editor';
 import { LinkEmbed } from './link-embed';
 import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -30,6 +31,10 @@ import { ProtectedPlayer } from './protected-player';
           <a class="btn btn-outline" [routerLink]="['/lessons', l.id, 'edit']">{{ 'common.edit' | t }}</a>
           <a class="btn btn-outline" routerLink="/lessons">{{ 'common.back' | t }}</a>
         </div>
+      </div>
+
+      <div class="card section">
+        <app-lesson-poster [lesson]="l" (changed)="onPoster($event)" />
       </div>
 
       @if (l.summary) {
@@ -237,6 +242,12 @@ export class LessonDetailPage {
 
   constructor() {
     effect(() => this.reload(this.id()));
+  }
+
+  /** Keeps the page's copy of the lesson in step after a poster upload or removal. */
+  onPoster(poster: LessonPoster): void {
+    const lesson = this.lesson();
+    if (lesson) this.lesson.set({ ...lesson, hasPoster: poster.hasPoster, posterUrl: poster.posterUrl });
   }
 
   toggleReport(): void {

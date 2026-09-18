@@ -1,9 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
-import { Brand } from '../core/brand';
+import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
 import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
@@ -11,15 +11,16 @@ import { ParentDashboard } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
 import { ArenaChildCard } from './arena-child-card';
 import { ThemeService } from '../core/theme';
+import { CenterIdentityBadge } from './center-identity-badge';
 
 /** Parent portal: single dashboard with an overview card per child. */
 @Component({
   selector: 'app-family-shell',
-  imports: [RouterLink, RouterOutlet, TPipe, Brand],
+  imports: [RouterLink, RouterOutlet, TPipe, CenterIdentityBadge],
   template: `
     <div class="fshell">
       <header class="topbar no-print">
-        <a class="logo" routerLink="/family" aria-label="Muthabr"><app-brand size="sm" /></a>
+        <a class="logo" routerLink="/family" [attr.aria-label]="'fportal.title' | t"><app-center-identity /></a>
         <span class="title">{{ 'fportal.title' | t }}</span>
         <div class="user-area">
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
@@ -80,6 +81,8 @@ import { ThemeService } from '../core/theme';
   `,
 })
 export class FamilyShell {
+  private readonly identity = inject(CenterIdentity);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
@@ -87,6 +90,8 @@ export class FamilyShell {
   protected readonly notifUnread = inject(NotificationUnread);
 
   constructor() {
+    this.identity.refresh();
+    effect(() => this.identity.applyTo(this.host.nativeElement, this.identity.tokens()));
     this.chatUnread.init();
     this.notifUnread.init();
   }

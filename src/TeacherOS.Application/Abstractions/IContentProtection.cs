@@ -25,6 +25,14 @@ public interface IFileStorage
 public interface IStreamTokenService
 {
     string Issue(Guid resourceId, Guid userId, TimeSpan lifetime);
+
+    /// <summary>
+    /// Issues a token that expires at exactly <paramref name="expiresUtc"/>. Callers that want
+    /// byte-identical tokens across calls (cacheable image URLs) pass a pre-aligned instant;
+    /// the lifetime overload reads the clock itself, so two calls never agree to the tick.
+    /// </summary>
+    string IssueUntil(Guid resourceId, Guid userId, DateTime expiresUtc);
+
     StreamTokenValidation Validate(string token, Guid resourceId);
 }
 

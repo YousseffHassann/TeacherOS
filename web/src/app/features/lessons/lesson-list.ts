@@ -4,10 +4,11 @@ import { RouterLink } from '@angular/router';
 import { LessonsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { LessonListItem, PagedResult } from '../../core/models';
+import { LessonCover } from './lesson-cover';
 
 @Component({
   selector: 'app-lesson-list',
-  imports: [RouterLink, DatePipe, TPipe],
+  imports: [RouterLink, DatePipe, TPipe, LessonCover],
   template: `
     <div class="page-head">
       <h1>{{ 'lessons.title' | t }}</h1>
@@ -19,6 +20,7 @@ import { LessonListItem, PagedResult } from '../../core/models';
         <table class="table">
           <thead>
             <tr>
+              <th class="thumb-col"></th>
               <th>{{ 'lessons.titleField' | t }}</th>
               <th>{{ 'nav.courses' | t }}</th>
               <th>{{ 'groups.group' | t }}</th>
@@ -30,6 +32,11 @@ import { LessonListItem, PagedResult } from '../../core/models';
           <tbody>
             @for (lesson of r.items; track lesson.id) {
               <tr>
+                <td class="thumb-col">
+                  <a [routerLink]="['/lessons', lesson.id]" tabindex="-1" aria-hidden="true">
+                    <app-lesson-cover class="thumb" [posterUrl]="lesson.posterUrl" [title]="lesson.title" [seed]="lesson.id" />
+                  </a>
+                </td>
                 <td><a [routerLink]="['/lessons', lesson.id]">{{ lesson.title }}</a></td>
                 <td>{{ lesson.courseTitle }}</td>
                 <td>
@@ -58,7 +65,7 @@ import { LessonListItem, PagedResult } from '../../core/models';
                 <td>{{ lesson.resourceCount }}</td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="muted">{{ 'lessons.empty' | t }}</td></tr>
+              <tr><td colspan="7" class="muted">{{ 'lessons.empty' | t }}</td></tr>
             }
           </tbody>
         </table>
@@ -82,6 +89,8 @@ import { LessonListItem, PagedResult } from '../../core/models';
   `,
   styles: `
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
+    .thumb-col { width: 84px; }
+    .thumb { display: block; width: 72px; border-radius: 8px; }
   `,
 })
 export class LessonListPage {

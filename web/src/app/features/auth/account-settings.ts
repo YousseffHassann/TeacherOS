@@ -4,15 +4,16 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, TelegramLinkCode, TelegramStatus, WhatsAppGateway, WhatsAppSettings } from '../../core/models';
+import { ApiProblem, CenterBranding, TelegramLinkCode, TelegramStatus, WhatsAppGateway, WhatsAppSettings } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
 import { CenterLogo } from '../students/center-logo';
+import { CenterIdentityForm } from './center-identity-form';
 
 /** Role-agnostic account page: change password + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo],
+  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo, CenterIdentityForm],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -86,7 +87,13 @@ import { CenterLogo } from '../students/center-logo';
     <div class="card form-card">
       <h2>{{ 'branding.title' | t }}</h2>
       <p class="muted">{{ 'branding.hint' | t }}</p>
-      <app-center-logo />
+      <app-center-logo (changed)="logo.set($event)" />
+    </div>
+
+    <div class="card form-card">
+      <h2>{{ 'branding.identityTitle' | t }}</h2>
+      <p class="muted">{{ 'branding.identityHint' | t }}</p>
+      <app-center-identity-form [logoDataUrl]="logo()?.logoDataUrl" />
     </div>
 
     <div class="card form-card">
@@ -195,6 +202,8 @@ import { CenterLogo } from '../students/center-logo';
   `,
 })
 export class AccountSettingsPage implements OnDestroy {
+  /** Fresh branding after a logo change, so the identity preview follows without a refetch. */
+  protected readonly logo = signal<CenterBranding | null>(null);
   private readonly fb = inject(FormBuilder);
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);

@@ -77,6 +77,11 @@ and any student who doesn't have this month's code yet gets one on the spot.
   Arabic and English. Cut along the borders.
 - Reprint at the start of each month: the sheet always shows the current month's codes.
 
+- **Portal identity**: in **Account settings → Portal identity** pick your accent colour (or
+  press **Pick from logo**) and write a short tagline in both languages. Students and parents
+  then see your logo, name and colour on every page of their portal — the app wears your
+  brand.
+
 ### Portal accounts
 
 Give students and parents their own logins:
@@ -163,6 +168,14 @@ blocked. If a recording of your video ever circulates, the watermark identifies 
 account it came from.
 
 ---
+
+### Lesson posters (cover images)
+
+Open a lesson and use the **Poster** card at the top: drop an image or press **Upload
+poster** (PNG, JPG or WebP; big photos are shrunk in your browser before upload). Students
+see the poster on the lesson card, on the home page's "continue learning" card and as the
+banner of the lesson page. No poster? They see a generated cover in your center colours with
+the lesson's initials — every lesson looks finished either way.
 
 ## 6. Attendance
 

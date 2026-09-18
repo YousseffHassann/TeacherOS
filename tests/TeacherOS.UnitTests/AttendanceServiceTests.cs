@@ -57,7 +57,7 @@ public class AttendanceServiceTests : IDisposable
             new CreatePlanRequestValidator(), new RecordPaymentRequestValidator());
 
         var branding = new CenterBrandingService(
-            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, new FakeFileStorage(), _db.UnitOfWork);
+            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenantId }, new FakeFileStorage(), new FakeStreamTokenService(), TestImageUrls.Create(), _db.UnitOfWork);
         _qrService = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
             new QrCoderImageGenerator(), _payments, branding, _clock);

@@ -17,6 +17,7 @@ public class CenterBrandingServiceTests : IDisposable
     private readonly TestDb _db;
     private readonly Tenant _tenant;
     private readonly FakeFileStorage _storage = new();
+    private readonly FakeStreamTokenService _tokens = new();
     private readonly CenterBrandingService _service;
 
     public CenterBrandingServiceTests()
@@ -26,8 +27,9 @@ public class CenterBrandingServiceTests : IDisposable
         _db.Context.Tenants.Add(_tenant);
         _db.Context.SaveChanges();
 
+        var user = new FakeCurrentUser { TenantId = _tenant.Id };
         _service = new CenterBrandingService(
-            _db.Repo<Tenant>(), new FakeCurrentUser { TenantId = _tenant.Id }, _storage, _db.UnitOfWork);
+            _db.Repo<Tenant>(), user, _storage, _tokens, TestImageUrls.Create(_tokens, user), _db.UnitOfWork);
     }
 
     [Fact]
@@ -126,6 +128,134 @@ public class CenterBrandingServiceTests : IDisposable
 
         Assert.False(dto.HasLogo);
         Assert.Null(dto.LogoDataUrl);
+    }
+
+    // --- Portal identity: accent colour + tagline ---
+
+    [Fact]
+    public async Task UpdateIdentity_StoresNormalizedColour_AndTrimmedTaglines()
+    {
+        var dto = await _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest(
+            " #A1B2C3 ", "  Physics for Thanawya Amma  ", "   "));
+
+        Assert.Equal("#a1b2c3", dto.AccentColor);
+        Assert.Equal("Physics for Thanawya Amma", dto.Tagline);
+        Assert.Null(dto.TaglineAr); // blank hides the line rather than storing whitespace
+        Assert.Equal("#a1b2c3", _tenant.BrandAccentColor);
+    }
+
+    [Fact]
+    public async Task UpdateIdentity_BlankColour_RestoresDefault()
+    {
+        await _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest("#123456", "x", "y"));
+
+        var dto = await _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest("", null, null));
+
+        Assert.Null(dto.AccentColor);
+        Assert.Null(dto.Tagline);
+        Assert.Null(_tenant.BrandAccentColor);
+    }
+
+    [Theory]
+    [InlineData("red")]
+    [InlineData("#abc")]
+    [InlineData("#12345g")]
+    [InlineData("2757c7")]
+    public async Task UpdateIdentity_RejectsInvalidColours(string colour)
+    {
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest(colour, null, null)));
+        Assert.Null(_tenant.BrandAccentColor);
+    }
+
+    [Fact]
+    public async Task UpdateIdentity_RejectsOverlongTagline()
+    {
+        var tooLong = new string('x', CenterBrandingService.MaxTaglineLength + 1);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest(null, tooLong, null)));
+    }
+
+    [Fact]
+    public async Task Get_CarriesIdentity_ForTheSettingsPage()
+    {
+        await _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest("#ff8800", "Tag", "شعار"));
+
+        var dto = await _service.GetAsync();
+
+        Assert.Equal("#ff8800", dto.AccentColor);
+        Assert.Equal("Tag", dto.Tagline);
+        Assert.Equal("شعار", dto.TaglineAr);
+    }
+
+    // --- Portal branding: what the student and parent shells wear ---
+
+    [Fact]
+    public async Task GetPortal_WithoutLogo_HasNoUrl_ButCarriesNamesAndIdentity()
+    {
+        await _service.UpdateIdentityAsync(new UpdateCenterIdentityRequest("#ff8800", "Tag", null));
+
+        var portal = await _service.GetPortalAsync();
+
+        Assert.Equal("Nour Center", portal.CenterName);
+        Assert.Equal("سنتر نور", portal.CenterNameAr);
+        Assert.Equal("SoloTeacher", portal.TenantType);
+        Assert.False(portal.HasLogo);
+        Assert.Null(portal.LogoUrl);
+        Assert.Equal("#ff8800", portal.AccentColor);
+        Assert.Equal("Tag", portal.Tagline);
+    }
+
+    [Fact]
+    public async Task GetPortal_WithLogo_ReturnsSignedImgUrl_BoundToTheTenant()
+    {
+        await _service.UploadLogoAsync(Upload(PngBytes, "logo.png"));
+
+        var portal = await _service.GetPortalAsync();
+
+        Assert.True(portal.HasLogo);
+        Assert.StartsWith($"/api/v1/portal/branding/{_tenant.Id}/logo?token=tok-{_tenant.Id:N}&v=", portal.LogoUrl);
+        var issued = Assert.Single(_tokens.IssuedUntil);
+        Assert.Equal(_tenant.Id, issued.ResourceId);
+    }
+
+    [Fact]
+    public async Task GetPortal_WhenStoredFileIsGone_FallsBackToNoLogo()
+    {
+        await _service.UploadLogoAsync(Upload(PngBytes, "logo.png"));
+        _storage.Files.Clear();
+
+        var portal = await _service.GetPortalAsync();
+
+        Assert.False(portal.HasLogo);
+        Assert.Null(portal.LogoUrl);
+    }
+
+    [Fact]
+    public async Task OpenLogo_WithValidToken_ServesTheStoredFile()
+    {
+        await _service.UploadLogoAsync(Upload(PngBytes, "logo.png"));
+
+        var stream = await _service.OpenLogoAsync(_tenant.Id, $"tok-{_tenant.Id:N}");
+
+        Assert.Equal("image/png", stream.ContentType);
+        Assert.EndsWith(_tenant.LogoStoragePath!, stream.PhysicalPath);
+    }
+
+    [Fact]
+    public async Task OpenLogo_WithWrongToken_IsRejected()
+    {
+        await _service.UploadLogoAsync(Upload(PngBytes, "logo.png"));
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
+            _service.OpenLogoAsync(_tenant.Id, $"tok-{Guid.NewGuid():N}"));
+    }
+
+    [Fact]
+    public async Task OpenLogo_WithoutLogo_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.OpenLogoAsync(_tenant.Id, $"tok-{_tenant.Id:N}"));
     }
 
     private static FileUpload Upload(byte[] bytes, string fileName) =>

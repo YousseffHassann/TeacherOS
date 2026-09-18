@@ -7,7 +7,8 @@ using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
 
-/// <summary>Per-center branding: the logo and name printed on student QR cards.</summary>
+/// <summary>Per-center branding: the logo printed on student QR cards, plus the identity
+/// (accent colour, tagline) the student and parent portals wear.</summary>
 [ApiController]
 [Route("api/v1/settings/branding")]
 [Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin}")]
@@ -35,4 +36,9 @@ public sealed class BrandingSettingsController(ICenterBrandingService service) :
     [HttpDelete("logo")]
     public async Task<ActionResult<CenterBrandingDto>> RemoveLogo(CancellationToken ct) =>
         Ok(await service.RemoveLogoAsync(ct));
+
+    /// <summary>Sets the portal accent colour ("#rrggbb", blank = default) and the bilingual tagline.</summary>
+    [HttpPut("identity")]
+    public async Task<ActionResult<CenterBrandingDto>> UpdateIdentity(UpdateCenterIdentityRequest request, CancellationToken ct) =>
+        Ok(await service.UpdateIdentityAsync(request, ct));
 }

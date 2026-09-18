@@ -88,6 +88,24 @@ as ID-style cards, 8 per A4 page, each carrying the teacher's own logo (uploaded
 `PUT /api/v1/settings/branding/logo` — PNG/JPG/WebP ≤ 2 MB, stored under the private
 storage root) next to the center name and the Muthabr mark.
 
+## Center identity & lesson posters
+
+The student and parent portals wear the **teacher's brand, not ours**. Under **Account
+settings → Portal identity** the teacher picks an accent colour (or extracts it from the logo
+with one click) and a bilingual tagline; the portal derives its whole `--brand*` token family
+from that colour in both themes, so buttons, active links, ribbons and covers follow. The
+portal header shows the center logo and name (`GET /api/v1/portal/branding`), with a monogram
+tile in the accent colour when there is no logo yet.
+
+Every lesson can carry a **poster** (`PUT /api/v1/lessons/{id}/poster`, PNG/JPG/WebP ≤ 3 MB,
+downscaled in the browser first). Students see lessons as poster cards with a "new" ribbon
+and a video-progress bar; locked lessons show a blurred cover behind a lock; the home page
+opens with a "continue learning" card for the newest lesson with unwatched videos. Lessons
+without a poster get a **generated cover** (accent-to-hashed-hue gradient plus the title's
+monogram), so the grid never has an empty card. Posters and logos live in private storage
+and are served through signed per-user URLs whose token expiry is aligned to the day — stable
+enough to be browser-cached, and changed whenever the file is replaced.
+
 ## Protected lesson content (videos, PDFs, documents)
 
 Uploaded lesson files are protected against link-sharing and casual downloading:

@@ -212,10 +212,17 @@ public sealed class FakeFileStorage : IFileStorage
 public sealed class FakeStreamTokenService : IStreamTokenService
 {
     public List<(Guid ResourceId, Guid UserId, TimeSpan Lifetime)> Issued { get; } = [];
+    public List<(Guid ResourceId, Guid UserId, DateTime ExpiresUtc)> IssuedUntil { get; } = [];
 
     public string Issue(Guid resourceId, Guid userId, TimeSpan lifetime)
     {
         Issued.Add((resourceId, userId, lifetime));
+        return TokenFor(resourceId);
+    }
+
+    public string IssueUntil(Guid resourceId, Guid userId, DateTime expiresUtc)
+    {
+        IssuedUntil.Add((resourceId, userId, expiresUtc));
         return TokenFor(resourceId);
     }
 
@@ -228,6 +235,14 @@ public sealed class FakeStreamTokenService : IStreamTokenService
 }
 
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>
+/// <summary>Signed poster/logo URLs over the deterministic fake tokens, for services that hand them out.</summary>
+public static class TestImageUrls
+{
+    public static TeacherOS.Application.Common.SignedImageUrls Create(
+        IStreamTokenService? tokens = null, ICurrentUser? user = null, IClock? clock = null) =>
+        new(tokens ?? new FakeStreamTokenService(), user ?? new FakeCurrentUser(), clock ?? new FakeClock());
+}
+
 public sealed class TestDb : IDisposable
 {
     public AppDbContext Context { get; }
