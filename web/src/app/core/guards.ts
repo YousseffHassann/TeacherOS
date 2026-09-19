@@ -21,12 +21,14 @@ export const guestGuard: CanActivateFn = () => {
 };
 
 /** Usage: { canActivate: [roleGuard], data: { roles: ['Teacher', 'CenterAdmin'] } }
- *  Users with the wrong role are sent to their own home, not an error page. */
+ *  Users with the wrong role are sent to their own home, not an error page.
+ *  `denyRoles` (optional) turns away accounts that ALSO carry one of those roles: an
+ *  assistant is a Teacher too, so an allow-list alone can never exclude it. */
 export const roleGuard: CanActivateFn = (route) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const roles = (route.data['roles'] as string[] | undefined) ?? [];
-  return roles.length === 0 || auth.hasRole(...roles)
-    ? true
-    : router.createUrlTree([auth.homeUrl()]);
+  const denied = (route.data['denyRoles'] as string[] | undefined) ?? [];
+  const allowed = (roles.length === 0 || auth.hasRole(...roles)) && !(denied.length > 0 && auth.hasRole(...denied));
+  return allowed ? true : router.createUrlTree([auth.homeUrl()]);
 };
