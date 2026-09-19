@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 
@@ -24,7 +25,10 @@ public sealed record TeacherStatisticsDto(
     int NewStudents30d,
     IReadOnlyList<RevenuePointDto> DailyRevenue,
     IReadOnlyList<MonthlyRevenuePointDto> MonthlyRevenue,
-    IReadOnlyList<CourseEnrollmentDto> StudentsPerCourse);
+    IReadOnlyList<CourseEnrollmentDto> StudentsPerCourse,
+    /// <summary>False for assistant accounts: every Revenue* figure is zero and both series
+    /// are empty, because the money was never queried. The SPA hides the tiles and charts.</summary>
+    bool RevenueVisible = true);
 
 public interface ITeacherStatisticsService
 {
@@ -36,6 +40,9 @@ public interface ITeacherStatisticsService
 /// matching how <see cref="PaymentTransaction.PaymentDateUtc"/> is stamped.
 /// Online money = rows credited from a gateway intent (<see cref="PaymentTransaction.PaymentIntentId"/> set);
 /// everything else counts as cash.
+/// Assistant accounts (<see cref="RoleNames.Assistant"/>) never see revenue: the redaction
+/// lives here rather than in the controller so every consumer — the dashboard endpoint and
+/// the AI assistant's statistics tool alike — gets the same revenue-free view.
 /// </summary>
 public sealed class TeacherStatisticsService(
     IRepository<PaymentTransaction> transactions,
@@ -43,6 +50,7 @@ public sealed class TeacherStatisticsService(
     IRepository<Group> groups,
     IRepository<Student> students,
     IRepository<AttendanceRecord> attendanceRecords,
+    ICurrentUser currentUser,
     IClock clock) : ITeacherStatisticsService
 {
     private const int DailyWindowDays = 30;
@@ -57,12 +65,26 @@ public sealed class TeacherStatisticsService(
         var monthlyStartUtc = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc)
             .AddMonths(-(MonthlyWindowMonths - 1));
 
-        var daily = await GetDailyRevenueAsync(today, thirtyDaysAgoUtc, ct);
-        var monthly = await GetMonthlyRevenueAsync(today, monthlyStartUtc, ct);
         var perCourse = await GetStudentsPerCourseAsync(ct);
         var attendanceRate = await GetAttendanceRate30dAsync(thirtyDaysAgoUtc, ct);
         var activeGroups = await groups.Query().CountAsync(g => g.IsActive, ct);
         var newStudents = await students.Query().CountAsync(s => s.EnrollmentDateUtc >= thirtyDaysAgoUtc, ct);
+
+        // Assistants get the operational numbers only; the money is not queried at all.
+        var revenueVisible = !currentUser.IsInRole(RoleNames.Assistant);
+        if (!revenueVisible)
+            return new TeacherStatisticsDto(
+                RevenueToday: 0, RevenueYesterday: 0, RevenueThisMonth: 0, RevenueLastMonth: 0,
+                AttendanceRate30d: attendanceRate,
+                ActiveGroups: activeGroups,
+                NewStudents30d: newStudents,
+                DailyRevenue: [],
+                MonthlyRevenue: [],
+                StudentsPerCourse: perCourse,
+                RevenueVisible: false);
+
+        var daily = await GetDailyRevenueAsync(today, thirtyDaysAgoUtc, ct);
+        var monthly = await GetMonthlyRevenueAsync(today, monthlyStartUtc, ct);
 
         var todayPoint = daily[^1];
         var yesterdayPoint = daily[^2];

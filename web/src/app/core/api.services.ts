@@ -8,6 +8,7 @@ import {
   AssessmentStatus,
   Assignment,
   AssignmentListItem,
+  AssistantAccount,
   Attempt,
   AttemptResult,
   AttemptReview,
@@ -755,6 +756,51 @@ export class WhatsAppSettingsApi {
 }
 
 /** Per-center branding: the logo and name printed on student QR cards. */
+export interface AssistantAccountPayload {
+  firstName: string;
+  lastName: string;
+  firstNameAr: string;
+  lastNameAr: string;
+  phoneNumber: string | null;
+}
+
+export interface CreateAssistantAccountPayload extends AssistantAccountPayload {
+  email: string;
+  password: string;
+}
+
+/** Owner-only (the API's CenterOwner policy turns assistants away with 403). */
+@Injectable({ providedIn: 'root' })
+export class AssistantAccountsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/assistants`;
+
+  list(): Observable<AssistantAccount[]> {
+    return this.http.get<AssistantAccount[]>(this.base);
+  }
+
+  create(payload: CreateAssistantAccountPayload): Observable<AssistantAccount> {
+    return this.http.post<AssistantAccount>(this.base, payload);
+  }
+
+  update(id: string, payload: AssistantAccountPayload): Observable<AssistantAccount> {
+    return this.http.put<AssistantAccount>(`${this.base}/${id}`, payload);
+  }
+
+  setActive(id: string, active: boolean): Observable<AssistantAccount> {
+    return this.http.post<AssistantAccount>(`${this.base}/${id}/${active ? 'activate' : 'deactivate'}`, {});
+  }
+
+  /** Owner-set temporary password; the assistant must change it on next sign-in. */
+  resetPassword(id: string, newPassword: string): Observable<AssistantAccount> {
+    return this.http.post<AssistantAccount>(`${this.base}/${id}/reset-password`, { newPassword });
+  }
+
+  remove(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${id}`);
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class BrandingApi {
   private readonly http = inject(HttpClient);

@@ -316,6 +316,15 @@ export const routes: Routes = [
         loadComponent: () => import('./features/auth/account-settings').then((m) => m.AccountSettingsPage),
       },
       {
+        // Owner-only: assistants carry the Teacher role, so the allow-list alone would admit
+        // them; the API's CenterOwner policy is the real gate, this just avoids a 403 page.
+        path: 'settings/assistants',
+        canActivate: [roleGuard],
+        data: { roles: ['Teacher', 'CenterAdmin'], denyRoles: ['Assistant'] },
+        loadComponent: () =>
+          import('./features/auth/assistant-accounts').then((m) => m.AssistantAccountsPage),
+      },
+      {
         path: 'admin/centers',
         canActivate: [roleGuard],
         data: { roles: ['PlatformAdmin'] },

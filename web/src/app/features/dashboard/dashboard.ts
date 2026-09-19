@@ -17,11 +17,15 @@ import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile
 
     <div class="stats">
       @if (stats(); as s) {
-        <app-stat-tile label="dash.revenueToday" [value]="s.revenueToday" format="money"
-                       [delta]="todayDelta()" deltaLabel="dash.vsYesterday" [index]="0" />
-        <app-stat-tile label="dash.revenueMonth" [value]="s.revenueThisMonth" format="money"
-                       [delta]="monthDelta()" deltaLabel="dash.vsLastMonth"
-                       [spark]="monthlyTotals()" [index]="1" />
+        <!-- Assistant accounts get no revenue: the server sends the flag with zeroed figures,
+             so the tiles and both revenue charts simply do not render for them. -->
+        @if (s.revenueVisible) {
+          <app-stat-tile label="dash.revenueToday" [value]="s.revenueToday" format="money"
+                         [delta]="todayDelta()" deltaLabel="dash.vsYesterday" [index]="0" />
+          <app-stat-tile label="dash.revenueMonth" [value]="s.revenueThisMonth" format="money"
+                         [delta]="monthDelta()" deltaLabel="dash.vsLastMonth"
+                         [spark]="monthlyTotals()" [index]="1" />
+        }
         <app-stat-tile label="dash.newStudents30d" [value]="s.newStudents30d" [index]="2" />
         <app-stat-tile label="dash.attendanceRate" [value]="s.attendanceRate30d" format="percent"
                        [meter]="s.attendanceRate30d" [index]="3" />
@@ -36,13 +40,15 @@ import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile
 
     @if (stats(); as s) {
       <div class="charts">
-        <div class="card span2">
-          <app-daily-revenue-chart [data]="s.dailyRevenue" />
-        </div>
-        <div class="card">
-          <app-monthly-revenue-chart [data]="s.monthlyRevenue" />
-        </div>
-        <div class="card">
+        @if (s.revenueVisible) {
+          <div class="card span2">
+            <app-daily-revenue-chart [data]="s.dailyRevenue" />
+          </div>
+          <div class="card">
+            <app-monthly-revenue-chart [data]="s.monthlyRevenue" />
+          </div>
+        }
+        <div class="card" [class.span2]="!s.revenueVisible">
           <app-course-enrollment-chart [data]="s.studentsPerCourse" />
         </div>
       </div>
