@@ -298,7 +298,27 @@ generations per minute.)
 
 ---
 
-## 13. Tips & troubleshooting
+## 13. Assistant accounts
+
+Share the daily work without sharing your password. Under **Assistants** in the sidebar
+you can create a login for a secretary or co-worker:
+
+1. Enter their name (English and Arabic), email, phone and a **temporary password**.
+2. Give them the email and password. On their first sign-in they must choose their own
+   password before doing anything else.
+
+An assistant works exactly like you — students, parents, groups, lessons, attendance,
+QR check-in, recording payments, announcements, messages, the AI assistant — with two
+exceptions: the **revenue** tiles and charts on the dashboard are not shown to them, and
+they cannot open the Assistants page or create other assistants.
+
+From the same page you can **edit** their name and phone, **reset** their password (they
+are signed out everywhere and must change it again), **deactivate** them temporarily
+(they can no longer sign in until you reactivate them), or **remove** the account.
+
+---
+
+## 14. Tips & troubleshooting
 
 - **A student can't see a lesson** → check the lesson is **Published** and the student
   is **actively enrolled** in that group.
@@ -317,6 +337,7 @@ generations per minute.)
 | Role | Sees |
 |---|---|
 | **Teacher / Center Admin** | Everything in this manual, scoped to your center |
+| **Assistant** | Everything a teacher sees, except the revenue figures on the dashboard and the Assistants page |
 | **Student** | Student Portal: published lessons, homework, exams, grades |
 | **Parent** | Family Portal: each linked child's attendance, homework, grades + alerts |
 

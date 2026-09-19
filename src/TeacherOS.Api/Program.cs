@@ -144,7 +144,7 @@ try
                 }
             };
         });
-    builder.Services.AddAuthorization();
+    builder.Services.AddAuthorization(AuthPolicies.Configure);
 
     // OpenAPI + CORS for the SPA
     builder.Services.AddOpenApi();

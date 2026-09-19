@@ -1,6 +1,7 @@
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
 using Xunit;
@@ -11,6 +12,7 @@ public class TeacherStatisticsServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new(); // 2026-07-05 12:00 UTC
+    private readonly FakeCurrentUser _currentUser;
     private readonly TeacherStatisticsService _service;
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Student _student;
@@ -22,9 +24,10 @@ public class TeacherStatisticsServiceTests : IDisposable
         _db.Context.Add(_student);
         _db.Context.SaveChanges();
 
+        _currentUser = new FakeCurrentUser { TenantId = _tenantId, Roles = [RoleNames.Teacher, RoleNames.CenterAdmin] };
         _service = new TeacherStatisticsService(
             _db.Repo<PaymentTransaction>(), _db.Repo<Course>(), _db.Repo<Group>(),
-            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _clock);
+            _db.Repo<Student>(), _db.Repo<AttendanceRecord>(), _currentUser, _clock);
     }
 
     private Student NewStudent(string name, DateTime? enrolledUtc = null) => new()
@@ -209,6 +212,34 @@ public class TeacherStatisticsServiceTests : IDisposable
         var stats = await _service.GetAsync();
 
         Assert.Equal(0, stats.RevenueToday);
+    }
+
+    [Fact]
+    public async Task AssistantAccount_GetsOperationalStats_ButNoRevenue()
+    {
+        AddTransaction(200, Utc(2026, 7, 5));
+        AddTransaction(300, Utc(2026, 7, 5), online: true);
+        _db.Context.Add(NewStudent("Mona", enrolledUtc: Utc(2026, 7, 1)));
+        _db.Context.SaveChanges();
+
+        // The owner sees the money…
+        var owner = await _service.GetAsync();
+        Assert.True(owner.RevenueVisible);
+        Assert.Equal(500, owner.RevenueToday);
+
+        // …an assistant (Teacher + Assistant) sees everything else, with revenue zeroed and
+        // the series empty rather than merely hidden in the UI.
+        _currentUser.Roles = [RoleNames.Teacher, RoleNames.Assistant];
+        var assistant = await _service.GetAsync();
+        Assert.False(assistant.RevenueVisible);
+        Assert.Equal(0, assistant.RevenueToday);
+        Assert.Equal(0, assistant.RevenueThisMonth);
+        Assert.Equal(0, assistant.RevenueLastMonth);
+        Assert.Empty(assistant.DailyRevenue);
+        Assert.Empty(assistant.MonthlyRevenue);
+        Assert.Equal(owner.NewStudents30d, assistant.NewStudents30d);
+        Assert.Equal(owner.AttendanceRate30d, assistant.AttendanceRate30d);
+        Assert.Equal(owner.ActiveGroups, assistant.ActiveGroups);
     }
 
     public void Dispose() => _db.Dispose();

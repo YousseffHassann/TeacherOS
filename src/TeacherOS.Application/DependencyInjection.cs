@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, includeInternalTypes: true);
 
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IAssistantAccountService, AssistantAccountService>();
         services.AddScoped<IStudentService, StudentService>();
         services.AddScoped<IStudentRegistrationService, StudentRegistrationService>();
         services.AddScoped<IStudentQrCodeService, StudentQrCodeService>();
