@@ -53,8 +53,15 @@ public static class RoleNames
     public const string PlatformAdmin = "PlatformAdmin";
     public const string CenterAdmin = "CenterAdmin";
     public const string Teacher = "Teacher";
+    /// <summary>
+    /// A helper login the center owner creates for a secretary or co-worker. Always paired
+    /// with <see cref="Teacher"/>: the assistant passes every Teacher authorization check
+    /// unchanged, and the few things it may NOT do (see revenue on the dashboard, manage
+    /// assistant accounts) are explicit denials keyed on this role — never a separate allow-list.
+    /// </summary>
+    public const string Assistant = "Assistant";
     public const string Student = "Student";
     public const string Parent = "Parent";
 
-    public static readonly string[] All = [PlatformAdmin, CenterAdmin, Teacher, Student, Parent];
+    public static readonly string[] All = [PlatformAdmin, CenterAdmin, Teacher, Assistant, Student, Parent];
 }

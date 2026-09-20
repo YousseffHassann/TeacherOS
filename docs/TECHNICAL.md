@@ -92,10 +92,19 @@ filters always apply.
   logged as a security event).
 - Passwords: ASP.NET Identity PBKDF2 hasher. Login failures are identical for unknown
   email vs wrong password (no account enumeration) and are audit-logged.
-- **RBAC:** roles `PlatformAdmin`, `CenterAdmin`, `Teacher`, `Student`, `Parent` enforced
-  by controller attributes and mirrored by Angular route guards. Note: ASP.NET **ANDs**
+- **RBAC:** roles `PlatformAdmin`, `CenterAdmin`, `Teacher`, `Assistant`, `Student`, `Parent`
+  enforced by controller attributes and mirrored by Angular route guards. Note: ASP.NET **ANDs**
   controller-level and action-level `[Authorize]` attributes — mixed-audience controllers
   (e.g. `LessonsController`) use a permissive class attribute with explicit per-action roles.
+- **Assistant accounts.** The center owner creates helper logins under
+  `settings/assistants`. An assistant is always `Teacher` **plus** the `Assistant` marker, so
+  every existing Teacher check admits it unchanged; the restrictions are explicit denials keyed
+  on the marker: `TeacherStatisticsService` returns zeroed revenue with `RevenueVisible=false`
+  (the SPA hides the tiles/charts, the AI statistics tool omits the fields), and the
+  `CenterOwner` policy (`AuthPolicies`, Teacher/CenterAdmin **and not** Assistant) guards the
+  assistant-management endpoints; the service repeats the check as a backstop. On the SPA side
+  `roleGuard` accepts `data.denyRoles` for the same reason. Deactivating, resetting the
+  password or removing an assistant also revokes its refresh tokens.
 - Portal queries (student/parent) resolve the caller's own profile from `UserId`
   server-side — ids in URLs can never reach another person's data.
 
@@ -265,6 +274,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `dashboard` | teacher summary (live overdue-payments + missing-homework counts) |
 | `students` | CRUD, parents link/unlink, monthly QR (`/qr-code`, `/qr-code/image`, `/qr-code/regenerate`), bulk card sheet (`/qr-cards[?groupId]`), payment status, subscriptions, portal-account |
 | `settings/branding` | center name + logo for printed cards: `GET`, `PUT /logo` (multipart, PNG/JPG/WebP ≤ 2 MB), `DELETE /logo` |
+| `settings/assistants` | owner-only (`CenterOwner` policy): list/create/update assistants, `/activate`, `/deactivate`, `/reset-password` (temporary, must change on next login), `DELETE` (soft) |
 | `parents` | CRUD, children, portal-account |
 | `subjects`, `courses`, `groups` | CRUD; group enrollment (`/groups/{id}/students`, idempotent, capacity-enforced, drop preserves history) |
 | `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |

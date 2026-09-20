@@ -478,17 +478,30 @@ public sealed class GetDashboardStatisticsTool(ITeacherStatisticsService statist
     public async Task<AssistantToolOutcome> ExecuteAsync(JsonElement args, CancellationToken ct)
     {
         var stats = await statistics.GetAsync(ct);
-        return new(Result(new
-        {
-            stats.RevenueToday,
-            stats.RevenueThisMonth,
-            stats.RevenueLastMonth,
-            stats.AttendanceRate30d,
-            stats.ActiveGroups,
-            stats.NewStudents30d,
-            stats.StudentsPerCourse,
-            MonthlyRevenue = stats.MonthlyRevenue.Select(m => new { m.Year, m.Month, Total = m.Cash + m.Online }),
-        }), Summarize(args), "/dashboard");
+        // The service already redacts revenue for assistant accounts (zeros + empty series);
+        // leave those fields out entirely so the model says "not available" instead of "0".
+        object result = stats.RevenueVisible
+            ? new
+            {
+                stats.RevenueToday,
+                stats.RevenueThisMonth,
+                stats.RevenueLastMonth,
+                stats.AttendanceRate30d,
+                stats.ActiveGroups,
+                stats.NewStudents30d,
+                stats.StudentsPerCourse,
+                MonthlyRevenue = stats.MonthlyRevenue.Select(m => new { m.Year, m.Month, Total = m.Cash + m.Online }),
+            }
+            : new
+            {
+                RevenueHidden = true,
+                Note = "Revenue figures are not available to assistant accounts; only the center owner can see them.",
+                stats.AttendanceRate30d,
+                stats.ActiveGroups,
+                stats.NewStudents30d,
+                stats.StudentsPerCourse,
+            };
+        return new(Result(result), Summarize(args), "/dashboard");
     }
 }
 

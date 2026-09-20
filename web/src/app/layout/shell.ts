@@ -75,6 +75,9 @@ import { Brand } from '../core/brand';
           <a routerLink="/knowledge" routerLinkActive="active">{{ 'nav.knowledge' | t }}</a>
           <a routerLink="/question-bank" routerLinkActive="active">{{ 'nav.questionBank' | t }}</a>
           <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
+          @if (auth.hasRole('Teacher', 'CenterAdmin') && !auth.hasRole('Assistant')) {
+            <a routerLink="/settings/assistants" routerLinkActive="active">{{ 'nav.assistants' | t }}</a>
+          }
           @if (auth.hasRole('PlatformAdmin')) {
             <a routerLink="/admin/centers" routerLinkActive="active">{{ 'adminCenters.title' | t }}</a>
           }

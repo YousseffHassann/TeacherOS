@@ -20,6 +20,7 @@ public static class ValidationMessages
     {
         ["Answer"] = "الإجابة",
         ["Assignment"] = "الواجب",
+        ["AssistantAccount"] = "حساب المساعد",
         ["Attempt"] = "المحاولة",
         ["AttendanceSession"] = "جلسة الحضور",
         ["Course"] = "الكورس",

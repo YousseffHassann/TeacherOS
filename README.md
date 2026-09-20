@@ -53,8 +53,11 @@ Migrations and seed data run automatically at API startup.
   query filter bound to the caller's `tenant_id` claim — no service can forget a
   `TenantId` predicate. `PlatformAdmin` bypasses the scope, soft-deleted rows are
   filtered the same way.
-- **RBAC.** Roles: PlatformAdmin, CenterAdmin, Teacher, Student, Parent — enforced by
-  controller policies and mirrored by Angular route guards.
+- **RBAC.** Roles: PlatformAdmin, CenterAdmin, Teacher, Assistant, Student, Parent — enforced
+  by controller policies and mirrored by Angular route guards. An **Assistant** is a helper
+  login the center owner creates (Account → Assistants); it always carries the Teacher role
+  too, so it can do everything the owner can except see revenue on the dashboard or manage
+  assistant accounts (the `CenterOwner` policy).
 - **Central error handling.** All exceptions map to RFC 9457 ProblemDetails
   (validation → 400 with field errors, not-found → 404, conflicts → 409); internals never
   leak in 500s.

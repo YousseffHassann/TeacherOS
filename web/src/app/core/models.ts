@@ -429,6 +429,26 @@ export interface TeacherStatistics {
   dailyRevenue: RevenuePoint[];
   monthlyRevenue: MonthlyRevenuePoint[];
   studentsPerCourse: CourseEnrollment[];
+  /** False for assistant accounts: the revenue figures are zero and both series are empty. */
+  revenueVisible: boolean;
+}
+
+/** A helper login the center owner created: a Teacher that cannot see revenue or manage assistants. */
+export interface AssistantAccount {
+  id: string;
+  firstName: string;
+  lastName: string;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
+  fullName: string;
+  fullNameAr: string | null;
+  email: string;
+  phoneNumber: string | null;
+  isActive: boolean;
+  /** Still on the owner-set temporary password (never signed in, or password was reset). */
+  mustChangePassword: boolean;
+  lastLoginAtUtc: string | null;
+  createdAtUtc: string;
 }
 
 /** RFC 9457 ProblemDetails as returned by the API's global exception handler. */
