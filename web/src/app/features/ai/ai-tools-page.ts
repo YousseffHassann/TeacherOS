@@ -12,6 +12,7 @@ import {
   StudentsApi,
 } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
+import { MathText } from '../science/math-text';
 import {
   AiHistoryItem,
   ApiProblem,
@@ -30,7 +31,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
  */
 @Component({
   selector: 'app-ai-tools',
-  imports: [FormsModule, DatePipe, TPipe],
+  imports: [FormsModule, DatePipe, TPipe, MathText],
   template: `
     <div class="page-head">
       <h1>{{ 'ai.title' | t }} ✨</h1>
@@ -99,11 +100,15 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
           @for (q of g.questions; track $index; let i = $index) {
             <div class="q">
               <strong>{{ i + 1 }}. [{{ 'exams.type.' + q.questionType | t }} · {{ q.points }}]</strong>
-              <p>{{ q.questionText }}</p>
-              @for (o of q.options; track $index) {
-                <div class="opt" [class.correct]="o.isCorrect">{{ o.isCorrect ? '✓' : '○' }} {{ o.optionText }}</div>
+              <p><app-math-text [text]="q.questionText" /></p>
+              @for (o of q.options; track $index; let oi = $index) {
+                <div class="opt" [class.correct]="o.isCorrect">
+                  <!-- Ordering lists its items in the correct sequence; students get them shuffled. -->
+                  {{ q.questionType === 'Ordering' ? oi + 1 + '.' : o.isCorrect ? '✓' : '○' }}
+                  <app-math-text [text]="o.optionText" />
+                </div>
               }
-              @if (q.correctAnswer) { <div class="muted small">→ {{ q.correctAnswer }}</div> }
+              @if (q.correctAnswer) { <div class="muted small">→ <app-math-text [text]="q.correctAnswer" /></div> }
             </div>
           }
           <div class="draft-row">
@@ -342,7 +347,7 @@ export class AiToolsPage {
   protected readonly i18n = inject(I18n);
 
   protected readonly tabs: AiTab[] = ['exam', 'homework', 'summary', 'parent', 'history'];
-  protected readonly allQuestionTypes = ['Mcq', 'TrueFalse', 'ShortAnswer', 'Essay'];
+  protected readonly allQuestionTypes = ['Mcq', 'TrueFalse', 'ShortAnswer', 'Essay', 'Ordering'];
 
   protected readonly tab = signal<AiTab>('exam');
   protected readonly busy = signal(false);

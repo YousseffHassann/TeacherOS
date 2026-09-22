@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { concatMap, from, map } from 'rxjs';
-import { CoursesApi, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
+import { CoursesApi, ExamQuestionPayload, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
@@ -15,10 +15,17 @@ import {
   QuestionImageInfo,
   QuestionType,
 } from '../../core/models';
+import { BoardPin, PinBoard, PinPosition } from '../science/pin-board';
+import { ScienceInput } from '../science/science-input';
+import { SketchDialog } from '../science/sketch-dialog';
 
+/** An MCQ choice, an Ordering item (list order = correct order), or a Labeling entry: with a
+ *  position it is a pin named by its text, without one a distractor in the word bank. */
 interface OptionDraft {
   optionText: string;
   isCorrect: boolean;
+  pinX?: number | null;
+  pinY?: number | null;
 }
 
 /** A figure picked in the builder but not uploaded yet (uploads run after the exam is saved). */
@@ -38,6 +45,8 @@ interface QuestionDraft {
   correctAnswer: string | null;
   explanation: string | null;
   options: OptionDraft[];
+  /** Labeling: students type each pin's name instead of picking it from the word bank. */
+  typedLabels: boolean;
   /** Figures already saved on the exam question; removing one just drops the reference. */
   images: QuestionImageInfo[];
   /** Figures picked here, uploaded question-by-question once the exam is saved. */
@@ -46,11 +55,15 @@ interface QuestionDraft {
 
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
+const MAX_ORDER_ITEMS = 12; // mirrors ExamPayloadValidator
+const MAX_PINS = 20;
+
+const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != null;
 
 /** Exam builder: template-driven drafts keep the dynamic question list simple. */
 @Component({
   selector: 'app-exam-form',
-  imports: [FormsModule, RouterLink, TPipe],
+  imports: [FormsModule, RouterLink, TPipe, ScienceInput, PinBoard, SketchDialog],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'exams.edit' : 'exams.new') | t }}</h1>
@@ -156,6 +169,9 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
               <option value="TrueFalse">{{ 'exams.type.TrueFalse' | t }}</option>
               <option value="ShortAnswer">{{ 'exams.type.ShortAnswer' | t }}</option>
               <option value="Essay">{{ 'exams.type.Essay' | t }}</option>
+              <option value="Ordering">{{ 'exams.type.Ordering' | t }}</option>
+              <option value="Labeling">{{ 'exams.type.Labeling' | t }}</option>
+              <option value="Drawing">{{ 'exams.type.Drawing' | t }}</option>
             </select>
             <input class="points" type="number" min="0.5" step="0.5" [(ngModel)]="q.points"
                    [attr.aria-label]="'exams.points' | t" />
@@ -185,14 +201,20 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
             </div>
           }
 
-          <textarea rows="2" [(ngModel)]="q.questionText" [placeholder]="'exams.questionText' | t"></textarea>
+          <app-science-input [multiline]="true" [rows]="2" [maxlength]="4000" [placeholder]="'exams.questionText' | t"
+                             [value]="q.questionText" (valueChange)="q.questionText = $event ?? ''" />
 
           @if (q.images.length + q.pendingImages.length < maxImages) {
-            <label class="btn btn-outline btn-small add-image">
-              🖼️ {{ 'qbank.form.addImage' | t }}
-              <input type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif"
-                     (change)="onImagePicked(q, $event)" />
-            </label>
+            <div class="figure-actions">
+              <label class="btn btn-outline btn-small add-image">
+                🖼️ {{ 'qbank.form.addImage' | t }}
+                <input type="file" hidden accept=".png,.jpg,.jpeg,.webp,.gif"
+                       (change)="onImagePicked(q, $event)" />
+              </label>
+              <button type="button" class="btn btn-outline btn-small" (click)="sketchFor.set(q)">
+                ✏️ {{ 'science.drawFigure' | t }}
+              </button>
+            </div>
           }
 
           @switch (q.questionType) {
@@ -203,7 +225,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
                   <div class="option-row">
                     <input type="radio" [name]="'correct-' + qi" [checked]="option.isCorrect"
                            (change)="setCorrect(q, oi)" [attr.aria-label]="'exams.correct' | t" />
-                    <input class="option-text" [(ngModel)]="option.optionText" />
+                    <app-science-input class="option-text" [value]="option.optionText"
+                                       (valueChange)="option.optionText = $event ?? ''" />
                     <button class="btn btn-outline btn-small danger" (click)="q.options.splice(oi, 1)">×</button>
                   </div>
                 }
@@ -224,7 +247,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
             @case ('ShortAnswer') {
               <div class="field inline">
                 <label>{{ 'exams.expectedAnswer' | t }}</label>
-                <input [(ngModel)]="q.correctAnswer" />
+                <app-science-input [(value)]="q.correctAnswer" [maxlength]="4000" />
               </div>
             }
             @case ('Essay') {
@@ -234,6 +257,71 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
                           [placeholder]="'exams.modelAnswerEmpty' | t" maxlength="4000"></textarea>
                 <p class="muted small">{{ 'exams.modelAnswerHint' | t }}</p>
               </div>
+            }
+            @case ('Ordering') {
+              <div class="options">
+                <span class="muted small">{{ 'exams.orderingHint' | t }}</span>
+                @for (option of q.options; track $index; let oi = $index; let lastItem = $last) {
+                  <div class="option-row">
+                    <span class="ord">{{ oi + 1 }}.</span>
+                    <app-science-input class="option-text" [value]="option.optionText"
+                                       (valueChange)="option.optionText = $event ?? ''" />
+                    <button type="button" class="btn btn-outline btn-small" [disabled]="oi === 0"
+                            [attr.aria-label]="'science.moveUp' | t" (click)="moveOption(q, oi, oi - 1)">▲</button>
+                    <button type="button" class="btn btn-outline btn-small" [disabled]="lastItem"
+                            [attr.aria-label]="'science.moveDown' | t" (click)="moveOption(q, oi, oi + 1)">▼</button>
+                    <button type="button" class="btn btn-outline btn-small danger" [disabled]="q.options.length <= 2"
+                            (click)="q.options.splice(oi, 1)">×</button>
+                  </div>
+                }
+                @if (q.options.length < maxOrderItems) {
+                  <button type="button" class="btn btn-outline btn-small add-row"
+                          (click)="q.options.push({ optionText: '', isCorrect: false })">
+                    {{ 'exams.addItem' | t }}
+                  </button>
+                }
+              </div>
+            }
+            @case ('Labeling') {
+              @if (boardImage(q); as boardUrl) {
+                <p class="muted small">{{ 'exams.labelingHint' | t }}</p>
+                <app-pin-board [imageUrl]="boardUrl" [pins]="boardPins(q)" [editable]="pinsOf(q).length < maxPins"
+                               (pinAdded)="addPin(q, $event)" (pinMoved)="movePin(q, $event)" />
+                <div class="options">
+                  @for (pin of pinsOf(q); track $index; let pi = $index) {
+                    <div class="option-row">
+                      <span class="pin-no">{{ pi + 1 }}</span>
+                      <input class="option-text" [(ngModel)]="pin.optionText" maxlength="1000" dir="auto"
+                             [placeholder]="'exams.pinName' | t" />
+                      <button type="button" class="btn btn-outline btn-small danger" (click)="removeOption(q, pin)">×</button>
+                    </div>
+                  }
+                </div>
+                <label class="check">
+                  <input type="checkbox" [(ngModel)]="q.typedLabels" />
+                  {{ 'exams.typedLabels' | t }}
+                </label>
+                @if (!q.typedLabels) {
+                  <div class="options">
+                    <span class="muted small">{{ 'exams.distractorsHint' | t }}</span>
+                    @for (extra of distractorsOf(q); track $index) {
+                      <div class="option-row">
+                        <input class="option-text" [(ngModel)]="extra.optionText" maxlength="1000" dir="auto" />
+                        <button type="button" class="btn btn-outline btn-small danger" (click)="removeOption(q, extra)">×</button>
+                      </div>
+                    }
+                    <button type="button" class="btn btn-outline btn-small add-row"
+                            (click)="q.options.push({ optionText: '', isCorrect: false })">
+                      {{ 'exams.addDistractor' | t }}
+                    </button>
+                  </div>
+                }
+              } @else {
+                <div class="alert alert-warn">{{ 'exams.labelingNeedsImage' | t }}</div>
+              }
+            }
+            @case ('Drawing') {
+              <p class="muted small">{{ 'exams.drawingHint' | t }}</p>
             }
           }
         </div>
@@ -267,6 +355,10 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
         {{ (saving() ? 'common.saving' : 'exams.save') | t }}
       </button>
     </div>
+
+    @if (sketchFor(); as target) {
+      <app-sketch-dialog (saved)="addPendingFile(target, $event); sketchFor.set(null)" (closed)="sketchFor.set(null)" />
+    }
   `,
   styles: `
      
@@ -280,8 +372,17 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
     .q-head .danger { margin-inline-start: auto; }
     textarea { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; font-family: inherit; }
     .options { display: grid; gap: 0.4rem; }
-    .option-row { display: flex; gap: 0.5rem; align-items: center; }
-    .option-text { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+    .option-row { display: flex; gap: 0.5rem; align-items: flex-start; }
+    .option-row > input[type='radio'] { margin-top: 0.75rem; }
+    .option-text { flex: 1; min-width: 0; }
+    input.option-text { border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+    .ord { min-width: 1.4rem; margin-top: 0.55rem; color: var(--ink-soft); font-weight: 600; }
+    .pin-no { flex: none; width: 1.7rem; height: 1.7rem; margin-top: 0.2rem; border-radius: 50%; background: var(--brand);
+              color: var(--on-brand); display: grid; place-items: center; font-size: 0.8rem; font-weight: 700; }
+    .add-row { justify-self: start; }
+    .figure-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .check { display: flex; gap: 0.45rem; align-items: center; font-size: 0.9rem; }
+    .check input { width: auto; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }
     .danger { color: var(--danger); border-color: var(--danger); }
     .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -312,6 +413,10 @@ export class ExamFormPage {
 
   protected readonly mediaUrl = mediaUrl;
   protected readonly maxImages = MAX_IMAGES;
+  protected readonly maxOrderItems = MAX_ORDER_ITEMS;
+  protected readonly maxPins = MAX_PINS;
+  /** The question whose "draw a figure" pad is open. */
+  protected readonly sketchFor = signal<QuestionDraft | null>(null);
 
   /** Set once a create succeeds, so re-submitting (e.g. after a failed image upload)
    *  updates the same exam instead of creating a duplicate. */
@@ -360,8 +465,60 @@ export class ExamFormPage {
           q.options.filter((o) => o.isCorrect).length === 1 &&
           q.options.every((o) => o.optionText.trim());
       if (q.questionType === 'TrueFalse') return q.correctAnswer === 'true' || q.correctAnswer === 'false';
+      if (q.questionType === 'Ordering')
+        return q.options.length >= 2 && q.options.length <= MAX_ORDER_ITEMS &&
+          q.options.every((o) => o.optionText.trim()) &&
+          new Set(q.options.map((o) => o.optionText.trim())).size > 1;
+      if (q.questionType === 'Labeling')
+        return this.boardImage(q) !== null && this.pinsOf(q).length >= 1 &&
+          this.labelingOptions(q).every((o) => o.optionText.trim());
       return true;
     });
+  }
+
+  // --- Labeling: pins live on the question's FIRST figure (saved ones come before pending ones) ---
+
+  protected boardImage(question: QuestionDraft): string | null {
+    const saved = question.images[0];
+    return saved ? mediaUrl(saved.url) : (question.pendingImages[0]?.preview ?? null);
+  }
+
+  protected pinsOf(question: QuestionDraft): OptionDraft[] {
+    return question.options.filter(isPin);
+  }
+
+  protected distractorsOf(question: QuestionDraft): OptionDraft[] {
+    return question.options.filter((o) => !isPin(o));
+  }
+
+  protected boardPins(question: QuestionDraft): BoardPin[] {
+    return this.pinsOf(question).map((pin, i) => ({ number: i + 1, x: pin.pinX!, y: pin.pinY! }));
+  }
+
+  /** What a Labeling question actually saves: its pins, plus distractors while there is a word bank. */
+  private labelingOptions(question: QuestionDraft): OptionDraft[] {
+    return question.typedLabels ? this.pinsOf(question) : question.options;
+  }
+
+  addPin(question: QuestionDraft, position: { x: number; y: number }): void {
+    if (this.pinsOf(question).length >= MAX_PINS) return;
+    question.options.push({ optionText: '', isCorrect: true, pinX: position.x, pinY: position.y });
+  }
+
+  movePin(question: QuestionDraft, move: PinPosition): void {
+    const pin = this.pinsOf(question)[move.index];
+    if (!pin) return;
+    pin.pinX = move.x;
+    pin.pinY = move.y;
+  }
+
+  removeOption(question: QuestionDraft, option: OptionDraft): void {
+    question.options = question.options.filter((o) => o !== option);
+  }
+
+  moveOption(question: QuestionDraft, from: number, to: number): void {
+    const [moved] = question.options.splice(from, 1);
+    question.options.splice(to, 0, moved);
   }
 
   constructor() {
@@ -390,7 +547,10 @@ export class ExamFormPage {
           points: q.points,
           correctAnswer: q.correctAnswer,
           explanation: q.explanation,
-          options: q.options.map((o) => ({ optionText: o.optionText, isCorrect: o.isCorrect })),
+          options: q.options.map((o) => ({
+            optionText: o.optionText, isCorrect: o.isCorrect, pinX: o.pinX, pinY: o.pinY,
+          })),
+          typedLabels: q.typedLabels,
           images: q.images,
           pendingImages: [],
         })));
@@ -427,6 +587,7 @@ export class ExamFormPage {
           { optionText: '', isCorrect: true },
           { optionText: '', isCorrect: false },
         ],
+        typedLabels: false,
         images: [],
         pendingImages: [],
       },
@@ -438,14 +599,27 @@ export class ExamFormPage {
   }
 
   onTypeChange(question: QuestionDraft): void {
-    if (question.questionType === 'Mcq' && question.options.length === 0) {
-      question.options = [
-        { optionText: '', isCorrect: true },
-        { optionText: '', isCorrect: false },
-      ];
+    // Options mean something different per type (choices / ordered items / pins + distractors).
+    // Types without options leave them alone, so switching away and back loses nothing; only
+    // options that were actually written carry over to another option-based type.
+    const plain = question.options.filter((o) => !isPin(o) && o.optionText.trim());
+    const blank = (count: number): OptionDraft[] =>
+      Array.from({ length: count }, () => ({ optionText: '', isCorrect: false }));
+    if (question.questionType === 'Mcq') {
+      const oneCorrect = plain.filter((o) => o.isCorrect).length === 1;
+      question.options = plain.length >= 2
+        ? plain.map((o, i) => ({ optionText: o.optionText, isCorrect: oneCorrect ? o.isCorrect : i === 0 }))
+        : [{ optionText: '', isCorrect: true }, ...blank(1)];
+    } else if (question.questionType === 'Ordering') {
+      question.options = plain.length >= 2
+        ? plain.slice(0, MAX_ORDER_ITEMS).map((o) => ({ optionText: o.optionText, isCorrect: false }))
+        : blank(3);
+    } else if (question.questionType === 'Labeling') {
+      // Another type's choices would be odd distractors; only pins placed earlier come back.
+      question.options = question.options.filter(isPin);
     }
     if (question.questionType === 'TrueFalse') question.correctAnswer = 'true';
-    if (question.questionType === 'Essay') question.correctAnswer = null;
+    else if (question.questionType !== 'ShortAnswer') question.correctAnswer = null;
   }
 
   /** Frozen exams: the model answer is the one question field that stays editable (students
@@ -487,6 +661,12 @@ export class ExamFormPage {
       this.error.set(this.i18n.t('qbank.imageTooLarge'));
       return;
     }
+    this.addPendingFile(question, file);
+  }
+
+  /** Queues a picked or drawn figure on the question; it uploads once the exam is saved. */
+  addPendingFile(question: QuestionDraft, file: File): void {
+    if (question.images.length + question.pendingImages.length >= MAX_IMAGES) return;
     const reader = new FileReader();
     reader.onload = () => {
       question.pendingImages = [...question.pendingImages, { file, preview: reader.result as string }];
@@ -522,8 +702,9 @@ export class ExamFormPage {
         points: Number(q.points),
         correctAnswer: q.correctAnswer,
         explanation: q.explanation,
-        options: q.questionType === 'Mcq' ? q.options : [],
+        options: this.payloadOptions(q),
         imageIds: q.images.map((img) => img.id),
+        typedLabels: q.questionType === 'Labeling' && q.typedLabels,
       })),
     };
     const targetId = this.id() ?? this.savedExamId;
@@ -541,6 +722,20 @@ export class ExamFormPage {
         this.saving.set(false);
       },
     });
+  }
+
+  private payloadOptions(q: QuestionDraft): ExamQuestionPayload['options'] {
+    const plain = (o: OptionDraft) => ({ optionText: o.optionText.trim(), isCorrect: o.isCorrect });
+    switch (q.questionType) {
+      case 'Mcq':
+        return q.options.map(plain);
+      case 'Ordering': // list order IS the answer key
+        return q.options.map((o) => ({ optionText: o.optionText.trim(), isCorrect: false }));
+      case 'Labeling':
+        return this.labelingOptions(q).map((o) => ({ ...plain(o), pinX: o.pinX ?? null, pinY: o.pinY ?? null }));
+      default:
+        return [];
+    }
   }
 
   /** The exam is saved; drafts and the response questions are index-aligned (payload order
