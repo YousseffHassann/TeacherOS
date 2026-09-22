@@ -129,5 +129,30 @@ public class AiToolsServiceTests : IDisposable
         Assert.Equal(QuestionType.TrueFalse, questions.Single().QuestionType);
     }
 
+    [Fact]
+    public void ParseExamJson_Ordering_KeepsItemsInTheGivenSequence()
+    {
+        var questions = AiToolsService.ParseExamJson(
+            "{\"questions\":[{\"questionType\":\"Ordering\",\"questionText\":\"Arrange.\",\"points\":2,\"correctAnswer\":null," +
+            "\"options\":[{\"optionText\":\"First\",\"isCorrect\":false},{\"optionText\":\"Second\",\"isCorrect\":false}]}]}");
+
+        var question = questions.Single();
+        Assert.Equal(QuestionType.Ordering, question.QuestionType);
+        Assert.Equal(["First", "Second"], question.Options.Select(o => o.OptionText));
+    }
+
+    [Fact]
+    public void ParseExamJson_OrderingWithoutEnoughItems_FallsBackToEssay()
+    {
+        var questions = AiToolsService.ParseExamJson(
+            "{\"questions\":[{\"questionType\":\"Ordering\",\"questionText\":\"Arrange.\",\"points\":2," +
+            "\"options\":[{\"optionText\":\"Only one\",\"isCorrect\":false},{\"optionText\":\" \",\"isCorrect\":false}]}]}");
+
+        var question = questions.Single();
+        Assert.Equal(QuestionType.Essay, question.QuestionType); // would have failed exam validation as Ordering
+        Assert.Empty(question.Options);
+        Assert.Contains("1. Only one", question.QuestionText);
+    }
+
     public void Dispose() => _db.Dispose();
 }

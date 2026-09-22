@@ -38,6 +38,7 @@ import {
   PaymentTransactionInfo,
   PortalAccount,
   QuestionType,
+  SubmitAnswer,
   StudentDashboard,
   StudentGradeSummary,
   StudentPaymentStatus,
@@ -621,9 +622,10 @@ export interface ExamQuestionPayload {
   points: number;
   correctAnswer: string | null;
   explanation: string | null;
-  options: { optionText: string; isCorrect: boolean }[];
+  options: { optionText: string; isCorrect: boolean; pinX?: number | null; pinY?: number | null }[];
   /** Figures to snapshot onto the question: existing exam image ids (echoed on edit) or bank image ids. */
   imageIds?: string[];
+  typedLabels?: boolean;
 }
 
 export interface ExamPayload {
@@ -720,10 +722,7 @@ export class ExamsApi {
     return this.http.post<Attempt>(`${this.base}/${examId}/start`, {});
   }
 
-  submitAttempt(
-    examId: string,
-    answers: { questionId: string; answerText: string | null; selectedOptionId: string | null }[],
-  ): Observable<AttemptResult> {
+  submitAttempt(examId: string, answers: SubmitAnswer[]): Observable<AttemptResult> {
     return this.http.post<AttemptResult>(`${this.base}/${examId}/submit`, { answers });
   }
 
