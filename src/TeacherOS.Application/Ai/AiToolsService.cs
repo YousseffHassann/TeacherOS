@@ -75,13 +75,18 @@ public sealed class AiToolsService(
             System: $$"""
                 You generate exam questions for private teachers. Respond with STRICT JSON only —
                 no markdown fences, no commentary. The JSON shape is:
-                {"questions":[{"questionType":"Mcq|TrueFalse|ShortAnswer|Essay","questionText":"...","points":2,
+                {"questions":[{"questionType":"Mcq|TrueFalse|ShortAnswer|Essay|Ordering","questionText":"...","points":2,
                 "correctAnswer":"...","explanation":"...","options":[{"optionText":"...","isCorrect":true}]}]}
                 Rules: MCQ questions need 4 options with exactly one isCorrect=true and correctAnswer=null.
                 TrueFalse questions need correctAnswer "true" or "false" and empty options.
                 ShortAnswer questions put the expected answer in correctAnswer, empty options.
                 Essay questions put a concise model answer (the key points a full-mark answer must
                 contain) in correctAnswer and have empty options.
+                Ordering questions ask the student to arrange items (steps, events, sizes…): list
+                3 to 6 short items in options IN THE CORRECT ORDER with isCorrect=false and
+                correctAnswer=null — the app shuffles them for the student.
+                Write any formula as LaTeX between dollar signs, e.g. $x^2+1$; chemistry uses mhchem,
+                e.g. $\\ce{2H2 + O2 -> 2H2O}$ — inside JSON strings every backslash is doubled, as shown.
                 Write all question text in {{LanguageName(request.Language)}}.
                 """,
             User: $"Create {request.QuestionCount} {request.Difficulty} questions about \"{request.Topic}\" " +
@@ -231,7 +236,27 @@ public sealed class AiToolsService(
             q.Explanation,
             (q.Options ?? []).Select(o => new ExamOptionPayload(o.OptionText ?? "", o.IsCorrect)).ToList()))
             .Where(q => !string.IsNullOrWhiteSpace(q.QuestionText))
+            .Select(UsableOrdering)
             .ToList();
+    }
+
+    /// <summary>An ordering question is only gradable with 2–12 distinct, non-blank items. One the
+    /// model got wrong must not make the whole draft fail validation later, so it falls back to
+    /// an essay with its items kept in the prompt for the teacher to fix.</summary>
+    private static ExamQuestionPayload UsableOrdering(ExamQuestionPayload question)
+    {
+        if (question.QuestionType != QuestionType.Ordering) return question;
+        var items = question.Options
+            .Where(o => !string.IsNullOrWhiteSpace(o.OptionText))
+            .Select(o => new ExamOptionPayload(o.OptionText.Trim(), false))
+            .ToList();
+        if (items.Count is >= 2 and <= 12 && items.Select(i => i.OptionText).Distinct(StringComparer.Ordinal).Count() > 1)
+            return question with { Options = items, CorrectAnswer = null };
+
+        var text = items.Count == 0
+            ? question.QuestionText
+            : question.QuestionText + "\n\n" + string.Join("\n", items.Select((item, i) => $"{i + 1}. {item.OptionText}"));
+        return question with { QuestionType = QuestionType.Essay, QuestionText = text, Options = [], CorrectAnswer = null };
     }
 
     /// <summary>Models sometimes wrap JSON in ```fences``` despite instructions — tolerate it.</summary>
@@ -253,6 +278,7 @@ public sealed class AiToolsService(
         "mcq" => QuestionType.Mcq,
         "truefalse" or "true_false" or "true/false" => QuestionType.TrueFalse,
         "shortanswer" or "short_answer" => QuestionType.ShortAnswer,
+        "ordering" or "order" or "rearrange" => QuestionType.Ordering,
         _ => QuestionType.Essay
     };
 

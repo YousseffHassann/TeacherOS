@@ -6,7 +6,16 @@ import { Router, RouterLink } from '@angular/router';
 import { ExamsApi, StudentPortalApi, mediaUrl } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
-import { ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam } from '../core/models';
+import {
+  ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam, SubmitAnswer, TakeOption, TakeQuestion,
+} from '../core/models';
+import { MathText } from '../features/science/math-text';
+import { OrderList } from '../features/science/order-list';
+import { BoardPin, PinBoard } from '../features/science/pin-board';
+import { ScienceInput } from '../features/science/science-input';
+import { SketchPad } from '../features/science/sketch-pad';
+import { SketchScene, emptyScene } from '../features/science/sketch-model';
+import { StructuredAnswer, isStructured } from '../features/science/structured-answer';
 
 @Component({
   selector: 'app-portal-exams',
@@ -98,7 +107,7 @@ export class PortalExamsPage {
 
 @Component({
   selector: 'app-portal-exam-review',
-  imports: [RouterLink, TPipe],
+  imports: [RouterLink, TPipe, MathText, StructuredAnswer],
   template: `
     <div class="page-head">
       <h1>{{ 'exams.reviewTitle' | t }}</h1>
@@ -110,23 +119,32 @@ export class PortalExamsPage {
       @for (answer of r.answers; track answer.questionId; let qi = $index) {
         <div class="card review-answer" [class.correct]="answer.isCorrect === true" [class.incorrect]="answer.isCorrect === false">
           <div class="answer-head">
-            <strong>{{ qi + 1 }}. {{ answer.questionText }}</strong>
+            <strong>{{ qi + 1 }}. <app-math-text [text]="answer.questionText" /></strong>
             @if (answer.isCorrect === true) {
               <span class="badge badge-ok">{{ 'exams.correct' | t }}</span>
             } @else if (answer.isCorrect === false) {
               <span class="badge badge-danger">{{ 'sportal.incorrect' | t }}</span>
             }
           </div>
-          @if (answer.images.length) {
+          <!-- A Labeling answer shows its first figure itself, with the pins marked on it. -->
+          @if (answer.images.length > (answer.questionType === 'Labeling' ? 1 : 0)) {
             <div class="q-images">
-              @for (img of answer.images; track img.id) {
-                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              @for (img of answer.images; track img.id; let first = $first) {
+                @if (!(first && answer.questionType === 'Labeling')) {
+                  <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+                }
               }
             </div>
           }
-          <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span> {{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
-          @if (answer.correctAnswer) {
-            <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> {{ answer.correctAnswer }}</p>
+          @if (isStructured(answer.questionType)) {
+            <p class="muted">{{ 'sportal.yourAnswer' | t }} ({{ answer.awardedPoints ?? '—' }} / {{ answer.points }}):</p>
+            <app-structured-answer [answer]="answer" />
+          } @else {
+            <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span>
+              <app-math-text [text]="answer.selectedOptionText ?? answer.answerText ?? '—'" /></p>
+            @if (answer.correctAnswer) {
+              <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> <app-math-text [text]="answer.correctAnswer" /></p>
+            }
           }
           @if (answer.teacherComment) {
             <p><span class="muted">{{ 'sportal.teacherFeedback' | t }}:</span> {{ answer.teacherComment }}</p>
@@ -157,6 +175,7 @@ export class PortalExamReviewPage {
   private readonly api = inject(ExamsApi);
   private readonly i18n = inject(I18n);
   protected readonly mediaUrl = mediaUrl;
+  protected readonly isStructured = isStructured;
   protected readonly review = signal<AttemptReview | null>(null);
   protected readonly error = signal<string | null>(null);
 
@@ -177,7 +196,7 @@ export class PortalExamReviewPage {
 
 @Component({
   selector: 'app-portal-exam-take',
-  imports: [FormsModule, RouterLink, TPipe],
+  imports: [FormsModule, RouterLink, TPipe, MathText, ScienceInput, OrderList, PinBoard, SketchPad],
   template: `
     @if (result(); as r) {
       <div class="card done-card">
@@ -203,14 +222,17 @@ export class PortalExamReviewPage {
       @for (question of a.questions; track question.id; let qi = $index) {
         <div class="card question">
           <div class="q-title">
-            <strong>{{ qi + 1 }}. {{ question.questionText }}</strong>
+            <strong>{{ qi + 1 }}. <app-math-text [text]="question.questionText" /></strong>
             <span class="muted">({{ question.points }})</span>
           </div>
 
-          @if (question.images.length) {
+          <!-- A Labeling question's first figure is its pin board, further down. -->
+          @if (question.images.length > (question.questionType === 'Labeling' ? 1 : 0)) {
             <div class="q-images">
-              @for (img of question.images; track img.id) {
-                <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+              @for (img of question.images; track img.id; let first = $first) {
+                @if (!(first && question.questionType === 'Labeling')) {
+                  <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" draggable="false" />
+                }
               }
             </div>
           }
@@ -222,7 +244,7 @@ export class PortalExamReviewPage {
                   <input type="radio" [name]="question.id" [value]="option.id"
                          [checked]="answers[question.id]?.selectedOptionId === option.id"
                          (change)="answers[question.id] = { selectedOptionId: option.id, answerText: null }" />
-                  {{ option.optionText }}
+                  <app-math-text [text]="option.optionText" />
                 </label>
               }
             }
@@ -241,12 +263,47 @@ export class PortalExamReviewPage {
               </label>
             }
             @case ('ShortAnswer') {
-              <input class="text-answer" [ngModel]="answers[question.id]?.answerText"
-                     (ngModelChange)="answers[question.id] = { answerText: $event, selectedOptionId: null }" />
+              <app-science-input [value]="answers[question.id]?.answerText ?? ''" [maxlength]="8000"
+                                 (valueChange)="answers[question.id] = { answerText: $event, selectedOptionId: null }" />
             }
             @case ('Essay') {
-              <textarea class="text-answer" rows="5" [ngModel]="answers[question.id]?.answerText"
-                        (ngModelChange)="answers[question.id] = { answerText: $event, selectedOptionId: null }"></textarea>
+              <app-science-input [multiline]="true" [rows]="5" [maxlength]="8000"
+                                 [value]="answers[question.id]?.answerText ?? ''"
+                                 (valueChange)="answers[question.id] = { answerText: $event, selectedOptionId: null }" />
+            }
+            @case ('Ordering') {
+              <p class="muted small">{{ 'sportal.orderingHint' | t }}</p>
+              <app-order-list [items]="orderOf(question)" (reordered)="orders[question.id] = $event" />
+            }
+            @case ('Labeling') {
+              <p class="muted small">{{ (question.typedLabels ? 'sportal.labelingTypedHint' : 'sportal.labelingHint') | t }}</p>
+              @if (question.images[0]; as board) {
+                <app-pin-board [imageUrl]="mediaUrl(board.url)" [pins]="boardPins(question)"
+                               (pinSelected)="focusPin(question, $event)" />
+              }
+              <div class="pin-rows">
+                @for (pin of question.pins ?? []; track pin.id) {
+                  <label class="pin-row" [class.active]="activePin[question.id] === pin.id">
+                    <span class="pin-no">{{ pin.number }}</span>
+                    @if (question.typedLabels) {
+                      <input class="text-answer" [id]="'pin-' + pin.id" dir="auto" maxlength="200"
+                             [ngModel]="labelOf(question, pin.id)" (ngModelChange)="setLabel(question, pin.id, $event)"
+                             (focus)="activePin[question.id] = pin.id" />
+                    } @else {
+                      <select class="text-answer" [id]="'pin-' + pin.id" [ngModel]="labelOf(question, pin.id)"
+                              (ngModelChange)="setLabel(question, pin.id, $event)" (focus)="activePin[question.id] = pin.id">
+                        <option value="">{{ 'sportal.choosePinName' | t }}</option>
+                        @for (name of question.wordBank ?? []; track name) { <option [value]="name">{{ name }}</option> }
+                      </select>
+                    }
+                  </label>
+                }
+              </div>
+            }
+            @case ('Drawing') {
+              <p class="muted small">{{ 'sportal.drawingHint' | t }}</p>
+              <app-sketch-pad [scene]="sketchOf(question)" (sceneChange)="sketches[question.id] = $event"
+                              [imageUrl]="question.images[0] ? mediaUrl(question.images[0].url) : null" />
             }
           }
         </div>
@@ -270,7 +327,14 @@ export class PortalExamReviewPage {
                border: 1px solid var(--line); border-radius: 8px; }
     .option { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
     .option:hover { border-color: var(--brand); }
-    .text-answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; width: 100%; font-family: inherit; }
+    .text-answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; width: 100%; font-family: inherit;
+                   background: var(--card); color: var(--ink); }
+    .small { font-size: 0.85rem; margin: 0; }
+    .pin-rows { display: grid; gap: 0.4rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .pin-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem; border-radius: 10px; border: 2px solid transparent; }
+    .pin-row.active { border-color: var(--brand-ring); }
+    .pin-no { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--brand); color: var(--on-brand);
+              display: grid; place-items: center; font-size: 0.8rem; font-weight: 700; }
     .submit-row { display: flex; justify-content: flex-end; margin: 1rem 0 2rem; }
     .done-card { max-width: 480px; text-align: center; display: grid; gap: 0.8rem; justify-items: center; margin-top: 2rem; }
     .final-score { font-size: 1.3rem; }
@@ -291,6 +355,14 @@ export class PortalExamTakePage implements OnDestroy {
   protected readonly error = signal<string | null>(null);
   protected readonly secondsLeft = signal(0);
   protected answers: Record<string, { answerText: string | null; selectedOptionId: string | null }> = {};
+  /** Ordering: the student's sequence per question — absent until they arrange (or confirm) it. */
+  protected orders: Record<string, TakeOption[]> = {};
+  /** Labeling: pin id → chosen / typed name, per question; and the pin being answered. */
+  protected labels: Record<string, Record<string, string>> = {};
+  protected activePin: Record<string, string> = {};
+  /** Drawing: the sketch per question. */
+  protected sketches: Record<string, SketchScene> = {};
+  private readonly blankSketches: Record<string, SketchScene> = {};
 
   private timer?: ReturnType<typeof setInterval>;
 
@@ -326,11 +398,7 @@ export class PortalExamTakePage implements OnDestroy {
     if (this.busy() || this.result()) return;
     this.busy.set(true);
 
-    const payload = Object.entries(this.answers).map(([questionId, answer]) => ({
-      questionId,
-      answerText: answer.answerText,
-      selectedOptionId: answer.selectedOptionId,
-    }));
+    const payload = this.buildPayload();
 
     this.api.submitAttempt(this.id(), payload).subscribe({
       next: (result) => {
@@ -343,6 +411,59 @@ export class PortalExamTakePage implements OnDestroy {
         this.busy.set(false);
       },
     });
+  }
+
+  protected orderOf(question: TakeQuestion): TakeOption[] {
+    return this.orders[question.id] ?? question.options;
+  }
+
+  protected labelOf(question: TakeQuestion, pinId: string): string {
+    return this.labels[question.id]?.[pinId] ?? '';
+  }
+
+  protected setLabel(question: TakeQuestion, pinId: string, name: string): void {
+    this.labels[question.id] = { ...this.labels[question.id], [pinId]: name };
+  }
+
+  protected boardPins(question: TakeQuestion): BoardPin[] {
+    return (question.pins ?? []).map((pin) => ({
+      number: pin.number,
+      x: pin.x,
+      y: pin.y,
+      state: this.activePin[question.id] === pin.id ? 'active' : this.labelOf(question, pin.id).trim() ? 'filled' : 'idle',
+    }));
+  }
+
+  /** Tapping a pin on the map jumps to its answer field. */
+  protected focusPin(question: TakeQuestion, index: number): void {
+    const pin = question.pins?.[index];
+    if (!pin) return;
+    this.activePin[question.id] = pin.id;
+    document.getElementById('pin-' + pin.id)?.focus();
+  }
+
+  /** One stable blank scene per question, so an untouched pad is not re-created every render. */
+  protected sketchOf(question: TakeQuestion): SketchScene {
+    return this.sketches[question.id] ?? (this.blankSketches[question.id] ??= emptyScene());
+  }
+
+  /** Only what the student actually answered is sent — an untouched question stays unanswered. */
+  private buildPayload(): SubmitAnswer[] {
+    const payload: SubmitAnswer[] = Object.entries(this.answers).map(([questionId, answer]) => ({
+      questionId,
+      answerText: answer.answerText,
+      selectedOptionId: answer.selectedOptionId,
+    }));
+    const structured = (questionId: string): SubmitAnswer => ({ questionId, answerText: null, selectedOptionId: null });
+    for (const [questionId, order] of Object.entries(this.orders))
+      payload.push({ ...structured(questionId), orderedOptionIds: order.map((item) => item.id) });
+    for (const [questionId, names] of Object.entries(this.labels)) {
+      const pinLabels = Object.fromEntries(Object.entries(names).filter(([, name]) => name.trim()));
+      if (Object.keys(pinLabels).length) payload.push({ ...structured(questionId), pinLabels });
+    }
+    for (const [questionId, scene] of Object.entries(this.sketches))
+      if (scene.shapes.length) payload.push({ ...structured(questionId), sketch: JSON.stringify(scene) });
+    return payload;
   }
 
   private startTimer(deadlineMs: number): void {

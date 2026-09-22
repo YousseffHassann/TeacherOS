@@ -10,7 +10,12 @@ using TeacherOS.Domain.Assessments;
 
 namespace TeacherOS.Application.Assessments;
 
-public sealed record ExamOptionPayload(string OptionText, bool IsCorrect);
+/// <summary>
+/// An MCQ choice, an Ordering item (payload order = the correct sequence) or a Labeling entry:
+/// with <paramref name="PinX"/>/<paramref name="PinY"/> (percent of the image) it is a pin whose
+/// text is its name; without them it is a distractor in the word bank.
+/// </summary>
+public sealed record ExamOptionPayload(string OptionText, bool IsCorrect, decimal? PinX = null, decimal? PinY = null);
 
 /// <summary>
 /// <paramref name="ImageIds"/> reference figures to snapshot onto the question: either this
@@ -25,7 +30,9 @@ public sealed record ExamQuestionPayload(
     string? CorrectAnswer,
     string? Explanation,
     IReadOnlyList<ExamOptionPayload> Options,
-    IReadOnlyList<Guid>? ImageIds = null);
+    IReadOnlyList<Guid>? ImageIds = null,
+    /// <summary>Labeling only: students type each pin's name instead of picking from the word bank.</summary>
+    bool TypedLabels = false);
 
 public sealed record ExamPayload(
     Guid CourseId,
@@ -41,12 +48,13 @@ public sealed record ExamPayload(
     Guid? LessonId = null,
     decimal? PassPercent = null);
 
-public sealed record ExamOptionDto(Guid Id, string OptionText, bool IsCorrect, int SortOrder);
+public sealed record ExamOptionDto(
+    Guid Id, string OptionText, bool IsCorrect, int SortOrder, decimal? PinX = null, decimal? PinY = null);
 
 public sealed record ExamQuestionDto(
     Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder,
     string? CorrectAnswer, string? Explanation, IReadOnlyList<ExamOptionDto> Options,
-    IReadOnlyList<QuestionImageDto> Images);
+    IReadOnlyList<QuestionImageDto> Images, bool TypedLabels = false);
 
 public sealed record ExamDto(
     Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
@@ -430,17 +438,25 @@ public sealed class ExamService(
                 CorrectAnswer = q.QuestionType == QuestionType.TrueFalse
                     ? q.CorrectAnswer?.Trim().ToLowerInvariant()
                     : q.CorrectAnswer?.Trim(),
-                Explanation = q.Explanation
+                Explanation = q.Explanation,
+                TypedLabels = q.QuestionType == QuestionType.Labeling && q.TypedLabels
             };
+            var isLabeling = q.QuestionType == QuestionType.Labeling;
             var optionOrder = 0;
             foreach (var o in q.Options)
             {
+                var isPin = isLabeling && o.PinX is not null && o.PinY is not null;
+                // Typed labels have no word bank, so a distractor would never be seen.
+                if (isLabeling && !isPin && q.TypedLabels) continue;
                 question.Options.Add(new ExamOption
                 {
                     ExamQuestionId = question.Id,
                     OptionText = o.OptionText.Trim(),
-                    IsCorrect = o.IsCorrect,
-                    SortOrder = ++optionOrder
+                    // Labeling: a pin's text IS the right answer; whatever else is a distractor.
+                    IsCorrect = isLabeling ? isPin : o.IsCorrect,
+                    SortOrder = ++optionOrder,
+                    PinX = isPin ? o.PinX : null,
+                    PinY = isPin ? o.PinY : null
                 });
             }
             var imageOrder = 0;
@@ -518,15 +534,21 @@ public sealed class ExamService(
         q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
         q.CorrectAnswer, q.Explanation,
         q.Options.OrderBy(o => o.SortOrder)
-            .Select(o => new ExamOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder))
+            .Select(o => new ExamOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder, o.PinX, o.PinY))
             .ToList(),
         q.Images.OrderBy(i => i.SortOrder)
             .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder))
-            .ToList());
+            .ToList(),
+        q.TypedLabels);
 }
 
 public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
 {
+    private const int MaxOrderingItems = 12;
+    private const int MaxPins = 20;
+
+    private static bool IsPin(ExamOptionPayload option) => option.PinX is not null && option.PinY is not null;
+
     public ExamPayloadValidator()
     {
         RuleFor(x => x.CourseId).NotEmpty();
@@ -568,6 +590,41 @@ public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>
                 .WithMessage(_ => ValidationMessages.L(
                     "True/False questions need a correct answer of 'true' or 'false'.",
                     "أسئلة الصح والخطأ تحتاج تحديد الإجابة الصحيحة: صح أو خطأ."));
+
+            question.RuleForEach(q => q.Options).ChildRules(option =>
+                option.RuleFor(o => o.OptionText).MaximumLength(1000));
+            // Ordering / Labeling grade by comparing item texts, so a blank item is unanswerable.
+            question.RuleFor(q => q.Options)
+                .Must(o => o.All(x => !string.IsNullOrWhiteSpace(x.OptionText)))
+                .When(q => q.QuestionType is QuestionType.Ordering or QuestionType.Labeling)
+                .WithMessage(_ => ValidationMessages.L(
+                    "Every item needs text.",
+                    "كل عنصر يحتاج نصًا."));
+            question.RuleFor(q => q.Options)
+                .Must(o => o.Count is >= 2 and <= MaxOrderingItems)
+                .When(q => q.QuestionType == QuestionType.Ordering)
+                .WithMessage(_ => ValidationMessages.L(
+                    $"Ordering questions need between 2 and {MaxOrderingItems} items.",
+                    $"أسئلة الترتيب تحتاج من 2 إلى {MaxOrderingItems} عنصرًا."));
+            // Identical items in a row would make every shuffle a correct answer.
+            question.RuleFor(q => q.Options)
+                .Must(o => o.Select(x => (x.OptionText ?? "").Trim()).Distinct(StringComparer.Ordinal).Count() > 1)
+                .When(q => q.QuestionType == QuestionType.Ordering && q.Options.Count >= 2)
+                .WithMessage(_ => ValidationMessages.L(
+                    "Ordering items must not all be the same.",
+                    "عناصر الترتيب لا يمكن أن تكون كلها متطابقة."));
+            question.RuleFor(q => q.Options)
+                .Must(o => o.Count(IsPin) is >= 1 and <= MaxPins && o.Count <= MaxPins * 2)
+                .When(q => q.QuestionType == QuestionType.Labeling)
+                .WithMessage(_ => ValidationMessages.L(
+                    $"Labeling questions need between 1 and {MaxPins} pins on the image.",
+                    $"أسئلة تحديد النقاط تحتاج من 1 إلى {MaxPins} نقطة على الصورة."));
+            question.RuleFor(q => q.Options)
+                .Must(o => o.Where(IsPin).All(p => p.PinX is >= 0 and <= 100 && p.PinY is >= 0 and <= 100))
+                .When(q => q.QuestionType == QuestionType.Labeling)
+                .WithMessage(_ => ValidationMessages.L(
+                    "Every pin must sit inside the image.",
+                    "يجب أن تقع كل نقطة داخل الصورة."));
         });
     }
 }
