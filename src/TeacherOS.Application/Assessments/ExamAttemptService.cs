@@ -15,12 +15,33 @@ namespace TeacherOS.Application.Assessments;
 // --- Student-facing shapes (never expose correct answers) ---
 
 public sealed record TakeOptionDto(Guid Id, string OptionText);
-public sealed record TakeQuestionDto(Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder, IReadOnlyList<TakeOptionDto> Options, IReadOnlyList<QuestionImageDto> Images);
+/// <summary>A Labeling pin as the student sees it: a numbered spot on the image — never its name.</summary>
+public sealed record TakePinDto(Guid Id, int Number, decimal X, decimal Y);
+/// <summary>
+/// <paramref name="Options"/>: MCQ choices, or an Ordering question's items already shuffled.
+/// Labeling sends <paramref name="Pins"/> plus a shuffled <paramref name="WordBank"/> of names
+/// (empty when <paramref name="TypedLabels"/>) — never options, whose ids would pair each name
+/// with its pin.
+/// </summary>
+public sealed record TakeQuestionDto(
+    Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder,
+    IReadOnlyList<TakeOptionDto> Options, IReadOnlyList<QuestionImageDto> Images,
+    IReadOnlyList<TakePinDto>? Pins = null, IReadOnlyList<string>? WordBank = null, bool TypedLabels = false);
 public sealed record AttemptDto(
     Guid AttemptId, Guid ExamId, string ExamTitle, int DurationMinutes,
     DateTime StartedAtUtc, DateTime DeadlineUtc, IReadOnlyList<TakeQuestionDto> Questions);
 
-public sealed record SubmitAnswerItem(Guid QuestionId, string? AnswerText, Guid? SelectedOptionId);
+/// <summary>
+/// One answer. Text / single-option kinds use the first two fields; the structured kinds use
+/// theirs: <paramref name="OrderedOptionIds"/> (Ordering — the items in the student's sequence),
+/// <paramref name="PinLabels"/> (Labeling — pin id → the name given) and
+/// <paramref name="Sketch"/> (Drawing — the drawing pad's scene JSON).
+/// </summary>
+public sealed record SubmitAnswerItem(
+    Guid QuestionId, string? AnswerText, Guid? SelectedOptionId,
+    IReadOnlyList<Guid>? OrderedOptionIds = null,
+    IReadOnlyDictionary<Guid, string>? PinLabels = null,
+    string? Sketch = null);
 public sealed record SubmitAttemptRequest(IReadOnlyList<SubmitAnswerItem> Answers);
 public sealed record AttemptResultDto(Guid AttemptId, AttemptStatus Status, decimal? TotalScore, decimal MaxScore, bool PendingManualGrading);
 
@@ -42,6 +63,16 @@ public sealed record ExamResultsDto(
     int AttemptCount, int SubmittedCount, decimal? AverageScore, decimal? HighestScore,
     IReadOnlyList<AttemptSummaryDto> Attempts, IReadOnlyList<QuestionStatDto> QuestionStats);
 
+/// <summary>
+/// One line of an Ordering / Labeling answer read against its key. Ordering: the item that
+/// belongs at this position (<paramref name="OptionText"/>) and the one the student put there
+/// (<paramref name="Given"/>). Labeling: the pin, its name and the name the student gave it.
+/// Marked here so the review screens never re-implement the matching rules.
+/// </summary>
+public sealed record ReviewOptionDto(
+    Guid Id, string OptionText, int SortOrder, decimal? PinX, decimal? PinY,
+    string? Given, bool GivenCorrect);
+
 public sealed record AnswerReviewDto(
     Guid QuestionId, QuestionType QuestionType, string QuestionText, decimal Points,
     string? AnswerText, Guid? SelectedOptionId, string? SelectedOptionText,
@@ -50,7 +81,11 @@ public sealed record AnswerReviewDto(
     /// <summary>Who produced the score; <see cref="GradeSource.Ai"/> = awaiting the teacher's review.</summary>
     GradeSource? GradedBy = null,
     decimal? AiSuggestedPoints = null,
-    string? AiFeedback = null);
+    string? AiFeedback = null,
+    /// <summary>The structured answer as stored (see <see cref="ExamAnswer.AnswerData"/>).</summary>
+    string? AnswerData = null,
+    /// <summary>Ordering / Labeling: the answer key, each line marked against the student's answer.</summary>
+    IReadOnlyList<ReviewOptionDto>? KeyOptions = null);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -161,12 +196,56 @@ public sealed class ExamAttemptService(
             attempt.Id, exam.Id, exam.Title, exam.DurationMinutes,
             attempt.StartedAtUtc,
             Deadline(exam, attempt),
-            shuffledQuestions.Select(q => new TakeQuestionDto(
-                q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
-                q.Options.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList(),
-                // Sanitized like the rest of the shape: id/caption/tokened url only.
-                q.Images.OrderBy(i => i.SortOrder)
-                    .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList())).ToList());
+            shuffledQuestions.Select(q => ToTakeQuestion(q, attempt.Id)).ToList());
+    }
+
+    private TakeQuestionDto ToTakeQuestion(ExamQuestion q, Guid attemptId)
+    {
+        // Sanitized like the rest of the shape: id/caption/tokened url only.
+        var images = q.Images.OrderBy(i => i.SortOrder)
+            .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList();
+        var inOrder = q.Options.OrderBy(o => o.SortOrder).ToList();
+
+        switch (q.QuestionType)
+        {
+            case QuestionType.Ordering:
+                return new TakeQuestionDto(
+                    q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
+                    ShuffleItems(inOrder, attemptId).Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList(),
+                    images);
+
+            case QuestionType.Labeling:
+                var pins = inOrder.Where(o => o.IsPin)
+                    .Select((o, i) => new TakePinDto(o.Id, i + 1, o.PinX!.Value, o.PinY!.Value)).ToList();
+                // Pin names and distractors in one pool; a name shared by two pins appears once.
+                var wordBank = q.TypedLabels
+                    ? []
+                    : inOrder.OrderBy(o => ShuffleKey(attemptId, o.Id)).ThenBy(o => o.Id)
+                        .Select(o => o.OptionText)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                return new TakeQuestionDto(
+                    q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
+                    [], images, pins, wordBank, q.TypedLabels);
+
+            default:
+                return new TakeQuestionDto(
+                    q.Id, q.QuestionType, q.QuestionText, q.Points, q.SortOrder,
+                    inOrder.Select(o => new TakeOptionDto(o.Id, o.OptionText)).ToList(), images);
+        }
+    }
+
+    /// <summary>
+    /// An Ordering question's items, shuffled the same way every time this attempt is (re)loaded.
+    /// The shuffle must never hand out the answer: if it lands on the correct sequence the items
+    /// are rotated by one.
+    /// </summary>
+    private static List<ExamOption> ShuffleItems(List<ExamOption> inCorrectOrder, Guid attemptId)
+    {
+        var shuffled = inCorrectOrder.OrderBy(o => ShuffleKey(attemptId, o.Id)).ThenBy(o => o.Id).ToList();
+        if (shuffled.Count > 1 &&
+            shuffled.Select(o => o.OptionText).SequenceEqual(inCorrectOrder.Select(o => o.OptionText)))
+            shuffled = [.. shuffled.Skip(1), shuffled[0]];
+        return shuffled;
     }
 
     public async Task<AttemptResultDto> SubmitAsync(Guid examId, SubmitAttemptRequest request, CancellationToken ct = default)
@@ -201,7 +280,7 @@ public sealed class ExamAttemptService(
             if (!questionsById.TryGetValue(item.QuestionId, out var question))
                 continue; // ignore answers to unknown questions
 
-            var (isCorrect, points) = AutoGrade(question, item);
+            var (isCorrect, points, answerData) = AutoGrade(question, item);
             if (points is null) pendingManual++;
             else autoTotal += points.Value;
 
@@ -211,6 +290,7 @@ public sealed class ExamAttemptService(
                 ExamQuestionId = question.Id,
                 AnswerText = item.AnswerText,
                 SelectedOptionId = item.SelectedOptionId,
+                AnswerData = answerData,
                 IsCorrect = isCorrect,
                 AwardedPoints = points,
                 GradedBy = points is null ? null : GradeSource.Auto
@@ -368,30 +448,44 @@ public sealed class ExamAttemptService(
         return ToReview(attempt);
     }
 
-    private static (bool? IsCorrect, decimal? Points) AutoGrade(ExamQuestion question, SubmitAnswerItem answer)
+    /// <summary>Scores one answer. Null points = awaits manual grading. <c>Data</c> is the
+    /// canonical JSON of a structured answer (see <see cref="ExamAnswer.AnswerData"/>).</summary>
+    private static (bool? IsCorrect, decimal? Points, string? Data) AutoGrade(ExamQuestion question, SubmitAnswerItem answer)
     {
         switch (question.QuestionType)
         {
             case QuestionType.Mcq:
                 var correctOption = question.Options.FirstOrDefault(o => o.IsCorrect);
                 var correct = correctOption is not null && answer.SelectedOptionId == correctOption.Id;
-                return (correct, correct ? question.Points : 0);
+                return (correct, correct ? question.Points : 0, null);
 
             case QuestionType.TrueFalse:
                 var expected = question.CorrectAnswer?.Trim().ToLowerInvariant();
                 var given = answer.AnswerText?.Trim().ToLowerInvariant();
                 var tfCorrect = expected is not null && given == expected;
-                return (tfCorrect, tfCorrect ? question.Points : 0);
+                return (tfCorrect, tfCorrect ? question.Points : 0, null);
 
             case QuestionType.ShortAnswer when !string.IsNullOrWhiteSpace(question.CorrectAnswer):
-                var match = string.Equals(
-                    question.CorrectAnswer.Trim(), answer.AnswerText?.Trim(),
-                    StringComparison.OrdinalIgnoreCase);
-                return (match, match ? question.Points : 0);
+                var match = AnswerMatcher.Matches(question.CorrectAnswer, answer.AnswerText);
+                return (match, match ? question.Points : 0, null);
+
+            case QuestionType.Ordering:
+                var ordering = StructuredAnswers.GradeOrdering(question, answer.OrderedOptionIds);
+                return (ordering.IsCorrect, ordering.Points, ordering.Data);
+
+            case QuestionType.Labeling:
+                var labeling = StructuredAnswers.GradeLabeling(question, answer.PinLabels);
+                return (labeling.IsCorrect, labeling.Points, labeling.Data);
+
+            case QuestionType.Drawing:
+                // A real sketch waits for the teacher; an empty or unreadable one has nothing to grade.
+                return StructuredAnswers.IsValidSketch(answer.Sketch)
+                    ? (null, null, answer.Sketch)
+                    : (false, 0, null);
 
             default:
                 // Essay (and short answers without an expected value) await manual grading.
-                return (null, null);
+                return (null, null, null);
         }
     }
 
@@ -444,7 +538,8 @@ public sealed class ExamAttemptService(
                 a.IsCorrect, a.AwardedPoints, a.TeacherComment, CorrectAnswerText(a.Question),
                 a.Question.Images.OrderBy(i => i.SortOrder)
                     .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList(),
-                a.GradedBy, a.AiSuggestedPoints, a.AiFeedback))
+                a.GradedBy, a.AiSuggestedPoints, a.AiFeedback,
+                a.AnswerData, StructuredAnswers.ReviewRows(a.Question, a.AnswerData)))
             .ToList());
 
     /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the

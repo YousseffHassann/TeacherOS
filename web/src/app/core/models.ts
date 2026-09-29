@@ -727,7 +727,11 @@ export interface StudentAttendanceSummary {
 // --- Phase 4: assignments & exams ---
 
 export type AssessmentStatus = 'Draft' | 'Published' | 'Closed';
-export type QuestionType = 'Mcq' | 'TrueFalse' | 'ShortAnswer' | 'Essay';
+/**
+ * Ordering: rearrange shuffled items. Labeling: name the numbered pins on the question's first
+ * image (map, diagram). Drawing: sketch the answer; the teacher grades it.
+ */
+export type QuestionType = 'Mcq' | 'TrueFalse' | 'ShortAnswer' | 'Essay' | 'Ordering' | 'Labeling' | 'Drawing';
 export type AttemptStatus = 'InProgress' | 'Submitted' | 'Graded';
 export type SubmissionStatus = 'Submitted' | 'Late';
 
@@ -773,6 +777,9 @@ export interface ExamOption {
   optionText: string;
   isCorrect: boolean;
   sortOrder: number;
+  /** Labeling pins: position on the first image, in percent of its width / height. */
+  pinX: number | null;
+  pinY: number | null;
 }
 
 export interface ExamQuestion {
@@ -785,6 +792,8 @@ export interface ExamQuestion {
   explanation: string | null;
   options: ExamOption[];
   images: QuestionImageInfo[];
+  /** Labeling: students type each pin's name instead of picking from the word bank. */
+  typedLabels: boolean;
 }
 
 export interface Exam {
@@ -886,6 +895,22 @@ export interface AnswerReview {
   gradedBy: GradeSource | null;
   aiSuggestedPoints: number | null;
   aiFeedback: string | null;
+  /** Drawing: the sketch scene JSON. (Ordering / Labeling arrive pre-marked in keyOptions.) */
+  answerData: string | null;
+  keyOptions: ReviewOption[] | null;
+}
+
+/** One line of an Ordering / Labeling answer key, marked against the student's answer. */
+export interface ReviewOption {
+  id: string;
+  /** Ordering: the item that belongs at this position. Labeling: the pin's name. */
+  optionText: string;
+  sortOrder: number;
+  pinX: number | null;
+  pinY: number | null;
+  /** What the student put at this position / called this pin. */
+  given: string | null;
+  givenCorrect: boolean;
 }
 
 export interface AttemptReview {
@@ -959,14 +984,36 @@ export interface TakeOption {
   optionText: string;
 }
 
+export interface TakePin {
+  id: string;
+  number: number;
+  x: number;
+  y: number;
+}
+
 export interface TakeQuestion {
   id: string;
   questionType: QuestionType;
   questionText: string;
   points: number;
   sortOrder: number;
+  /** MCQ choices, or an Ordering question's items (already shuffled). */
   options: TakeOption[];
   images: QuestionImageInfo[];
+  /** Labeling: numbered spots on the first image, and the shuffled names to pick from. */
+  pins: TakePin[] | null;
+  wordBank: string[] | null;
+  typedLabels: boolean;
+}
+
+/** One submitted answer; each question type fills the fields it uses. */
+export interface SubmitAnswer {
+  questionId: string;
+  answerText: string | null;
+  selectedOptionId: string | null;
+  orderedOptionIds?: string[] | null;
+  pinLabels?: Record<string, string> | null;
+  sketch?: string | null;
 }
 
 export interface Attempt {

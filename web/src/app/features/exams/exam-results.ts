@@ -6,6 +6,8 @@ import { RouterLink } from '@angular/router';
 import { ExamsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults } from '../../core/models';
+import { MathText } from '../science/math-text';
+import { StructuredAnswer, isStructured } from '../science/structured-answer';
 
 /**
  * Results analytics + grading of subjective answers. Essays with a model answer are scored by
@@ -14,7 +16,7 @@ import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults }
  */
 @Component({
   selector: 'app-exam-results',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -116,7 +118,7 @@ import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults }
                  [class.pending]="answer.awardedPoints === null"
                  [class.ai-review]="answer.gradedBy === 'Ai'">
               <div class="answer-head">
-                <strong>{{ answer.questionText }}</strong>
+                <strong><app-math-text [text]="answer.questionText" /></strong>
                 <span class="muted">({{ answer.awardedPoints ?? '—' }} / {{ answer.points }})</span>
                 @if (answer.isCorrect === true) { <span class="badge badge-ok">✓</span> }
                 @else if (answer.isCorrect === false) { <span class="badge badge-danger">✗</span> }
@@ -127,18 +129,25 @@ import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults }
                   <span class="badge badge-off">{{ 'exams.teacherGraded' | t }}</span>
                 }
               </div>
-              @if (answer.images.length) {
+              <!-- A Labeling answer shows its first figure itself, with the pins marked on it. -->
+              @if (answer.images.length > (answer.questionType === 'Labeling' ? 1 : 0)) {
                 <div class="q-images">
-                  @for (img of answer.images; track img.id) {
-                    <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" />
+                  @for (img of answer.images; track img.id; let first = $first) {
+                    @if (!(first && answer.questionType === 'Labeling')) {
+                      <img class="q-image" [src]="mediaUrl(img.url)" [alt]="img.caption ?? ''" />
+                    }
                   }
                 </div>
               }
-              <p class="student-answer">{{ answer.selectedOptionText ?? answer.answerText ?? '—' }}</p>
+              @if (isStructured(answer.questionType)) {
+                <app-structured-answer [answer]="answer" />
+              } @else {
+                <p class="student-answer"><app-math-text [text]="answer.selectedOptionText ?? answer.answerText ?? '—'" /></p>
+              }
               @if (answer.correctAnswer && (answer.isCorrect === false || answer.questionType === 'Essay')) {
                 <p class="muted small">
                   {{ (answer.questionType === 'Essay' ? 'exams.modelAnswer' : 'exams.correctAnswer') | t }}:
-                  {{ answer.correctAnswer }}
+                  <app-math-text [text]="answer.correctAnswer" />
                 </p>
               }
               @if (answer.aiFeedback) {
@@ -150,7 +159,9 @@ import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults }
                   <br />{{ answer.aiFeedback }}
                 </p>
               }
-              @if (answer.questionType === 'Essay' || answer.questionType === 'ShortAnswer') {
+              <!-- Everything but the single-choice kinds can be re-scored by hand: a drawing has no
+                   other grader, and a teacher may accept a synonym on a typed label. -->
+              @if (answer.questionType !== 'Mcq' && answer.questionType !== 'TrueFalse') {
                 <div class="grade-inputs">
                   <label>
                     {{ 'exams.awardPoints' | t }} (0–{{ answer.points }})
@@ -212,6 +223,7 @@ export class ExamResultsPage {
   private readonly api = inject(ExamsApi);
   protected readonly i18n = inject(I18n);
   protected readonly mediaUrl = mediaUrl;
+  protected readonly isStructured = isStructured;
 
   protected readonly results = signal<ExamResults | null>(null);
   protected readonly attempt = signal<AttemptReview | null>(null);

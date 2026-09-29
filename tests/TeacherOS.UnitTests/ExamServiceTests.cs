@@ -283,5 +283,79 @@ public class ExamServiceTests : IDisposable
             _service.AddQuestionImageAsync(foreign.Id, foreignQuestion.Id, Upload(), null));
     }
 
+    // --- Structured question types (Ordering / Labeling) ---
+
+    private static ExamQuestionPayload Ordering(params string[] items) =>
+        new(QuestionType.Ordering, "Arrange these.", 3, null, null,
+            items.Select(i => new ExamOptionPayload(i, false)).ToList());
+
+    private static ExamQuestionPayload Labeling(bool typed, params ExamOptionPayload[] options) =>
+        new(QuestionType.Labeling, "Name the pins.", 3, null, null, options, TypedLabels: typed);
+
+    [Fact]
+    public async Task Create_Ordering_KeepsThePayloadOrderAsTheAnswerKey()
+    {
+        var exam = await _service.CreateAsync(Payload(Ordering("Egg", "Larva", "Pupa", "Adult")));
+
+        var question = Assert.Single(exam.Questions);
+        Assert.Equal(QuestionType.Ordering, question.QuestionType);
+        Assert.Equal(["Egg", "Larva", "Pupa", "Adult"], question.Options.OrderBy(o => o.SortOrder).Select(o => o.OptionText));
+    }
+
+    [Fact]
+    public async Task Create_Ordering_NeedsAtLeastTwoDifferentItems()
+    {
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.CreateAsync(Payload(Ordering("Only one"))));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.CreateAsync(Payload(Ordering("Same", "Same"))));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.CreateAsync(Payload(Ordering("First", " "))));
+    }
+
+    [Fact]
+    public async Task Create_Labeling_StoresPins_AndMarksOnlyPinsAsCorrect()
+    {
+        var exam = await _service.CreateAsync(Payload(Labeling(typed: false,
+            new ExamOptionPayload("Cairo", false, 52.5m, 20m),   // client flag is ignored: a pin is an answer
+            new ExamOptionPayload("Luxor", true))));             // …and a distractor never is
+
+        var question = Assert.Single(exam.Questions);
+        var pin = question.Options.Single(o => o.OptionText == "Cairo");
+        Assert.True(pin.IsCorrect);
+        Assert.Equal((52.5m, 20m), (pin.PinX, pin.PinY));
+        var distractor = question.Options.Single(o => o.OptionText == "Luxor");
+        Assert.False(distractor.IsCorrect);
+        Assert.Null(distractor.PinX);
+    }
+
+    [Fact]
+    public async Task Create_TypedLabeling_DropsDistractors()
+    {
+        var exam = await _service.CreateAsync(Payload(Labeling(typed: true,
+            new ExamOptionPayload("Cairo", false, 52.5m, 20m),
+            new ExamOptionPayload("Luxor", false))));
+
+        var question = Assert.Single(exam.Questions);
+        Assert.True(question.TypedLabels);
+        Assert.Equal(["Cairo"], question.Options.Select(o => o.OptionText));
+    }
+
+    [Fact]
+    public async Task Create_Labeling_NeedsAPinInsideTheImage()
+    {
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            _service.CreateAsync(Payload(Labeling(typed: false, new ExamOptionPayload("No pin at all", false)))));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            _service.CreateAsync(Payload(Labeling(typed: false, new ExamOptionPayload("Off the map", false, 120m, 50m)))));
+    }
+
+    [Fact]
+    public async Task Create_PinCoordinatesOnOtherTypes_AreDropped()
+    {
+        var exam = await _service.CreateAsync(Payload(new ExamQuestionPayload(
+            QuestionType.Mcq, "Pick one.", 1, null, null,
+            [new ExamOptionPayload("A", true, 10m, 10m), new ExamOptionPayload("B", false)])));
+
+        Assert.All(Assert.Single(exam.Questions).Options, o => Assert.Null(o.PinX));
+    }
+
     public void Dispose() => _db.Dispose();
 }

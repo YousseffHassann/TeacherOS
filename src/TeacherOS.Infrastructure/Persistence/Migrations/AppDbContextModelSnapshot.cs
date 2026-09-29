@@ -884,6 +884,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasPrecision(9, 2)
                         .HasColumnType("decimal(9,2)");
 
+                    b.Property<string>("AnswerData")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("AnswerText")
                         .HasMaxLength(8000)
                         .HasColumnType("nvarchar(max)");
@@ -978,6 +981,14 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<decimal?>("PinX")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<decimal?>("PinY")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
@@ -1021,6 +1032,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
+
+                    b.Property<bool>("TypedLabels")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 

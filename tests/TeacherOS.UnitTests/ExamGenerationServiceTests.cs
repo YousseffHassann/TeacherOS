@@ -88,6 +88,31 @@ public class ExamGenerationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_ManualOrdering_BecomesAnOrderingQuestion_InTheBankSequence()
+    {
+        Add(BankQuestionType.Ordering, QuestionDifficulty.Medium, choices: [("Egg", false), ("Larva", false), ("Adult", false)]);
+
+        var exam = await _service.GenerateAsync(Request(total: 1));
+
+        var only = Assert.Single(exam.Questions);
+        Assert.Equal(QuestionType.Ordering, only.QuestionType);
+        Assert.Equal(["Egg", "Larva", "Adult"], only.Options.OrderBy(o => o.SortOrder).Select(o => o.OptionText));
+    }
+
+    [Fact]
+    public async Task Generate_ExtractedOrdering_StillDegradesToEssay()
+    {
+        // A document prints the items scrambled; that list must not become the answer key.
+        var question = Add(BankQuestionType.Ordering, QuestionDifficulty.Medium, choices: [("Larva", false), ("Egg", false)]);
+        question.Source = QuestionSource.Extracted;
+        _db.Context.SaveChanges();
+
+        var exam = await _service.GenerateAsync(Request(total: 1));
+
+        Assert.Equal(QuestionType.Essay, Assert.Single(exam.Questions).QuestionType);
+    }
+
+    [Fact]
     public async Task Generate_SelectsOnlyApprovedQuestions()
     {
         Add(BankQuestionType.ShortAnswer, QuestionDifficulty.Easy, correctAnswer: "x", status: QuestionReviewStatus.PendingReview);

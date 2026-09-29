@@ -81,9 +81,10 @@ public sealed class ExamGenerationService(
     private static List<Guid> PickRandom(IEnumerable<Guid> source, int count) =>
         count <= 0 ? [] : source.OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
 
-    /// <summary>Maps a bank question to an exam question payload. The exam engine only has four
-    /// types and requires single-answer MCQs, so multi-answer/matching/ordering/programming
-    /// questions degrade to manually-graded Essay (with the options folded into the text).</summary>
+    /// <summary>Maps a bank question to an exam question payload. The exam engine requires
+    /// single-answer MCQs and has no matching/programming kinds, so those — and ordering
+    /// questions whose item sequence can't be trusted — degrade to manually-graded Essay (with
+    /// the options folded into the text).</summary>
     private static ExamQuestionPayload ToPayload(Question q)
     {
         var points = q.Marks <= 0 ? 1m : Math.Min(q.Marks, 1000m);
@@ -103,6 +104,15 @@ public sealed class ExamGenerationService(
                 return new ExamQuestionPayload(QuestionType.TrueFalse, Clamp(q.QuestionText), points,
                     q.CorrectAnswer!.Trim().ToLowerInvariant(), q.Explanation, [], imageIds);
 
+            // Only a hand-written ordering question is known to list its items in the correct
+            // sequence (the bank form numbers them); an extracted one usually keeps the scrambled
+            // list as printed, which must not become an answer key.
+            case BankQuestionType.Ordering when q.Source == QuestionSource.Manual
+                && choices.Count is >= 2 and <= 12
+                && choices.Select(c => c.ChoiceText.Trim()).Distinct(StringComparer.Ordinal).Count() > 1:
+                return new ExamQuestionPayload(QuestionType.Ordering, Clamp(q.QuestionText), points, null, q.Explanation,
+                    choices.Select(c => new ExamOptionPayload(ClampOption(c.ChoiceText), false)).ToList(), imageIds);
+
             case BankQuestionType.FillBlank or BankQuestionType.ShortAnswer or BankQuestionType.Mathematical:
                 return new ExamQuestionPayload(QuestionType.ShortAnswer, Clamp(q.QuestionText), points,
                     q.CorrectAnswer, q.Explanation, [], imageIds);
@@ -119,6 +129,9 @@ public sealed class ExamGenerationService(
     }
 
     private static string Clamp(string text) => text.Length <= 4000 ? text : text[..4000];
+
+    // Bank choices allow 2000 characters; exam options hold 1000.
+    private static string ClampOption(string text) => text.Length <= 1000 ? text : text[..1000];
 }
 
 public sealed class GenerateExamRequestValidator : AbstractValidator<GenerateExamRequest>

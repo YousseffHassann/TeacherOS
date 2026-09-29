@@ -462,6 +462,9 @@ public class ExamOptionConfiguration : IEntityTypeConfiguration<ExamOption>
     public void Configure(EntityTypeBuilder<ExamOption> b)
     {
         b.Property(x => x.OptionText).HasMaxLength(1000);
+        // Labeling pins: percentages of the image's width/height (0.00–100.00).
+        b.Property(x => x.PinX).HasPrecision(5, 2);
+        b.Property(x => x.PinY).HasPrecision(5, 2);
     }
 }
 

@@ -11,6 +11,7 @@
   "private": true,
   "packageManager": "npm@10.9.2",
   "dependencies": {
+    "@angular/cdk": "~21.2.0",
     "@angular/common": "^21.2.0",
     "@angular/compiler": "^21.2.0",
     "@angular/core": "^21.2.0",
@@ -20,6 +21,7 @@
     "@fontsource/ibm-plex-sans-arabic": "^5.2.9",
     "@microsoft/signalr": "^10.0.0",
     "jsqr": "^1.4.0",
+    "katex": "^0.16.47",
     "pdfjs-dist": "^6.1.200",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"

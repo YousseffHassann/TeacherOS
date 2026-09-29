@@ -43,7 +43,16 @@ public enum QuestionType
     Mcq = 1,
     TrueFalse = 2,
     ShortAnswer = 3,
-    Essay = 4
+    Essay = 4,
+    /// <summary>Rearrange: the options are the items and their SortOrder is the correct sequence;
+    /// students get them shuffled. Scored per item in its right position.</summary>
+    Ordering = 5,
+    /// <summary>Numbered pins on the question's first image (a map, a cell, a circuit…); the
+    /// student names what each pin points at. Scored per pin.</summary>
+    Labeling = 6,
+    /// <summary>The student sketches the answer (a graph, a structure, a route on the map);
+    /// graded by the teacher like an essay.</summary>
+    Drawing = 7
 }
 
 public class ExamQuestion : BaseEntity
@@ -60,6 +69,9 @@ public class ExamQuestion : BaseEntity
     /// </summary>
     public string? CorrectAnswer { get; set; }
     public string? Explanation { get; set; }
+    /// <summary>Labeling only: students type each pin's name instead of picking it from the
+    /// word bank (typed names are matched leniently — see <c>AnswerMatcher</c>).</summary>
+    public bool TypedLabels { get; set; }
 
     /// <summary>An essay question the AI can grade: it carries a model answer to grade against.</summary>
     public bool HasModelAnswer =>
@@ -76,6 +88,13 @@ public class ExamOption : BaseEntity
     public required string OptionText { get; set; }
     public bool IsCorrect { get; set; }
     public int SortOrder { get; set; }
+    /// <summary>Labeling pins only: where the pin sits on the question's first image, as a
+    /// percentage (0–100) of its width / height — so it lands on the same spot at any display
+    /// size. Options without a position are the word bank's distractors.</summary>
+    public decimal? PinX { get; set; }
+    public decimal? PinY { get; set; }
+
+    public bool IsPin => PinX is not null && PinY is not null;
 }
 
 /// <summary>
@@ -168,6 +187,12 @@ public class ExamAnswer : BaseEntity
     public Guid ExamQuestionId { get; set; }
     public string? AnswerText { get; set; }
     public Guid? SelectedOptionId { get; set; }
+    /// <summary>
+    /// Structured answers, as JSON. Ordering: the option ids in the student's sequence.
+    /// Labeling: pin option id → the name the student gave it. Drawing: the sketch scene
+    /// (vector shapes, rendered by the client through bindings — never as raw markup).
+    /// </summary>
+    public string? AnswerData { get; set; }
     /// <summary>Null while a subjective answer awaits manual grading.</summary>
     public bool? IsCorrect { get; set; }
     public decimal? AwardedPoints { get; set; }
