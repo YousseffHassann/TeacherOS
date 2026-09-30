@@ -143,7 +143,39 @@ jobs:
         shell: pwsh
 
       # Step 3: Deploy the full application (excluding app_offline.htm)
+      # The host sometimes drops this second connection outright ("Server sent FIN
+      # packet unexpectedly") right after step 1 succeeded, which left the site stuck
+      # behind app_offline.htm. So allow one failure here, back off, and retry once;
+      # if the retry also fails the run fails and step 4 is skipped (site stays offline
+      # rather than serving a half-uploaded app).
       - name: Deploy app via FTP
+        id: deploy_app
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
+          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
+          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
+          local-dir: ./publish/
+          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
+          # handshake fails on your host.
+          protocol: ftps
+          port: 21
+          exclude: |
+            **/.git*
+            **/.github*
+            app_offline.htm
+
+      - name: Wait before retrying the app deploy
+        if: steps.deploy_app.outcome == 'failure'
+        run: Start-Sleep -Seconds 60
+        shell: pwsh
+
+      - name: Deploy app via FTP (retry)
+        if: steps.deploy_app.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
