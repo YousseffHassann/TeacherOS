@@ -7,7 +7,14 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+// Legacy build on purpose: the modern pdf.js 6 build calls ES2026 APIs such as
+// Map.prototype.getOrInsertComputed natively, which iOS Safari lacks ("getOrInsertComputed
+// is not a function"). The legacy bundles (main thread + worker) ship core-js polyfills.
+import {
+  GlobalWorkerOptions,
+  getDocument,
+  type PDFDocumentLoadingTask,
+} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { TPipe } from '../../core/i18n';
 
 GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs';
