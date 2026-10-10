@@ -204,6 +204,19 @@ never breaks the triggering request). Flows: announcements (group or tenant-wide
 payment reminders (overdue families), homework reminders (non-submitters), and
 **automatic absence alerts to parents** fired only on transitions into Absent.
 
+**Web Push** is one more leg of the same dispatcher (`WebPushNotificationDispatcher`), so
+every notification type gets it without touching the feature that raised it. A device opts
+in from the browser; `PushSubscriptions` holds one row per device (endpoint + the keys the
+payload is encrypted to), re-pointed at whoever signs in on that device and removed at
+sign-out. Sending is detached from the request (`WebPushDelivery`, own DI scope, 8 parallel
+sends) and prunes devices the push service reports gone. Three decisions worth knowing:
+the subscribe endpoint only accepts the browser vendors' push hosts, because the server
+POSTs to whatever is stored; `push/unsubscribe` is anonymous by design, the unguessable
+endpoint being the credential, so it still works once the session is dead; and the payload
+is the JSON shape Angular's service worker displays on its own (`notification` +
+`data.onActionClick`), so there is no custom worker code. Off until `WebPush` holds a VAPID
+key pair.
+
 ### AI tools
 
 `IAiCompletionProvider` is the vendor seam. `AnthropicCompletionProvider` uses the
@@ -283,7 +296,7 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `exams` | builder CRUD (questions freeze once attempted; essay model answers stay editable via `/questions/{qid}/model-answer`), `/start` + `/submit` (Student; enqueues AI essay grading), `/results`, attempt review + `/grade/{questionId}`, AI grading `/{id}/ai-grade` + `/attempts/{id}/ai-grade` |
 | `grades` | per-student combined summary |
 | `payments` | plans, record, transactions, `/overdue` (computed live), `/send-reminders` |
-| `notifications` | `/my`, unread-count, mark read, `/announcements` |
+| `notifications` | `/my`, unread-count, mark read, `/announcements`; web push: `/push/config` (enabled + VAPID public key), `/push/subscriptions` (register this device, idempotent), `/push/unsubscribe` (anonymous, by endpoint) |
 | `reports` | `/groups` (attendance %, homework completion %, exam average) |
 | `ai` | 5 generators + `/history` — rate-limited |
 | `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
@@ -312,6 +325,19 @@ Interactive docs: `/swagger` (Development only).
   (`/family`). `ProtectedPlayer` handles all protected media (grants, renewal, watermark).
 - Dev proxy-free: `environment.apiUrl` points at `http://localhost:5080/api/v1`;
   production builds should point at the public API origin.
+- **Installable app (PWA):** production builds ship `manifest.webmanifest`, icons and
+  Angular's service worker (`ngsw-config.json`; off under `ng serve`). The worker prefetches
+  the whole app bundle, so the shell opens offline and a deploy cannot strand an open tab on
+  deleted chunks. Three root services start in `App`: `AppInstall` (home-screen prompt),
+  `PushNotifications` (keeps this device's push subscription attached to the signed-in
+  account) and `AppUpdate` (finds a newer build and switches to it at the next page change,
+  never mid-page). `/inbox` is the tap target of every push and redirects to the role's own
+  notifications page.
+- **Service-worker gotcha:** the worker answers page navigations with `index.html` before
+  they reach the server. Anything the *server* must answer when opened as a page (an API
+  redirect such as the Paymob return, `/hubs`, `/health`) is excluded under `navigationUrls`
+  in `ngsw-config.json` — keep that list in step with the SPA fallback in `Program.cs`.
+  Protected media adds `ngsw-bypass` to skip the worker entirely.
 
 ---
 
@@ -327,6 +353,7 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 | `Storage` | `RootPath` | Private content root — never expose statically |
 | `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
+| `WebPush` | `PublicKey`, `PrivateKey`, `Subject` | VAPID pair for phone/browser notifications; both empty = off. Generate once and keep (`docs/deployment.md` §8) |
 | `Seed` | `AdminEmail`, `AdminPassword` | First-boot platform admin |
 | `Cors` | `AllowedOrigins` | SPA origins |
 | `Serilog` | standard | Console + rolling files `logs/muthabr-*.log`, 14-day retention, UserId/TenantId on request lines |

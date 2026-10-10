@@ -41,6 +41,12 @@ public static class ProductionGuards
         if (string.IsNullOrWhiteSpace(nexusWaBaseUrl) != string.IsNullOrWhiteSpace(nexusWaApiKey))
             problems.Add("NexusWa is half-configured: set both NexusWa__BaseUrl and NexusWa__ApiKey, or neither (pilot off).");
 
+        // Web Push: one VAPID key without the other is a typo, not a choice — and it would
+        // surface only as notifications that silently never arrive.
+        if (string.IsNullOrWhiteSpace(configuration["WebPush:PublicKey"])
+            != string.IsNullOrWhiteSpace(configuration["WebPush:PrivateKey"]))
+            problems.Add("WebPush is half-configured: set both WebPush__PublicKey and WebPush__PrivateKey, or neither (web push off).");
+
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");

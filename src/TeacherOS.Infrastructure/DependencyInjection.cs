@@ -18,6 +18,7 @@ using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
 using TeacherOS.Infrastructure.Telegram;
+using TeacherOS.Infrastructure.WebPush;
 using TeacherOS.Infrastructure.WhatsApp;
 using TeacherOS.Infrastructure.Tenancy;
 
@@ -124,6 +125,12 @@ public static class DependencyInjection
         services.AddSingleton<NexusWaWhatsAppSender>();
         services.AddSingleton<IWhatsAppSenderResolver, WhatsAppSenderResolver>();
         services.AddScoped<INexusWaWebhookService, NexusWaWebhookService>();
+        // Web Push to browsers and installed home-screen apps. Off until a VAPID key pair is
+        // configured (WebPush:PublicKey/PrivateKey); no vendor account behind it.
+        services.Configure<WebPushOptions>(configuration.GetSection(WebPushOptions.SectionName));
+        services.AddSingleton<IWebPushSender, WebPushSender>();
+        services.AddScoped<WebPushDelivery>();
+        services.AddScoped<WebPushNotificationDispatcher>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<WhatsAppNotificationDispatcher>();

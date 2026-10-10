@@ -7,13 +7,14 @@ import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, CenterBranding, TelegramLinkCode, TelegramStatus, WhatsAppGateway, WhatsAppSettings } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
+import { DeviceNotifications } from '../notifications/device-notifications';
 import { CenterLogo } from '../students/center-logo';
 import { CenterIdentityForm } from './center-identity-form';
 
 /** Role-agnostic account page: change password + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo, CenterIdentityForm],
+  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo, CenterIdentityForm, DeviceNotifications],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -53,6 +54,8 @@ import { CenterIdentityForm } from './center-identity-form';
         </button>
       </form>
     </div>
+
+    <app-device-notifications />
 
     <div class="card form-card">
       <h2>{{ 'account.telegram' | t }}</h2>

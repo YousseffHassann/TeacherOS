@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymobConfigService, PaymobConfigService>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
         services.AddScoped<WhatsAppContactsBuilder>();
         services.AddScoped<IWhatsAppSettingsService, WhatsAppSettingsService>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();

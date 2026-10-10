@@ -262,3 +262,24 @@ public sealed class TestDb : IDisposable
 
     public void Dispose() => Context.Dispose();
 }
+
+/// <summary>Records pushes instead of sending them; <see cref="Results"/> scripts what the
+/// push service "answers" per endpoint (default: sent). Thread-safe — delivery is parallel.</summary>
+public sealed class FakeWebPushSender : IWebPushSender
+{
+    private readonly List<(string Endpoint, string P256dh, string Auth, string Payload)> _sent = [];
+
+    public bool IsConfigured { get; set; } = true;
+    public string? PublicKey => IsConfigured ? "test-vapid-public-key" : null;
+    public Dictionary<string, WebPushSendResult> Results { get; } = [];
+    public IReadOnlyList<(string Endpoint, string P256dh, string Auth, string Payload)> Sent
+    {
+        get { lock (_sent) return _sent.ToList(); }
+    }
+
+    public Task<WebPushSendResult> SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default)
+    {
+        lock (_sent) _sent.Add((endpoint, p256dh, auth, payload));
+        return Task.FromResult(Results.GetValueOrDefault(endpoint, WebPushSendResult.Sent));
+    }
+}

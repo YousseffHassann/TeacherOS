@@ -42,11 +42,15 @@ public sealed class TelegramNotificationDispatcher(
 public sealed class CompositeNotificationDispatcher(
     SmtpNotificationDispatcher smtp,
     TelegramNotificationDispatcher telegram,
-    WhatsAppNotificationDispatcher whatsApp) : INotificationDispatcher
+    WhatsAppNotificationDispatcher whatsApp,
+    WebPushNotificationDispatcher webPush) : INotificationDispatcher
 {
     public async Task DispatchAsync(
         Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
+        // Push first: it only hands off to a background task, so the device alert is not
+        // queued behind an SMTP round-trip and a Telegram message per recipient.
+        await webPush.DispatchAsync(notification, userIds, ct);
         await smtp.DispatchAsync(notification, userIds, ct);
         await telegram.DispatchAsync(notification, userIds, ct);
         await whatsApp.DispatchAsync(notification, userIds, ct);
