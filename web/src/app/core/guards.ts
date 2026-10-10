@@ -20,6 +20,11 @@ export const guestGuard: CanActivateFn = () => {
   return auth.isAuthenticated() ? router.createUrlTree([auth.homeUrl()]) : true;
 };
 
+/** `/inbox` is where a tapped push notification lands. The server sends every recipient the
+ *  same link; this forwards it to the inbox under that account's own shell. */
+export const inboxGuard: CanActivateFn = () =>
+  inject(Router).createUrlTree([inject(AuthService).notificationsUrl()]);
+
 /** Usage: { canActivate: [roleGuard], data: { roles: ['Teacher', 'CenterAdmin'] } }
  *  Users with the wrong role are sent to their own home, not an error page.
  *  `denyRoles` (optional) turns away accounts that ALSO carry one of those roles: an

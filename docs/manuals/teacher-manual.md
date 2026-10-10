@@ -269,6 +269,15 @@ as you read.
 Automatic notifications you never have to send manually: absence alerts to parents,
 payment reminders (from the Payments page), homework reminders (from an assignment).
 
+**On phones.** Families can add Muthabr to their home screen — no app store — and turn on
+notifications there; from then on everything above also lands on their lock screen, even
+with Muthabr closed. You don't send anything differently. The steps are in the parent and
+student manuals (in short: install from the **Notifications** page on Android, or Safari's
+**Share → Add to Home Screen** on iPhone, then tap **Turn on notifications**). Do the same
+on your own phone from **Notifications** or **Account**. Two things to tell parents: on an
+iPhone it only works from the home-screen icon, and a linked Telegram or WhatsApp is still
+the surest channel on phones that block background apps.
+
 ---
 
 ## 11. Reports

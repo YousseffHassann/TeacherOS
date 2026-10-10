@@ -73,6 +73,10 @@ and your game history — and your parents hear how you placed.
 - Can't see a lesson your friend sees? You may be in a different group — ask your teacher.
 - "Too many attempts" at login? Wait a minute and try again.
 - The bell 🔔 shows announcements and reminders from your teacher — check it.
+- Want them on your phone without opening Muthabr? Add Muthabr to your home screen
+  (Android: **Install app** under **Notifications**; iPhone: Safari's **Share** →
+  **Add to Home Screen**), open it from the new icon, then tap **Turn on notifications**
+  under **Notifications**.
 
 ---
 
@@ -141,5 +145,9 @@ and your game history — and your parents hear how you placed.
 - لا ترى درسًا يراه زميلك؟ ربما أنت في مجموعة مختلفة — اسأل معلمك.
 - ظهرت رسالة "محاولات كثيرة" عند تسجيل الدخول؟ انتظر دقيقة وحاول مجددًا.
 - الجرس 🔔 يعرض إعلانات المعلم وتذكيراته — تابعه باستمرار.
+- تريدها على هاتفك دون أن تفتح مثابر؟ أضف مثابر إلى الشاشة الرئيسية (أندرويد: **تثبيت
+  التطبيق** في صفحة **الإشعارات**؛ آيفون: زر **المشاركة** في Safari ← **إضافة إلى الشاشة
+  الرئيسية**)، وافتحه من الأيقونة الجديدة، ثم اضغط **تفعيل الإشعارات** في صفحة
+  **الإشعارات**.
 
 </div>

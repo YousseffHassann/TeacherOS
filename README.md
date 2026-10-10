@@ -276,6 +276,7 @@ the first four:
 | `PlatformBilling__PaymobSecretKey` … | platform Paymob merchant credentials, if online renewal is on (optional) |
 | `ANTHROPIC_API_KEY` | for real AI generation (optional) |
 | `Smtp__Enabled` + `Smtp__Host` … | to turn on email notifications (optional) |
+| `WebPush__PublicKey` + `WebPush__PrivateKey` | to turn on notifications on phones/browsers for the installable app (optional; generate once and keep — `docs/deployment.md` §8) |
 | `Cors__AllowedOrigins__0` | your SPA's public origin |
 
 Also: terminate TLS at a reverse proxy (forwarded headers are already honored), back up

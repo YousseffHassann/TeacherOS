@@ -299,3 +299,75 @@ daily limit is hit, the upload still succeeds and the file falls back to downloa
 Trigger **Actions → "Deploy to MonsterASP.NET via FTPS" → Run workflow** to push the new
 config. Then **upload a fresh `.pptx`/`.docx`** — conversion runs at upload time, so files
 uploaded before this was configured won't have a PDF and will still download.
+
+## 8. The installable app and notifications on phones (web push)
+
+Muthabr installs to a phone's home screen straight from the browser — no app store — and
+can then deliver notifications to the lock screen even while it is closed. Installing needs
+nothing from you: the production build already ships the manifest, icons and service worker.
+It does need **HTTPS** (every host above provides it).
+
+Notifications need one thing: a **VAPID key pair**, which is how the server identifies itself
+to the browser vendors' push services (Google, Apple, Mozilla, Microsoft). There is no
+account to open and nothing to pay.
+
+### 1. Generate the pair (once per environment)
+
+```bash
+node -e "const c=require('crypto').createECDH('prime256v1');c.generateKeys();const b=x=>x.toString('base64url');console.log('WEBPUSH_PUBLIC_KEY  = '+b(c.getPublicKey()));console.log('WEBPUSH_PRIVATE_KEY = '+b(c.getPrivateKey()))"
+```
+
+### 2. Give it to the server
+
+**MonsterASP / FTP deploy** — add two secrets to the `staging` environment and re-run the
+workflow; the "Inject Web Push keys" step merges them into the config:
+
+| Secret | Value |
+|--------|-------|
+| `WEBPUSH_PUBLIC_KEY` | the public key printed above |
+| `WEBPUSH_PRIVATE_KEY` | the private key printed above |
+| `WEBPUSH_SUBJECT` | optional — a `mailto:` address the push services can reach you at. Defaults to `App:PublicWebUrl`. |
+
+(Or put a `"WebPush": { "PublicKey": "…", "PrivateKey": "…" }` block in
+`APPSETTINGS_PRODUCTION` yourself.)
+
+**Docker** — `-e WebPush__PublicKey=… -e WebPush__PrivateKey=…`.
+
+Without the keys everything else works and the notification controls simply stay hidden.
+With only one of the two, the app refuses to boot in Production (`ProductionGuards`).
+
+> **Keep the pair.** Every device subscribes against the public key. Replace it and no
+> existing device can be reached until its owner next opens the app, which then
+> re-subscribes by itself. Treat the private key like the JWT signing key.
+
+### 3. What people do
+
+Sign in → **Notifications** (the bell) or **Account** → **Turn on notifications**. The same
+card offers **Install app** on Android/desktop Chrome and shows the *Share → Add to Home
+Screen* steps on iPhone. The user manuals in `docs/manuals/` have the wording to send to
+families.
+
+Know before you promise it to anyone:
+
+- **iPhone/iPad:** notifications work only after the app is added to the Home Screen and
+  opened from there (iOS 16.4 or later). In a Safari tab the card says so instead of
+  offering the switch.
+- **Huawei phones without Google services** do not receive web push. Aggressive battery
+  savers (Xiaomi, Oppo, …) can delay it. Telegram and WhatsApp delivery are unaffected, so
+  keep those linked as the fallback.
+- Notifications are sent for everything that already reaches the in-app bell. Chat messages
+  are not among them yet.
+
+### 4. After a deploy
+
+Phones keep the build they cached, so the app opens instantly and keeps working through a
+deploy. Each open app checks for a newer build every 30 minutes and when it comes back to
+the foreground, then switches to it at the next page change. A phone that was closed picks
+it up the first time it is opened and navigated.
+
+### Trying it locally
+
+`ng serve` has no service worker, so neither install nor push can be tested there. Use the
+deployed layout instead: `ng build`, `dotnet publish`, copy `web/dist/muthabr-web/browser`
+into the publish folder's `wwwroot`, set `WebPush__PublicKey`/`WebPush__PrivateKey`, and run
+the published app — `http://localhost` counts as secure for service workers.

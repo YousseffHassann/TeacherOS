@@ -121,6 +121,13 @@ export class AuthService {
     return '/login';
   }
 
+  /** Role-appropriate notification inbox — the same page, mounted under each shell. */
+  notificationsUrl(): string {
+    if (this.hasRole('Student')) return '/portal/notifications';
+    if (this.hasRole('Parent')) return '/family/notifications';
+    return '/notifications';
+  }
+
   /** Role-appropriate account settings page (holds the change-password form). */
   settingsUrl(): string {
     if (this.hasRole('Student')) return '/portal/settings';

@@ -289,6 +289,9 @@ try
 
     // SPA deep links (e.g. /lessons/123) fall back to index.html when the bundled
     // frontend is present; API, docs and health paths keep their real status codes.
+    // The SPA's service worker makes the same decision in the browser, before a request
+    // ever gets here: a prefix excluded below must also be excluded in
+    // web/ngsw-config.json ("navigationUrls"), or the worker answers it with index.html.
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
         app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
 

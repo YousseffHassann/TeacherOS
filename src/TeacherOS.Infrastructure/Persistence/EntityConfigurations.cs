@@ -644,6 +644,20 @@ public class NotificationRecipientConfiguration : IEntityTypeConfiguration<Notif
     }
 }
 
+public class PushSubscriptionConfiguration : IEntityTypeConfiguration<PushSubscription>
+{
+    public void Configure(EntityTypeBuilder<PushSubscription> b)
+    {
+        b.Property(x => x.Endpoint).HasMaxLength(2000);
+        b.Property(x => x.EndpointHash).HasMaxLength(64);
+        b.Property(x => x.P256dh).HasMaxLength(200);
+        b.Property(x => x.Auth).HasMaxLength(100);
+        // One row per device: the endpoint is too long to index, its hash is the key.
+        b.HasIndex(x => x.EndpointHash).IsUnique();
+        b.HasIndex(x => x.UserId);
+    }
+}
+
 public class KnowledgeDocumentConfiguration : IEntityTypeConfiguration<KnowledgeDocument>
 {
     public void Configure(EntityTypeBuilder<KnowledgeDocument> b)

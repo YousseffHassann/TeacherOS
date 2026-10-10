@@ -205,7 +205,9 @@ export class ProtectedPlayer implements OnDestroy {
         const resumeAt = video?.currentTime ?? 0;
         const wasPlaying = video ? !video.paused : false;
 
-        this.src.set(`${host}${grant.streamUrl}`);
+        // ngsw-bypass: video seeks with Range requests and documents load in an <iframe>;
+        // both go straight to the network, never through the app's service worker.
+        this.src.set(`${host}${grant.streamUrl}&ngsw-bypass=true`);
 
         if (video && resumeAt > 0) {
           setTimeout(() => {

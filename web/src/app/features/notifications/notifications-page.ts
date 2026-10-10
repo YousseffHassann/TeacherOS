@@ -4,6 +4,7 @@ import { NotificationsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { MyNotification, PagedResult } from '../../core/models';
 import { NotificationUnread } from '../../core/notification-unread';
+import { DeviceNotifications } from './device-notifications';
 
 const PAGE_SIZE = 20;
 
@@ -14,7 +15,7 @@ const PAGE_SIZE = 20;
  */
 @Component({
   selector: 'app-notifications-page',
-  imports: [DatePipe, TPipe],
+  imports: [DatePipe, TPipe, DeviceNotifications],
   template: `
     <div class="page-head">
       <h1>{{ 'notif.title' | t }}</h1>
@@ -22,6 +23,8 @@ const PAGE_SIZE = 20;
         <button class="btn btn-outline" (click)="markAll()">{{ 'notif.markAll' | t }}</button>
       }
     </div>
+
+    <app-device-notifications />
 
     <div class="card">
       @if (result(); as r) {
