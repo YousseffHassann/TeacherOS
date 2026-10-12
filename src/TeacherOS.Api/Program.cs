@@ -208,7 +208,16 @@ try
     {
         var headers = context.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
-        headers["Referrer-Policy"] = "no-referrer";
+
+        // API responses send no referrer anywhere. The app shell must send its origin (and
+        // only its origin — never a path or query, so no link token can leak): an embedded
+        // provider needs to know which site embeds it, and YouTube refuses to play without it
+        // ("Error 153"). The iframe's own referrerpolicy attribute cannot grant this on its
+        // own — WebKit, the engine of every iPhone browser, applies the page's policy to a
+        // frame that a script adds, which is how the SPA builds its embeds.
+        var isApi = context.Request.Path.StartsWithSegments("/api")
+            || context.Request.Path.StartsWithSegments("/health");
+        headers["Referrer-Policy"] = isApi ? "no-referrer" : "strict-origin-when-cross-origin";
 
         var isProtectedStream = context.Request.Path.StartsWithSegments("/api/v1/lessons/resources")
             && context.Request.Path.Value!.EndsWith("/stream", StringComparison.OrdinalIgnoreCase);
@@ -221,8 +230,7 @@ try
             headers["X-Frame-Options"] = "DENY";
             // Deny-all CSP only on API surfaces: the bundled SPA in wwwroot must load
             // its own scripts and styles, and Swagger ships its own assets.
-            if (context.Request.Path.StartsWithSegments("/api")
-                || context.Request.Path.StartsWithSegments("/health"))
+            if (isApi)
                 headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
         }
         await next();
