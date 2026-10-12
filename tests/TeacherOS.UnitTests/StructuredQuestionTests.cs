@@ -84,13 +84,14 @@ public class StructuredQuestionTests : IDisposable
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
+        var studentUser = new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] };
         var lessonGates = new LessonGateService(
             _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
         _service = new ExamAttemptService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
-            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
-            new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
+            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.AnswerPhotos(studentUser), _db.UnitOfWork,
+            studentUser,
             new FakeStreamTokenService(),
             lessonGates, new FakeNotificationService(), _clock, Options.Create(new AppOptions()));
     }
@@ -236,6 +237,22 @@ public class StructuredQuestionTests : IDisposable
         Assert.False(result.PendingManualGrading);
         Assert.Equal(0m, result.TotalScore);
         Assert.Null(Assert.Single((await _service.GetAttemptAsync(result.AttemptId)).Answers).AnswerData);
+    }
+
+    [Fact]
+    public async Task Submit_Drawing_PhotographedFromPaper_WaitsForTheTeacher()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.AddAnswerPhotoAsync(_exam.Id, _drawing.Id, TestPhotos.Jpeg());
+
+        // The pad was left empty — the drawing is on the photo.
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([]));
+
+        Assert.True(submitted.PendingManualGrading);
+        var answer = Assert.Single((await _service.GetAttemptAsync(submitted.AttemptId)).Answers);
+        Assert.Null(answer.AwardedPoints);
+        Assert.Null(answer.AnswerData);
+        Assert.Single(answer.AnswerPhotos!);
     }
 
     [Fact]

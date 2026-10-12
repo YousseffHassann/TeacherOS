@@ -230,6 +230,8 @@ flagged automatically, and students may revise their answer until you grade it.
 
 **Grading:** open the assignment → the roster shows every enrolled student —
 **including those who haven't submitted**. Enter score + feedback per submission.
+Students can write with the symbol keyboard and attach **photos** of work done on
+paper (or a drawing); the photos sit under the answer — click one to open it full size.
 
 **Chasing homework:** press **Send reminder** — only students who haven't submitted
 get notified.
@@ -266,6 +268,10 @@ and to review or grade essays — totals recompute as you go:
   (for example after you added a model answer to an exam already taken). Tick *re-grade
   earlier AI scores* if you improved the model answer; your own scores are never touched.
 - Essays without a model answer stay **pending** for manual grading, as before.
+- Students may answer short-answer, essay and drawing questions with **photos** of
+  their written working. A photographed answer always waits for you: the AI does not
+  read photos, and a short answer whose typed text does not match is held for your
+  review instead of being marked wrong.
 
 **Grades** combines assignments + exams into a per-student summary.
 

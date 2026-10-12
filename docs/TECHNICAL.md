@@ -36,7 +36,7 @@ a DI registration, not a rewrite.
 | Academics | `Subject`, `Course`, `Group`, `GroupStudent` |
 | Lessons | `Lesson`, `LessonResource` |
 | Attendance | `AttendanceSession`, `AttendanceRecord` |
-| Assessments | `Assignment`, `AssignmentSubmission`, `Exam`, `ExamQuestion`, `ExamOption`, `ExamAttempt`, `ExamAnswer` |
+| Assessments | `Assignment`, `AssignmentSubmission`, `Exam`, `ExamQuestion`, `ExamOption`, `ExamAttempt`, `ExamAnswer`, `AnswerPhoto` |
 | Payments | `PaymentPlan`, `StudentSubscription`, `PaymentTransaction` |
 | Notifications | `Notification`, `NotificationRecipient` |
 | AI | `AiGeneration` |

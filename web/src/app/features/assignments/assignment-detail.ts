@@ -7,6 +7,8 @@ import { AssignmentsApi, NotificationsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, Assignment, SubmissionRosterEntry, WhatsAppContact } from '../../core/models';
 import { WhatsAppShareList } from '../notifications/whatsapp-share';
+import { AnswerPhotos } from '../science/answer-photos';
+import { MathText } from '../science/math-text';
 
 interface GradingRow extends SubmissionRosterEntry {
   draftScore: number | null;
@@ -17,7 +19,7 @@ interface GradingRow extends SubmissionRosterEntry {
 /** Teacher grading screen: full roster (missing students included) with inline grading. */
 @Component({
   selector: 'app-assignment-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, MathText, AnswerPhotos],
   template: `
     @if (assignment(); as a) {
       <div class="page-head">
@@ -83,7 +85,13 @@ interface GradingRow extends SubmissionRosterEntry {
                   <td colspan="4">
                     <div class="answer-box">
                       <strong>{{ 'assign.answer' | t }}:</strong>
-                      <p>{{ row.textAnswer ?? ('assign.noAnswer' | t) }}</p>
+                      <!-- Students write with the symbol keyboard, so the text may carry formulas. -->
+                      @if (row.textAnswer) {
+                        <p><app-math-text [text]="row.textAnswer" /></p>
+                      } @else if (!row.answerPhotos.length) {
+                        <p>{{ 'assign.noAnswer' | t }}</p>
+                      }
+                      <app-answer-photos [photos]="row.answerPhotos" />
                     </div>
                     <div class="grade-inputs">
                       <label>
@@ -117,6 +125,7 @@ interface GradingRow extends SubmissionRosterEntry {
     .grade-row td { background: var(--raised); }
     .answer-box { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.7rem; }
     .answer-box p { margin: 0.3rem 0 0; white-space: pre-wrap; }
+    .answer-box app-answer-photos { margin-top: 0.5rem; }
     .grade-inputs { display: flex; gap: 0.8rem; align-items: end; flex-wrap: wrap; }
     .grade-inputs label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); }
     .grade-inputs input { border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; }

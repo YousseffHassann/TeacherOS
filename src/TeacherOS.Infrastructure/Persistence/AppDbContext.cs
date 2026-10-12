@@ -71,6 +71,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<ExamQuestionImage> ExamQuestionImages => Set<ExamQuestionImage>();
     public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
     public DbSet<ExamAnswer> ExamAnswers => Set<ExamAnswer>();
+    public DbSet<AnswerPhoto> AnswerPhotos => Set<AnswerPhoto>();
     public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();
     public DbSet<StudentSubscription> StudentSubscriptions => Set<StudentSubscription>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();

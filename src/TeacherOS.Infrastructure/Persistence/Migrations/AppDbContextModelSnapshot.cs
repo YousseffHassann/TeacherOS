@@ -677,6 +677,50 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.ToTable("StudentXpEvents");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.AnswerPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ExamAttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ExamQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExamQuestionId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("AssignmentId", "StudentId");
+
+                    b.HasIndex("ExamAttemptId", "ExamQuestionId");
+
+                    b.ToTable("AnswerPhotos");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Assessments.Assignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3916,6 +3960,30 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Assessments.AnswerPhoto", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Assessments.Assignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TeacherOS.Domain.Assessments.ExamAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("ExamAttemptId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TeacherOS.Domain.Assessments.ExamQuestion", null)
+                        .WithMany()
+                        .HasForeignKey("ExamQuestionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.Assignment", b =>

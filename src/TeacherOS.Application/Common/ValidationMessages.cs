@@ -19,6 +19,7 @@ public static class ValidationMessages
     private static readonly Dictionary<string, string> ArabicResourceNames = new(StringComparer.Ordinal)
     {
         ["Answer"] = "الإجابة",
+        ["AnswerPhoto"] = "صورة الإجابة",
         ["Assignment"] = "الواجب",
         ["AssistantAccount"] = "حساب المساعد",
         ["Attempt"] = "المحاولة",

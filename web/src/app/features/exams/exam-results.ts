@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { ExamsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults } from '../../core/models';
+import { AnswerPhotos } from '../science/answer-photos';
 import { MathText } from '../science/math-text';
 import { StructuredAnswer, isStructured } from '../science/structured-answer';
 
@@ -16,7 +17,7 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
  */
 @Component({
   selector: 'app-exam-results',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer, AnswerPhotos],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -142,7 +143,15 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
               @if (isStructured(answer.questionType)) {
                 <app-structured-answer [answer]="answer" />
               } @else {
-                <p class="student-answer"><app-math-text [text]="answer.selectedOptionText ?? answer.answerText ?? '—'" /></p>
+                <p class="student-answer"><app-math-text
+                  [text]="answer.selectedOptionText ?? answer.answerText ?? (answer.answerPhotos?.length ? '' : '—')" /></p>
+              }
+              @if (answer.answerPhotos?.length) {
+                <app-answer-photos [photos]="answer.answerPhotos!" />
+                <!-- An essay the AI would have scored: say why this one is still waiting. -->
+                @if (answer.awardedPoints === null && answer.questionType === 'Essay' && answer.correctAnswer) {
+                  <p class="muted small">📷 {{ 'exams.photoAnswerNote' | t }}</p>
+                }
               }
               @if (answer.correctAnswer && (answer.isCorrect === false || answer.questionType === 'Essay')) {
                 <p class="muted small">

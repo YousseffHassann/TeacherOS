@@ -122,6 +122,7 @@ public static class DependencyInjection
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();
         services.AddScoped<QuestionImageFileCleaner>();
+        services.AddScoped<AnswerPhotoStore>();
         services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
         services.AddScoped<IExamGenerationService, ExamGenerationService>();
 

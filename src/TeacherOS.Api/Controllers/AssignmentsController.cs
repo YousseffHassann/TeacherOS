@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Identity;
 
@@ -76,6 +77,31 @@ public sealed class AssignmentsController(IAssignmentService assignmentService) 
     public async Task<IActionResult> Submit(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct)
     {
         await assignmentService.SubmitAsync(assignmentId, request, ct);
+        return NoContent();
+    }
+
+    /// <summary>Student: attaches a photo of written homework to their answer (multipart: file).</summary>
+    [HttpPost("{assignmentId:guid}/answer-photos")]
+    [Authorize(Roles = RoleNames.Student)]
+    [RequestSizeLimit(10_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 10_000_000)]
+    public async Task<ActionResult<AnswerPhotoDto>> UploadAnswerPhoto(
+        Guid assignmentId, IFormFile file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            throw new ConflictException(ValidationMessages.L(
+                "Attach an image to upload.", "أرفق صورة للرفع."));
+
+        await using var stream = file.OpenReadStream();
+        var upload = new FileUpload(stream, file.FileName, file.ContentType, file.Length);
+        return Ok(await assignmentService.AddAnswerPhotoAsync(assignmentId, upload, ct));
+    }
+
+    [HttpDelete("{assignmentId:guid}/answer-photos/{photoId:guid}")]
+    [Authorize(Roles = RoleNames.Student)]
+    public async Task<IActionResult> RemoveAnswerPhoto(Guid assignmentId, Guid photoId, CancellationToken ct)
+    {
+        await assignmentService.RemoveAnswerPhotoAsync(assignmentId, photoId, ct);
         return NoContent();
     }
 }
