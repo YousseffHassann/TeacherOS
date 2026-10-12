@@ -234,8 +234,15 @@ Rules worth knowing before changing anything:
   password, default admin password, billing checkout enabled without merchant
   credentials) — fail-fast with named offenders.
 - HSTS + `RequireHttpsMetadata` outside Development; forwarded-headers support for
-  reverse proxies; security headers on every response (nosniff, DENY, no-referrer,
-  deny-all CSP); Swagger is Development-only.
+  reverse proxies; security headers on every response (nosniff, DENY; deny-all CSP and
+  `no-referrer` on the API); Swagger is Development-only.
+- The app shell's referrer policy is `strict-origin-when-cross-origin` (header **and** a
+  `<meta name="referrer">` in `index.html`), not `no-referrer`: YouTube refuses to play an
+  embed that is not told which site embeds it (player "Error 153"). The iframe's own
+  `referrerpolicy` attribute is not enough — WebKit (all iPhone browsers) applies the page's
+  policy to frames a script inserts, which is how Angular builds them. The meta tag exists
+  because the service worker serves `index.html` from cache with the headers it first arrived
+  with; a header-only change never reaches an installed app until the file itself changes.
 
 ### Notifications
 
