@@ -79,17 +79,18 @@ public class EssayGradingServiceTests : IDisposable
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
+        var studentUser = new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] };
         var lessonGates = new LessonGateService(
             _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
         _attempts = new ExamAttemptService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
-            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
-            new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
+            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.AnswerPhotos(studentUser), _db.UnitOfWork,
+            studentUser,
             new FakeStreamTokenService(),
             lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
         _grading = new EssayGradingService(
-            _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _ai, _notifications, _db.UnitOfWork, _clock,
+            _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.AnswerPhotos(studentUser), _ai, _notifications, _db.UnitOfWork, _clock,
             NullLogger<EssayGradingService>.Instance);
     }
 
@@ -130,6 +131,25 @@ public class EssayGradingServiceTests : IDisposable
         Assert.Equal(AttemptStatus.Submitted, review.Summary.Status);
         Assert.Equal(1, review.Summary.AiGradesAwaitingReview);
         Assert.Empty(_notifications.GradeAlerts);
+    }
+
+    [Theory]
+    [InlineData("See my working in the photo.")]
+    [InlineData(null)] // not the "blank answer" the grader zeroes without asking the model
+    public async Task GradeAttempt_LeavesAPhotographedAnswerToTheTeacher(string? typed)
+    {
+        await _attempts.StartAsync(_exam.Id);
+        await _attempts.AddAnswerPhotoAsync(_exam.Id, _essayWithModel.Id, TestPhotos.Jpeg());
+        var submitted = await _attempts.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essayWithModel.Id, typed, null)]));
+
+        var result = await _grading.GradeAttemptAsync(submitted.AttemptId, new AiGradeRequest());
+
+        Assert.Equal(0, result.AnswersGraded);
+        Assert.Null(_ai.LastPrompt); // the model only reads text: it was never asked
+        var answer = Assert.Single((await _attempts.GetAttemptAsync(submitted.AttemptId)).Answers);
+        Assert.Null(answer.AwardedPoints);
+        Assert.Null(answer.GradedBy);
     }
 
     [Fact]

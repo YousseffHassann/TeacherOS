@@ -48,6 +48,14 @@ can revise and resubmit as many times as you want. Submitting after the due date
 allowed but marked **late**. Once graded, you'll see your score and the teacher's
 feedback.
 
+You don't have to type everything:
+
+- **∑** next to the answer box opens the symbol keyboard (math, chemistry, physics…);
+  what you write is shown typeset underneath.
+- **Add photo** attaches pictures of homework you solved on paper (up to 8) — on a
+  phone, **Take a photo** opens the camera. **Draw a figure** opens a drawing pad.
+  Photos alone are a complete answer; you can also mix them with text.
+
 ### Exams
 
 When an exam is open you'll see **Start** — you get **one attempt**, so start when
@@ -59,6 +67,10 @@ you're ready.
   unanswered questions score zero.
 - Multiple-choice, true/false and short answers are graded instantly; essays appear
   after your teacher grades them.
+- Short-answer, essay and drawing questions also take **photos** of work you did on
+  paper (up to 4 per question), and **∑** opens the symbol keyboard. A photo is saved
+  the moment it finishes uploading, so attach it before the timer runs out. An answer
+  with a photo is graded by your teacher, not instantly.
 
 ### Grades
 

@@ -21,12 +21,14 @@ public sealed record TakePinDto(Guid Id, int Number, decimal X, decimal Y);
 /// <paramref name="Options"/>: MCQ choices, or an Ordering question's items already shuffled.
 /// Labeling sends <paramref name="Pins"/> plus a shuffled <paramref name="WordBank"/> of names
 /// (empty when <paramref name="TypedLabels"/>) — never options, whose ids would pair each name
-/// with its pin.
+/// with its pin. <paramref name="AnswerPhotos"/>: the photos this student already attached to
+/// their answer in this attempt (they survive a reload, unlike typed text).
 /// </summary>
 public sealed record TakeQuestionDto(
     Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder,
     IReadOnlyList<TakeOptionDto> Options, IReadOnlyList<QuestionImageDto> Images,
-    IReadOnlyList<TakePinDto>? Pins = null, IReadOnlyList<string>? WordBank = null, bool TypedLabels = false);
+    IReadOnlyList<TakePinDto>? Pins = null, IReadOnlyList<string>? WordBank = null, bool TypedLabels = false,
+    IReadOnlyList<AnswerPhotoDto>? AnswerPhotos = null);
 public sealed record AttemptDto(
     Guid AttemptId, Guid ExamId, string ExamTitle, int DurationMinutes,
     DateTime StartedAtUtc, DateTime DeadlineUtc, IReadOnlyList<TakeQuestionDto> Questions);
@@ -85,7 +87,9 @@ public sealed record AnswerReviewDto(
     /// <summary>The structured answer as stored (see <see cref="ExamAnswer.AnswerData"/>).</summary>
     string? AnswerData = null,
     /// <summary>Ordering / Labeling: the answer key, each line marked against the student's answer.</summary>
-    IReadOnlyList<ReviewOptionDto>? KeyOptions = null);
+    IReadOnlyList<ReviewOptionDto>? KeyOptions = null,
+    /// <summary>Photos the student attached to this answer (handwritten working, a drawing on paper).</summary>
+    IReadOnlyList<AnswerPhotoDto>? AnswerPhotos = null);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -97,6 +101,12 @@ public interface IExamAttemptService
     Task<AttemptDto> StartAsync(Guid examId, CancellationToken ct = default);
     /// <summary>Student: submit answers; objective questions are auto-graded immediately.</summary>
     Task<AttemptResultDto> SubmitAsync(Guid examId, SubmitAttemptRequest request, CancellationToken ct = default);
+
+    /// <summary>Student: attach a photo to their answer to a written question (short answer,
+    /// essay, drawing) while the attempt is still open. A photographed answer is graded by the teacher.</summary>
+    Task<AnswerPhotoDto> AddAnswerPhotoAsync(Guid examId, Guid questionId, FileUpload upload, CancellationToken ct = default);
+    /// <summary>Student: take back a photo attached during the open attempt.</summary>
+    Task RemoveAnswerPhotoAsync(Guid examId, Guid photoId, CancellationToken ct = default);
 
     Task<ExamResultsDto> GetResultsAsync(Guid examId, CancellationToken ct = default);
     Task<AttemptReviewDto> GetAttemptAsync(Guid attemptId, CancellationToken ct = default);
@@ -112,6 +122,7 @@ public sealed class ExamAttemptService(
     IRepository<ExamAnswer> answers,
     IRepository<Student> students,
     IRepository<GroupStudent> enrollments,
+    AnswerPhotoStore answerPhotos,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IStreamTokenService streamTokens,
@@ -192,11 +203,15 @@ public sealed class ExamAttemptService(
                 shuffledQuestions = [.. shuffledQuestions.Skip(1), shuffledQuestions[0]];
         }
 
+        // A resumed attempt gets back the photos already attached to it.
+        var photos = await answerPhotos.ForAttemptAsync(attempt.Id, ct);
         return new AttemptDto(
             attempt.Id, exam.Id, exam.Title, exam.DurationMinutes,
             attempt.StartedAtUtc,
             Deadline(exam, attempt),
-            shuffledQuestions.Select(q => ToTakeQuestion(q, attempt.Id)).ToList());
+            shuffledQuestions
+                .Select(q => ToTakeQuestion(q, attempt.Id) with { AnswerPhotos = photos[q.Id].ToList() })
+                .ToList());
     }
 
     private TakeQuestionDto ToTakeQuestion(ExamQuestion q, Guid attemptId)
@@ -256,31 +271,26 @@ public sealed class ExamAttemptService(
             ?? throw new NotFoundException(nameof(Exam), examId);
 
         var student = await RequireEnrolledStudentAsync(exam, ct);
-
-        // Retakes mean several attempts can exist; only the latest can be in progress.
-        var attempt = await attempts.Query()
-            .Include(a => a.Answers)
-            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
-            .OrderByDescending(a => a.StartedAtUtc)
-            .FirstOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Attempt", examId);
-        if (attempt.Status != AttemptStatus.InProgress)
-            throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
-
+        var attempt = await RequireOpenAttemptAsync(exam, student, ct);
         var now = clock.UtcNow;
-        // Small grace window over the duration so a slow network doesn't void an honest submit.
-        if (now > Deadline(exam, attempt).AddMinutes(2))
-            throw new ForbiddenAccessException(ValidationMessages.L("The time for this exam has run out.", "انتهى وقت هذا الامتحان."));
+
+        // A photo is an answer in itself: a question the student only photographed still gets
+        // its answer row, so the teacher finds it waiting in the review.
+        var photographed = await answerPhotos.QuestionsWithPhotosAsync(attempt.Id, ct);
+        var answered = request.Answers.Select(a => a.QuestionId).ToHashSet();
+        var items = request.Answers.Concat(photographed
+            .Where(questionId => !answered.Contains(questionId))
+            .Select(questionId => new SubmitAnswerItem(questionId, null, null)));
 
         var questionsById = exam.Questions.ToDictionary(q => q.Id);
         var autoTotal = 0m;
         var pendingManual = 0;
-        foreach (var item in request.Answers)
+        foreach (var item in items)
         {
             if (!questionsById.TryGetValue(item.QuestionId, out var question))
                 continue; // ignore answers to unknown questions
 
-            var (isCorrect, points, answerData) = AutoGrade(question, item);
+            var (isCorrect, points, answerData) = AutoGrade(question, item, photographed.Contains(question.Id));
             if (points is null) pendingManual++;
             else autoTotal += points.Value;
 
@@ -312,6 +322,67 @@ public sealed class ExamAttemptService(
         return new AttemptResultDto(
             attempt.Id, attempt.Status, attempt.TotalScore,
             exam.Questions.Sum(q => q.Points), pendingManual > 0);
+    }
+
+    public async Task<AnswerPhotoDto> AddAnswerPhotoAsync(
+        Guid examId, Guid questionId, FileUpload upload, CancellationToken ct = default)
+    {
+        var exam = await exams.Query()
+            .Include(e => e.Questions)
+            .FirstOrDefaultAsync(e => e.Id == examId, ct)
+            ?? throw new NotFoundException(nameof(Exam), examId);
+        var student = await RequireEnrolledStudentAsync(exam, ct);
+        var attempt = await RequireOpenAttemptAsync(exam, student, ct);
+
+        var question = exam.Questions.FirstOrDefault(q => q.Id == questionId)
+            ?? throw new NotFoundException(nameof(ExamQuestion), questionId);
+        if (!AcceptsPhotos(question.QuestionType))
+            throw new ConflictException(ValidationMessages.L(
+                "This question cannot be answered with a photo.",
+                "لا يمكن الإجابة عن هذا السؤال بصورة."));
+
+        return await answerPhotos.AddAsync(
+            exam.TenantId, student.Id, AnswerPhotoOwner.ExamAnswer(attempt.Id, question.Id),
+            upload, AnswerPhotoStore.MaxPerExamAnswer, ct);
+    }
+
+    public async Task RemoveAnswerPhotoAsync(Guid examId, Guid photoId, CancellationToken ct = default)
+    {
+        var exam = await exams.GetByIdAsync(examId, ct)
+            ?? throw new NotFoundException(nameof(Exam), examId);
+        var student = await RequireEnrolledStudentAsync(exam, ct);
+        var attempt = await RequireOpenAttemptAsync(exam, student, ct);
+
+        // Scoped to this open attempt: a submitted answer's photos can no longer be taken back.
+        var photo = await answerPhotos.FindInAttemptAsync(photoId, attempt.Id, student.Id, ct)
+            ?? throw new NotFoundException(nameof(AnswerPhoto), photoId);
+        await answerPhotos.RemoveAsync(photo, ct);
+    }
+
+    /// <summary>The written kinds, where working on paper is a natural answer. The objective
+    /// kinds are marked by the machine and have nothing a photo could add.</summary>
+    private static bool AcceptsPhotos(QuestionType type) =>
+        type is QuestionType.ShortAnswer or QuestionType.Essay or QuestionType.Drawing;
+
+    /// <summary>The student's attempt, still in progress and inside its time — the one state in
+    /// which answers (and their photos) may change.</summary>
+    private async Task<ExamAttempt> RequireOpenAttemptAsync(Exam exam, Student student, CancellationToken ct)
+    {
+        // Retakes mean several attempts can exist; only the latest can be in progress.
+        var attempt = await attempts.Query()
+            .Include(a => a.Answers)
+            .Where(a => a.ExamId == exam.Id && a.StudentId == student.Id)
+            .OrderByDescending(a => a.StartedAtUtc)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Attempt", exam.Id);
+        if (attempt.Status != AttemptStatus.InProgress)
+            throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
+
+        // Small grace window over the duration so a slow network doesn't void an honest submit.
+        if (clock.UtcNow > Deadline(exam, attempt).AddMinutes(2))
+            throw new ForbiddenAccessException(ValidationMessages.L("The time for this exam has run out.", "انتهى وقت هذا الامتحان."));
+
+        return attempt;
     }
 
     public async Task<ExamResultsDto> GetResultsAsync(Guid examId, CancellationToken ct = default)
@@ -360,7 +431,7 @@ public sealed class ExamAttemptService(
             .FirstOrDefaultAsync(a => a.Id == attemptId, ct)
             ?? throw new NotFoundException("Attempt", attemptId);
 
-        return ToReview(attempt);
+        return ToReview(attempt, await answerPhotos.ForAttemptAsync(attempt.Id, ct));
     }
 
     public async Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default)
@@ -445,12 +516,15 @@ public sealed class ExamAttemptService(
                 attempt.StudentId, attempt.Exam.Title, attempt.TotalScore ?? 0,
                 attempt.Exam.Questions.Sum(q => q.Points), isUpdate: change == GradeChange.Revised, ct: ct);
 
-        return ToReview(attempt);
+        return ToReview(attempt, await answerPhotos.ForAttemptAsync(attempt.Id, ct));
     }
 
     /// <summary>Scores one answer. Null points = awaits manual grading. <c>Data</c> is the
-    /// canonical JSON of a structured answer (see <see cref="ExamAnswer.AnswerData"/>).</summary>
-    private static (bool? IsCorrect, decimal? Points, string? Data) AutoGrade(ExamQuestion question, SubmitAnswerItem answer)
+    /// canonical JSON of a structured answer (see <see cref="ExamAnswer.AnswerData"/>).
+    /// <paramref name="hasPhotos"/>: the student attached photos — nothing here can read those,
+    /// so an answer the machine would otherwise mark wrong waits for the teacher instead.</summary>
+    private static (bool? IsCorrect, decimal? Points, string? Data) AutoGrade(
+        ExamQuestion question, SubmitAnswerItem answer, bool hasPhotos)
     {
         switch (question.QuestionType)
         {
@@ -467,6 +541,7 @@ public sealed class ExamAttemptService(
 
             case QuestionType.ShortAnswer when !string.IsNullOrWhiteSpace(question.CorrectAnswer):
                 var match = AnswerMatcher.Matches(question.CorrectAnswer, answer.AnswerText);
+                if (!match && hasPhotos) return (null, null, null);
                 return (match, match ? question.Points : 0, null);
 
             case QuestionType.Ordering:
@@ -478,10 +553,10 @@ public sealed class ExamAttemptService(
                 return (labeling.IsCorrect, labeling.Points, labeling.Data);
 
             case QuestionType.Drawing:
-                // A real sketch waits for the teacher; an empty or unreadable one has nothing to grade.
-                return StructuredAnswers.IsValidSketch(answer.Sketch)
-                    ? (null, null, answer.Sketch)
-                    : (false, 0, null);
+                // A real sketch waits for the teacher — and so does a drawing made on paper and
+                // photographed; with neither there is nothing to grade.
+                if (StructuredAnswers.IsValidSketch(answer.Sketch)) return (null, null, answer.Sketch);
+                return hasPhotos ? (null, null, null) : (false, 0, null);
 
             default:
                 // Essay (and short answers without an expected value) await manual grading.
@@ -524,7 +599,7 @@ public sealed class ExamAttemptService(
         return student;
     }
 
-    private AttemptReviewDto ToReview(ExamAttempt attempt) => new(
+    private AttemptReviewDto ToReview(ExamAttempt attempt, ILookup<Guid, AnswerPhotoDto> photos) => new(
         new AttemptSummaryDto(
             attempt.Id, attempt.StudentId, attempt.Student!.FullName, attempt.Student.FullNameAr,
             attempt.StartedAtUtc, attempt.SubmittedAtUtc, attempt.Status, attempt.TotalScore,
@@ -539,7 +614,8 @@ public sealed class ExamAttemptService(
                 a.Question.Images.OrderBy(i => i.SortOrder)
                     .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList(),
                 a.GradedBy, a.AiSuggestedPoints, a.AiFeedback,
-                a.AnswerData, StructuredAnswers.ReviewRows(a.Question, a.AnswerData)))
+                a.AnswerData, StructuredAnswers.ReviewRows(a.Question, a.AnswerData),
+                photos[a.ExamQuestionId].ToList()))
             .ToList());
 
     /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the

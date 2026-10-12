@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   AiGradingResult,
   AiHistoryItem,
+  AnswerPhoto,
   AssessmentStatus,
   Assignment,
   AssignmentListItem,
@@ -729,6 +730,17 @@ export class ExamsApi {
   reviewMyAttempt(examId: string): Observable<AttemptReview> {
     return this.http.get<AttemptReview>(`${this.base}/${examId}/my-review`);
   }
+
+  /** Attaches a photo to the student's answer to one question of their open attempt. */
+  uploadAnswerPhoto(examId: string, questionId: string, file: File): Observable<AnswerPhoto> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<AnswerPhoto>(`${this.base}/${examId}/questions/${questionId}/answer-photos`, form);
+  }
+
+  removeAnswerPhoto(examId: string, photoId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/${examId}/answer-photos/${photoId}`);
+  }
 }
 
 @Injectable({ providedIn: 'root' })
@@ -890,8 +902,20 @@ export class StudentPortalApi {
     return this.http.get<StudentGradeSummary>(`${this.base}/grades`);
   }
 
-  submitAssignment(assignmentId: string, textAnswer: string): Observable<void> {
+  /** The text may be null when the answer is the photos attached beforehand. */
+  submitAssignment(assignmentId: string, textAnswer: string | null): Observable<void> {
     return this.http.post<void>(`${environment.apiUrl}/assignments/${assignmentId}/submit`, { textAnswer });
+  }
+
+  /** Attaches a photo of written homework to the student's answer (before or after submitting). */
+  uploadAssignmentPhoto(assignmentId: string, file: File): Observable<AnswerPhoto> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<AnswerPhoto>(`${environment.apiUrl}/assignments/${assignmentId}/answer-photos`, form);
+  }
+
+  removeAssignmentPhoto(assignmentId: string, photoId: string): Observable<void> {
+    return this.http.delete<void>(`${environment.apiUrl}/assignments/${assignmentId}/answer-photos/${photoId}`);
   }
 }
 

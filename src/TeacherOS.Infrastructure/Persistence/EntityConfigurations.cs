@@ -546,6 +546,23 @@ public class ExamAnswerConfiguration : IEntityTypeConfiguration<ExamAnswer>
     }
 }
 
+public class AnswerPhotoConfiguration : IEntityTypeConfiguration<AnswerPhoto>
+{
+    public void Configure(EntityTypeBuilder<AnswerPhoto> b)
+    {
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.ExamAttemptId, x.ExamQuestionId });
+        b.HasIndex(x => new { x.AssignmentId, x.StudentId });
+        // Rows follow their attempt, like its answers do; the other parents are never hard-deleted
+        // while photos exist (and a second cascade path would be rejected by SQL Server anyway).
+        b.HasOne<ExamAttempt>().WithMany().HasForeignKey(x => x.ExamAttemptId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<ExamQuestion>().WithMany().HasForeignKey(x => x.ExamQuestionId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Assignment>().WithMany().HasForeignKey(x => x.AssignmentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public class PaymentPlanConfiguration : IEntityTypeConfiguration<PaymentPlan>
 {
     public void Configure(EntityTypeBuilder<PaymentPlan> b)

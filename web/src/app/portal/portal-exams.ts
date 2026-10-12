@@ -3,12 +3,15 @@ import { Component, OnDestroy, effect, inject, input, signal } from '@angular/co
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { ExamsApi, StudentPortalApi, mediaUrl } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
 import {
-  ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam, SubmitAnswer, TakeOption, TakeQuestion,
+  AnswerPhoto, ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam, QuestionType, SubmitAnswer, TakeOption,
+  TakeQuestion,
 } from '../core/models';
+import { AnswerPhotos } from '../features/science/answer-photos';
 import { MathText } from '../features/science/math-text';
 import { OrderList } from '../features/science/order-list';
 import { BoardPin, PinBoard } from '../features/science/pin-board';
@@ -16,6 +19,11 @@ import { ScienceInput } from '../features/science/science-input';
 import { SketchPad } from '../features/science/sketch-pad';
 import { SketchScene, emptyScene } from '../features/science/sketch-model';
 import { StructuredAnswer, isStructured } from '../features/science/structured-answer';
+
+/** The written kinds, which can also be answered on paper and photographed (mirrors the backend). */
+const PHOTO_ANSWER_TYPES: QuestionType[] = ['ShortAnswer', 'Essay', 'Drawing'];
+const MAX_ANSWER_PHOTOS = 4; // mirrors AnswerPhotoStore.MaxPerExamAnswer
+const NO_PHOTOS: AnswerPhoto[] = [];
 
 @Component({
   selector: 'app-portal-exams',
@@ -107,7 +115,7 @@ export class PortalExamsPage {
 
 @Component({
   selector: 'app-portal-exam-review',
-  imports: [RouterLink, TPipe, MathText, StructuredAnswer],
+  imports: [RouterLink, TPipe, MathText, StructuredAnswer, AnswerPhotos],
   template: `
     <div class="page-head">
       <h1>{{ 'exams.reviewTitle' | t }}</h1>
@@ -141,10 +149,13 @@ export class PortalExamsPage {
             <app-structured-answer [answer]="answer" />
           } @else {
             <p><span class="muted">{{ 'sportal.yourAnswer' | t }}:</span>
-              <app-math-text [text]="answer.selectedOptionText ?? answer.answerText ?? '—'" /></p>
-            @if (answer.correctAnswer) {
-              <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> <app-math-text [text]="answer.correctAnswer" /></p>
-            }
+              <app-math-text [text]="answer.selectedOptionText ?? answer.answerText ?? (answer.answerPhotos?.length ? '' : '—')" /></p>
+          }
+          @if (answer.answerPhotos?.length) {
+            <app-answer-photos class="answer-photos" [photos]="answer.answerPhotos!" />
+          }
+          @if (!isStructured(answer.questionType) && answer.correctAnswer) {
+            <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> <app-math-text [text]="answer.correctAnswer" /></p>
           }
           @if (answer.teacherComment) {
             <p><span class="muted">{{ 'sportal.teacherFeedback' | t }}:</span> {{ answer.teacherComment }}</p>
@@ -164,6 +175,7 @@ export class PortalExamsPage {
     .review-answer.incorrect { border-inline-start-color: var(--danger); }
     .answer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
     .review-answer p { margin: 0.55rem 0 0; white-space: pre-wrap; }
+    .answer-photos { margin-top: 0.55rem; }
     .q-images { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.55rem; }
     .q-image { display: block; max-height: 220px; max-width: 100%; object-fit: contain;
                border: 1px solid var(--line); border-radius: 8px; }
@@ -196,7 +208,7 @@ export class PortalExamReviewPage {
 
 @Component({
   selector: 'app-portal-exam-take',
-  imports: [FormsModule, RouterLink, TPipe, MathText, ScienceInput, OrderList, PinBoard, SketchPad],
+  imports: [FormsModule, RouterLink, TPipe, MathText, ScienceInput, OrderList, PinBoard, SketchPad, AnswerPhotos],
   template: `
     @if (result(); as r) {
       <div class="card done-card">
@@ -306,11 +318,22 @@ export class PortalExamReviewPage {
                               [imageUrl]="question.images[0] ? mediaUrl(question.images[0].url) : null" />
             }
           }
+
+          @if (takesPhotos(question)) {
+            <p class="muted small">
+              {{ (question.questionType === 'Drawing' ? 'sportal.photoDrawingHint' : 'sportal.photoAnswerHint') | t }}
+            </p>
+            <app-answer-photos [editable]="true" [max]="maxPhotos" [allowDrawing]="question.questionType !== 'Drawing'"
+                               [photos]="photosOf(question)" (photosChange)="photos[question.id] = $event"
+                               [uploader]="uploaderFor(question)" [remover]="removePhoto"
+                               (busyChange)="uploads.set(uploads() + ($event ? 1 : -1))" />
+          }
         </div>
       }
 
       <div class="submit-row">
-        <button class="btn" [disabled]="busy()" (click)="submit()">{{ 'sportal.submitExam' | t }}</button>
+        <!-- Held while a photo is still going up, so submitting never leaves it behind. -->
+        <button class="btn" [disabled]="busy() || uploads() > 0" (click)="submit()">{{ 'sportal.submitExam' | t }}</button>
       </div>
     } @else {
       <p class="muted">{{ 'common.loading' | t }}</p>
@@ -363,6 +386,14 @@ export class PortalExamTakePage implements OnDestroy {
   /** Drawing: the sketch per question. */
   protected sketches: Record<string, SketchScene> = {};
   private readonly blankSketches: Record<string, SketchScene> = {};
+  /** Photos attached to written answers, per question. Unlike the rest they are already on the
+   *  server (uploaded as they are picked), so they are not part of the submit payload. */
+  protected photos: Record<string, AnswerPhoto[]> = {};
+  protected readonly maxPhotos = MAX_ANSWER_PHOTOS;
+  /** Photo uploads / removals still in flight. */
+  protected readonly uploads = signal(0);
+  private readonly uploaders: Record<string, (file: File) => Observable<AnswerPhoto>> = {};
+  protected readonly removePhoto = (photo: AnswerPhoto) => this.api.removeAnswerPhoto(this.id(), photo.id);
 
   private timer?: ReturnType<typeof setInterval>;
 
@@ -440,6 +471,20 @@ export class PortalExamTakePage implements OnDestroy {
     if (!pin) return;
     this.activePin[question.id] = pin.id;
     document.getElementById('pin-' + pin.id)?.focus();
+  }
+
+  protected takesPhotos(question: TakeQuestion): boolean {
+    return PHOTO_ANSWER_TYPES.includes(question.questionType);
+  }
+
+  /** What is attached now: this session's list, else what the attempt came back with on (re)load. */
+  protected photosOf(question: TakeQuestion): AnswerPhoto[] {
+    return this.photos[question.id] ?? question.answerPhotos ?? NO_PHOTOS;
+  }
+
+  /** One stable upload function per question (it is an input of the photo strip). */
+  protected uploaderFor(question: TakeQuestion): (file: File) => Observable<AnswerPhoto> {
+    return (this.uploaders[question.id] ??= (file) => this.api.uploadAnswerPhoto(this.id(), question.id, file));
   }
 
   /** One stable blank scene per question, so an untouched pad is not re-created every render. */

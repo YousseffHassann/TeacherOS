@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -26,7 +27,8 @@ public sealed record AssignmentDto(
     Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
     string Title, string? Instructions, DateTime? DueDateUtc, decimal MaxScore, AssessmentStatus Status);
 
-public sealed record SubmitAssignmentRequest(string TextAnswer);
+/// <param name="TextAnswer">May be blank when the student answered with photos instead.</param>
+public sealed record SubmitAssignmentRequest(string? TextAnswer);
 
 public sealed record GradeSubmissionRequest(decimal Score, string? Feedback);
 
@@ -34,7 +36,9 @@ public sealed record GradeSubmissionRequest(decimal Score, string? Feedback);
 public sealed record SubmissionRosterEntry(
     Guid StudentId, string StudentName, string? StudentNameAr, Guid? SubmissionId,
     DateTime? SubmittedAtUtc, SubmissionStatus? Status, string? TextAnswer,
-    decimal? Score, string? Feedback);
+    decimal? Score, string? Feedback,
+    /// <summary>Photos handed in with the answer; empty until the student has submitted.</summary>
+    IReadOnlyList<AnswerPhotoDto> AnswerPhotos);
 
 public interface IAssignmentService
 {
@@ -46,8 +50,14 @@ public interface IAssignmentService
     Task<IReadOnlyList<SubmissionRosterEntry>> GetSubmissionsAsync(Guid assignmentId, CancellationToken ct = default);
     Task GradeAsync(Guid assignmentId, Guid studentId, GradeSubmissionRequest request, CancellationToken ct = default);
 
-    /// <summary>Student endpoint: submit (or resubmit before grading) a text answer.</summary>
+    /// <summary>Student endpoint: submit (or resubmit before grading) an answer — text, photos
+    /// attached beforehand, or both.</summary>
     Task SubmitAsync(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct = default);
+
+    /// <summary>Student: attach a photo (a page of written homework) to their answer. Allowed
+    /// before submitting and until the submission is graded.</summary>
+    Task<AnswerPhotoDto> AddAnswerPhotoAsync(Guid assignmentId, FileUpload upload, CancellationToken ct = default);
+    Task RemoveAnswerPhotoAsync(Guid assignmentId, Guid photoId, CancellationToken ct = default);
 }
 
 public sealed class AssignmentService(
@@ -56,6 +66,7 @@ public sealed class AssignmentService(
     IRepository<Course> courses,
     IRepository<GroupStudent> enrollments,
     IRepository<Student> students,
+    AnswerPhotoStore answerPhotos,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
@@ -147,11 +158,13 @@ public sealed class AssignmentService(
         var submitted = await submissions.Query()
             .Where(s => s.AssignmentId == assignmentId)
             .ToDictionaryAsync(s => s.StudentId, ct);
+        var photos = await answerPhotos.ForAssignmentAsync(assignmentId, ct);
 
+        // Photos of a student who has not submitted are still a draft — theirs alone.
         return targeted.Select(s => submitted.TryGetValue(s.Id, out var sub)
                 ? new SubmissionRosterEntry(s.Id, s.Name, s.NameAr, sub.Id, sub.SubmittedAtUtc, sub.Status,
-                    sub.TextAnswer, sub.Score, sub.Feedback)
-                : new SubmissionRosterEntry(s.Id, s.Name, s.NameAr, null, null, null, null, null, null))
+                    sub.TextAnswer, sub.Score, sub.Feedback, photos[s.Id].ToList())
+                : new SubmissionRosterEntry(s.Id, s.Name, s.NameAr, null, null, null, null, null, null, []))
             .ToList();
     }
 
@@ -175,9 +188,62 @@ public sealed class AssignmentService(
 
     public async Task SubmitAsync(Guid assignmentId, SubmitAssignmentRequest request, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(request.TextAnswer))
+        var (assignment, student, existing) = await RequireOpenHomeworkAsync(assignmentId, ct);
+
+        // Photos are an answer too: only a submission with neither text nor photos is empty.
+        var text = string.IsNullOrWhiteSpace(request.TextAnswer) ? null : request.TextAnswer;
+        if (text is null && !await answerPhotos.AnyForHomeworkAsync(assignmentId, student.Id, ct))
             throw new ConflictException(ValidationMessages.L("The answer must not be empty.", "الإجابة لا يمكن أن تكون فارغة."));
 
+        var now = clock.UtcNow;
+        var status = assignment.DueDateUtc is { } due && now > due
+            ? SubmissionStatus.Late
+            : SubmissionStatus.Submitted;
+
+        if (existing is not null)
+        {
+            existing.TextAnswer = text;
+            existing.SubmittedAtUtc = now;
+            existing.Status = status;
+        }
+        else
+        {
+            await submissions.AddAsync(new AssignmentSubmission
+            {
+                AssignmentId = assignmentId,
+                StudentId = student.Id,
+                TextAnswer = text,
+                SubmittedAtUtc = now,
+                Status = status
+            }, ct);
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<AnswerPhotoDto> AddAnswerPhotoAsync(Guid assignmentId, FileUpload upload, CancellationToken ct = default)
+    {
+        var (assignment, student, _) = await RequireOpenHomeworkAsync(assignmentId, ct);
+        return await answerPhotos.AddAsync(
+            assignment.TenantId, student.Id, AnswerPhotoOwner.Homework(assignmentId),
+            upload, AnswerPhotoStore.MaxPerAssignment, ct);
+    }
+
+    public async Task RemoveAnswerPhotoAsync(Guid assignmentId, Guid photoId, CancellationToken ct = default)
+    {
+        var (_, student, _) = await RequireOpenHomeworkAsync(assignmentId, ct);
+        var photo = await answerPhotos.FindInHomeworkAsync(photoId, assignmentId, student.Id, ct)
+            ?? throw new NotFoundException(nameof(AnswerPhoto), photoId);
+        await answerPhotos.RemoveAsync(photo, ct);
+    }
+
+    /// <summary>
+    /// The signed-in student working on a homework they may still change: the assignment is
+    /// published, they are in its group, and their submission (if any) has not been graded.
+    /// Submitting and editing the answer's photos share this one gate.
+    /// </summary>
+    private async Task<(Assignment Assignment, Student Student, AssignmentSubmission? Submission)> RequireOpenHomeworkAsync(
+        Guid assignmentId, CancellationToken ct)
+    {
         var assignment = await assignments.GetByIdAsync(assignmentId, ct)
             ?? throw new NotFoundException(nameof(Assignment), assignmentId);
         if (assignment.Status != AssessmentStatus.Published)
@@ -191,33 +257,12 @@ public sealed class AssignmentService(
         if (!targeted)
             throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this assignment's group.", "أنت غير مسجّل في مجموعة هذا الواجب."));
 
-        var now = clock.UtcNow;
-        var status = assignment.DueDateUtc is { } due && now > due
-            ? SubmissionStatus.Late
-            : SubmissionStatus.Submitted;
-
-        var existing = await submissions.Query()
+        var submission = await submissions.Query()
             .FirstOrDefaultAsync(s => s.AssignmentId == assignmentId && s.StudentId == student.Id, ct);
-        if (existing is not null)
-        {
-            if (existing.Score is not null)
-                throw new ConflictException(ValidationMessages.L("This submission has already been graded.", "تم تصحيح هذا التسليم بالفعل."));
-            existing.TextAnswer = request.TextAnswer;
-            existing.SubmittedAtUtc = now;
-            existing.Status = status;
-        }
-        else
-        {
-            await submissions.AddAsync(new AssignmentSubmission
-            {
-                AssignmentId = assignmentId,
-                StudentId = student.Id,
-                TextAnswer = request.TextAnswer,
-                SubmittedAtUtc = now,
-                Status = status
-            }, ct);
-        }
-        await unitOfWork.SaveChangesAsync(ct);
+        if (submission?.Score is not null)
+            throw new ConflictException(ValidationMessages.L("This submission has already been graded.", "تم تصحيح هذا التسليم بالفعل."));
+
+        return (assignment, student, submission);
     }
 
     /// <summary>Students targeted by an assignment: the group's active roster, or the whole course.</summary>

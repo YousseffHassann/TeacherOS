@@ -215,6 +215,17 @@ public sealed class FakeFileStorage : IFileStorage
     }
 }
 
+/// <summary>Uploads for the answer-photo tests: just enough bytes to pass the signature check.</summary>
+public static class TestPhotos
+{
+    private static readonly byte[] JpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+
+    public static TeacherOS.Application.Lessons.FileUpload Jpeg(string fileName = "page.jpg") => Upload(JpegBytes, fileName);
+
+    public static TeacherOS.Application.Lessons.FileUpload Upload(byte[] bytes, string fileName) =>
+        new(new MemoryStream(bytes), fileName, null, bytes.Length);
+}
+
 /// <summary>Deterministic stream tokens: "tok-{resourceId:N}" validates only for that resource.</summary>
 public sealed class FakeStreamTokenService : IStreamTokenService
 {
@@ -333,6 +344,12 @@ public sealed class TestDb : IDisposable
 
     public IRepository<TEntity> Repo<TEntity>() where TEntity : BaseEntity => new Repository<TEntity>(Context);
     public IUnitOfWork UnitOfWork => new UnitOfWork(Context);
+
+    /// <summary>The answer-photo store over this database, issuing URLs for <paramref name="user"/>.
+    /// Pass a <paramref name="storage"/> to inspect the stored files.</summary>
+    public TeacherOS.Application.Assessments.AnswerPhotoStore AnswerPhotos(ICurrentUser user, FakeFileStorage? storage = null) => new(
+        Repo<TeacherOS.Domain.Assessments.AnswerPhoto>(), storage ?? new FakeFileStorage(), new FakeStreamTokenService(),
+        user, UnitOfWork, Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions()));
 
     public void Dispose() => Context.Dispose();
 }

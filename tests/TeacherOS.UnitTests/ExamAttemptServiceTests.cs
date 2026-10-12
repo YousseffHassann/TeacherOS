@@ -16,7 +16,9 @@ public class ExamAttemptServiceTests : IDisposable
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
     private readonly FakeNotificationService _notifications = new();
+    private readonly FakeFileStorage _files = new();
     private readonly ExamAttemptService _service;
+    private readonly AnswerPhotoStore _photos;
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Student _student;
     private readonly Exam _exam;
@@ -78,13 +80,15 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
+        var studentUser = new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] };
         var lessonGates = new LessonGateService(
             _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
+        _photos = _db.AnswerPhotos(studentUser, _files);
         _service = new ExamAttemptService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.Repo<ExamAnswer>(),
-            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
-            new FakeCurrentUser { TenantId = _tenantId, UserId = user.Id, Roles = [RoleNames.Student] },
+            _db.Repo<Student>(), _db.Repo<GroupStudent>(), _photos, _db.UnitOfWork,
+            studentUser,
             new FakeStreamTokenService(),
             lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
     }
@@ -602,6 +606,153 @@ public class ExamAttemptServiceTests : IDisposable
         Assert.Equal(1, mcqStat.Correct);
         var tfStat = results.QuestionStats.Single(s => s.QuestionId == _trueFalse.Id);
         Assert.Equal(0, tfStat.Correct);
+    }
+
+    // --- Photo answers ---
+
+    [Fact]
+    public async Task AnswerPhoto_SurvivesAResume_AndAPhotoAloneIsAnAnswerForTheTeacher()
+    {
+        await _service.StartAsync(_exam.Id);
+        var photo = await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg("Working.JPG"));
+
+        // Tokened url on the answer-photo stream route — never a storage path.
+        Assert.Equal(
+            $"/api/v1/answer-photos/{photo.Id}/stream?token={FakeStreamTokenService.TokenFor(photo.Id)}", photo.Url);
+        Assert.StartsWith("answer-photos/", Assert.Single(_files.Files).Key);
+
+        var resumed = await _service.StartAsync(_exam.Id);
+        Assert.Equal(photo.Id, Assert.Single(resumed.Questions.Single(q => q.Id == _essay.Id).AnswerPhotos!).Id);
+        Assert.Empty(resumed.Questions.Single(q => q.Id == _shortAnswer.Id).AnswerPhotos!);
+
+        // Nothing typed at all: the photographed question still gets its answer row.
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([]));
+
+        Assert.Equal(AttemptStatus.Submitted, result.Status);
+        Assert.True(result.PendingManualGrading);
+        var review = await _service.GetAttemptAsync(result.AttemptId);
+        var essay = Assert.Single(review.Answers);
+        Assert.Equal(_essay.Id, essay.QuestionId);
+        Assert.Null(essay.AwardedPoints);
+        Assert.Equal(photo.Id, Assert.Single(essay.AnswerPhotos!).Id);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_OnShortAnswer_KeepsAWrongTextForTheTeacher()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.AddAnswerPhotoAsync(_exam.Id, _shortAnswer.Id, TestPhotos.Jpeg());
+
+        // "Joule" alone would be marked wrong; with working attached, a person decides.
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_shortAnswer.Id, "Joule", null)]));
+
+        Assert.Equal(AttemptStatus.Submitted, result.Status);
+        Assert.True(result.PendingManualGrading);
+        var answer = Assert.Single((await _service.GetAttemptAsync(result.AttemptId)).Answers);
+        Assert.Null(answer.IsCorrect);
+        Assert.Null(answer.AwardedPoints);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_OnShortAnswer_ARightTextStillScoresAtOnce()
+    {
+        await _service.StartAsync(_exam.Id);
+        await _service.AddAnswerPhotoAsync(_exam.Id, _shortAnswer.Id, TestPhotos.Jpeg());
+
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_shortAnswer.Id, "newton", null)]));
+
+        Assert.Equal(AttemptStatus.Graded, result.Status);
+        Assert.Equal(2m, result.TotalScore);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_IsRefused_ForObjectiveQuestions_NonImages_AndPastTheLimit()
+    {
+        await _service.StartAsync(_exam.Id);
+
+        // The machine marks a choice; a photo has nothing to add to it.
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _mcq.Id, TestPhotos.Jpeg()));
+        // The extension must be an image type, and the bytes must really be that image.
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg("working.pdf")));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Upload("<script>"u8.ToArray(), "page.jpg")));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id,
+                TestPhotos.Upload(new byte[AnswerPhotoStore.MaxPhotoBytes + 1], "huge.jpg")));
+        Assert.Empty(_files.Files);
+
+        for (var i = 0; i < AnswerPhotoStore.MaxPerExamAnswer; i++)
+            await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg());
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg()));
+        Assert.Equal(AnswerPhotoStore.MaxPerExamAnswer, _files.Files.Count);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_Remove_DeletesTheFile_ButNeverAnotherStudentsPhoto()
+    {
+        await _service.StartAsync(_exam.Id);
+        var mine = await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg());
+        var storedPath = Assert.Single(_files.Files).Key;
+
+        var other = new Student { TenantId = _tenantId, FirstName = "Mona", LastName = "S", EnrollmentDateUtc = _clock.UtcNow };
+        var othersAttempt = new ExamAttempt { TenantId = _tenantId, ExamId = _exam.Id, StudentId = other.Id, StartedAtUtc = _clock.UtcNow };
+        var othersPhoto = new AnswerPhoto
+        {
+            TenantId = _tenantId, StudentId = other.Id, ExamAttemptId = othersAttempt.Id, ExamQuestionId = _essay.Id,
+            StoragePath = "answer-photos/mona.jpg", SortOrder = 1
+        };
+        _db.Context.AddRange(other, othersAttempt, othersPhoto);
+        _db.Context.SaveChanges();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.RemoveAnswerPhotoAsync(_exam.Id, othersPhoto.Id));
+
+        await _service.RemoveAnswerPhotoAsync(_exam.Id, mine.Id);
+
+        Assert.Equal([storedPath], _files.Deleted);
+        var resumed = await _service.StartAsync(_exam.Id);
+        Assert.Empty(resumed.Questions.Single(q => q.Id == _essay.Id).AnswerPhotos!);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_IsFrozenOnceTheAttemptIsSubmitted()
+    {
+        await _service.StartAsync(_exam.Id);
+        var photo = await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg());
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([]));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg()));
+        await Assert.ThrowsAsync<ConflictException>(() => _service.RemoveAnswerPhotoAsync(_exam.Id, photo.Id));
+        Assert.Single(_files.Files);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_IsRefusedAfterTheTimeRunsOut()
+    {
+        await _service.StartAsync(_exam.Id);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(_exam.DurationMinutes + 3); // past the grace window
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg()));
+        Assert.Empty(_files.Files);
+    }
+
+    [Fact]
+    public async Task AnswerPhoto_Stream_NeedsThePhotosOwnToken()
+    {
+        await _service.StartAsync(_exam.Id);
+        var photo = await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg("Working.JPG"));
+
+        var stream = await _photos.OpenStreamAsync(photo.Id, FakeStreamTokenService.TokenFor(photo.Id));
+
+        Assert.Equal("image/jpeg", stream.ContentType); // from the stored extension, not the client
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
+            _photos.OpenStreamAsync(photo.Id, FakeStreamTokenService.TokenFor(Guid.NewGuid())));
     }
 
     public void Dispose() => _db.Dispose();

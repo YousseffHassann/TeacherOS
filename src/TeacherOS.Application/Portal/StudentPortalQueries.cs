@@ -33,7 +33,9 @@ public sealed record MyAssignmentDto(
     Guid Id, string Title, string CourseTitle, string? Instructions,
     DateTime? DueDateUtc, decimal MaxScore,
     string MyStatus, // Missing | Submitted | Late | Graded
-    decimal? Score, string? Feedback, string? MyAnswer);
+    decimal? Score, string? Feedback, string? MyAnswer,
+    // Photos attached to the answer — including ones uploaded but not submitted yet.
+    IReadOnlyList<AnswerPhotoDto> MyPhotos);
 
 public sealed record MyExamDto(
     Guid Id, string Title, string CourseTitle, int DurationMinutes,
@@ -80,6 +82,7 @@ public sealed class StudentPortalQueries(
     IRepository<LessonResourceWatch> resourceWatches,
     IRepository<Assignment> assignments,
     IRepository<AssignmentSubmission> submissions,
+    AnswerPhotoStore answerPhotos,
     IRepository<Exam> exams,
     IRepository<ExamAttempt> attempts,
     IAttendanceService attendanceService,
@@ -293,6 +296,7 @@ public sealed class StudentPortalQueries(
         var mySubmissions = await submissions.Query()
             .Where(s => s.StudentId == student.Id)
             .ToDictionaryAsync(s => s.AssignmentId, ct);
+        var myPhotos = await answerPhotos.ForStudentHomeworkAsync(student.Id, ct);
 
         return list.Select(a =>
         {
@@ -303,7 +307,8 @@ public sealed class StudentPortalQueries(
                 : "Submitted";
             return new MyAssignmentDto(
                 a.Id, a.Title, a.CourseTitle, a.Instructions, a.DueDateUtc, a.MaxScore,
-                status, sub?.Score, sub?.Score is not null ? sub.Feedback : null, sub?.TextAnswer);
+                status, sub?.Score, sub?.Score is not null ? sub.Feedback : null, sub?.TextAnswer,
+                myPhotos[a.Id].ToList());
         }).ToList();
     }
 

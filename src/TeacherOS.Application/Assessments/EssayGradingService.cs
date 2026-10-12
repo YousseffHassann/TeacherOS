@@ -47,10 +47,14 @@ public interface IEssayGradingService
 /// once — but the answer is stamped <see cref="GradeSource.Ai"/> and stays flagged for the
 /// teacher's review until they save (or simply confirm) a score of their own. A teacher's score
 /// is never overwritten by a later AI pass.
+///
+/// An answer the student photographed is left to the teacher altogether: the model only sees
+/// text, so it would score the handwritten part as missing.
 /// </summary>
 public sealed class EssayGradingService(
     IRepository<Exam> exams,
     IRepository<ExamAttempt> attempts,
+    AnswerPhotoStore answerPhotos,
     IAiCompletionProvider ai,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
@@ -140,8 +144,9 @@ public sealed class EssayGradingService(
             throw new ConflictException(ValidationMessages.L(
                 "This attempt has not been submitted yet.", "لم يتم تسليم هذه المحاولة بعد."));
 
+        var photographed = await answerPhotos.QuestionsWithPhotosAsync(attempt.Id, ct);
         var targets = attempt.Answers
-            .Where(a => IsEligible(a, request))
+            .Where(a => IsEligible(a, request) && !photographed.Contains(a.ExamQuestionId))
             .OrderBy(a => a.Question!.SortOrder)
             .ToList();
         if (targets.Count == 0) return new AttemptAiGradingResult(0, 0);

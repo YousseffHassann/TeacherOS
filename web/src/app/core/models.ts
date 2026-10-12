@@ -774,6 +774,8 @@ export interface SubmissionRosterEntry {
   textAnswer: string | null;
   score: number | null;
   feedback: string | null;
+  /** Photos handed in with the answer; empty until the student has submitted. */
+  answerPhotos: AnswerPhoto[];
 }
 
 export interface ExamOption {
@@ -902,6 +904,8 @@ export interface AnswerReview {
   /** Drawing: the sketch scene JSON. (Ordering / Labeling arrive pre-marked in keyOptions.) */
   answerData: string | null;
   keyOptions: ReviewOption[] | null;
+  /** Photos the student attached to this answer (handwritten working, a drawing on paper). */
+  answerPhotos: AnswerPhoto[] | null;
 }
 
 /** One line of an Ordering / Labeling answer key, marked against the student's answer. */
@@ -958,6 +962,8 @@ export interface MyAssignment {
   score: number | null;
   feedback: string | null;
   myAnswer: string | null;
+  /** Photos attached to the answer — including ones uploaded but not submitted yet. */
+  myPhotos: AnswerPhoto[];
 }
 
 export type MyExamStatus = 'NotStarted' | 'InProgress' | 'Submitted' | 'Graded';
@@ -1008,6 +1014,8 @@ export interface TakeQuestion {
   pins: TakePin[] | null;
   wordBank: string[] | null;
   typedLabels: boolean;
+  /** Photos already attached to this answer in the attempt (they survive a reload). */
+  answerPhotos: AnswerPhoto[] | null;
 }
 
 /** One submitted answer; each question type fills the fields it uses. */
@@ -1315,6 +1323,12 @@ export interface QuestionImageInfo {
   id: string;
   caption: string | null;
   displayOrder: number;
+  url: string;
+}
+
+/** A photo a student attached to an answer; `url` is a tokened stream path (see mediaUrl). */
+export interface AnswerPhoto {
+  id: string;
   url: string;
 }
 
