@@ -71,6 +71,7 @@ interface RosterRow {
                   {{ i18n.name(row.fullName, row.fullNameAr) }}
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
                   @if (row.method === 'ExternalCode') { <span class="badge">{{ 'checkin.studentCode' | t }}</span> }
+                  @if (row.method === 'Online') { <span class="badge badge-ok">{{ 'checkin.online' | t }}</span> }
                 </td>
                 <td>{{ row.gradeLevel | gradeLevel }}</td>
                 <td class="status-cell">

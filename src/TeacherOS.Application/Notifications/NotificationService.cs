@@ -58,6 +58,9 @@ public interface INotificationService
     /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
     /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
     Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
+    /// <summary>"Your lesson is live now" to the lesson's students and their parents; called
+    /// when a teacher starts a live session.</summary>
+    Task NotifyLiveLessonStartedAsync(string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
 }
 
 public sealed class NotificationService(
@@ -311,6 +314,19 @@ public sealed class NotificationService(
             ValidationMessages.L(
                 $"We received {amount:0.##} {currencyCode}. Reference: {referenceNumber}.",
                 $"تم استلام {amount:0.##} {currencyCode}. رقم المرجع: {referenceNumber}."),
+            userIds, ct);
+    }
+
+    public async Task NotifyLiveLessonStartedAsync(
+        string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+    {
+        var userIds = await FamilyUserIdsAsync(studentIds, ct);
+        await CreateAndDispatchAsync(
+            NotificationType.LiveLesson,
+            ValidationMessages.L("🔴 Live lesson now", "🔴 حصة مباشرة الآن"),
+            ValidationMessages.L(
+                $"\"{lessonTitle}\" is live now — open the lesson to join.",
+                $"الحصة \"{lessonTitle}\" مباشرة الآن — افتح الدرس للانضمام."),
             userIds, ct);
     }
 

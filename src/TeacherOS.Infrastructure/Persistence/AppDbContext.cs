@@ -56,6 +56,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<LessonResourceWatch> LessonResourceWatches => Set<LessonResourceWatch>();
     public DbSet<LessonComment> LessonComments => Set<LessonComment>();
     public DbSet<LessonCommentReaction> LessonCommentReactions => Set<LessonCommentReaction>();
+    public DbSet<LiveSession> LiveSessions => Set<LiveSession>();
+    public DbSet<LiveSessionViewer> LiveSessionViewers => Set<LiveSessionViewer>();
+    public DbSet<LiveChannel> LiveChannels => Set<LiveChannel>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AttendanceSession> AttendanceSessions => Set<AttendanceSession>();

@@ -177,6 +177,32 @@ see the poster on the lesson card, on the home page's "continue learning" card a
 banner of the lesson page. No poster? They see a generated cover in your center colours with
 the lesson's initials — every lesson looks finished either way.
 
+### Live lessons
+
+Open a **published** lesson and use the **Live lesson** card. Pressing **Go live** notifies
+the lesson's students (and their parents); they watch inside the lesson page, and the home
+page shows them a **Live now** strip.
+
+- **YouTube link** — start an *unlisted* live stream on your own YouTube channel (YouTube
+  Studio → Go live), then paste its link and press **Go live**. Free. Remember that anyone
+  who gets the link can also watch it on YouTube.
+- **Protected stream** — offered only if the platform enabled it for your center. Press
+  **Go live**, then copy the **Server** and **Stream key** shown into OBS (Settings → Stream →
+  Custom) or a phone streaming app, and start streaming. The card says *Your broadcast is
+  arriving* once it does. Only your students can watch. The two values stay the same for your
+  next lessons — keep the key to yourself.
+
+While you are live the card shows how many students are watching, and **Preview what students
+see** plays the stream as they get it. Press **End live lesson** when you finish:
+
+- **The recording is saved to the lesson's materials** — at once for YouTube (the same link),
+  a minute or so later for a protected stream, where it becomes a protected video with the
+  watermark, view limits and watch report like any upload.
+- **Students who followed the lesson are marked present** on their group's attendance sheet
+  (shown as *Online*), which also counts the lesson's videos as watched for them. Following
+  means about half the session with the page open; opening it for a moment does not count.
+- A student whose fees have lapsed cannot join — the same rule as the QR pass at the door.
+
 ## 6. Attendance
 
 Two ways to take it — use whichever fits the moment:

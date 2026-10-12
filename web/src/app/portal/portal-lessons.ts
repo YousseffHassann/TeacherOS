@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, OnDestroy, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
@@ -9,7 +9,11 @@ import { ApiProblem, Lesson, LessonListItem, LessonResource, ResourceWatch } fro
 import { LessonComments } from '../features/lessons/lesson-comments';
 import { LessonCover } from '../features/lessons/lesson-cover';
 import { LinkEmbed } from '../features/lessons/link-embed';
+import { LivePlayer } from '../features/lessons/live-player';
 import { ProtectedPlayer } from '../features/lessons/protected-player';
+import { LiveApi } from '../core/live.api';
+import { LiveSession } from '../core/live.models';
+import { LiveNowStrip } from './live-now';
 
 /**
  * The student's lessons as poster cards: the teacher's poster (or a generated cover) on top,
@@ -18,9 +22,10 @@ import { ProtectedPlayer } from '../features/lessons/protected-player';
  */
 @Component({
   selector: 'app-portal-lessons',
-  imports: [RouterLink, DatePipe, TPipe, LessonCover],
+  imports: [RouterLink, DatePipe, TPipe, LessonCover, LiveNowStrip],
   template: `
     <h1>{{ 'sportal.myLessons' | t }}</h1>
+    <app-live-now />
     @if (lessons(); as list) {
       <div class="lesson-grid">
         @for (lesson of list; track lesson.id) {
@@ -146,7 +151,7 @@ export class PortalLessonsPage {
 
 @Component({
   selector: 'app-portal-lesson-view',
-  imports: [RouterLink, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonCover],
+  imports: [RouterLink, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonCover, LivePlayer],
   template: `
     @if (lesson(); as l) {
       <div class="hero card">
@@ -159,6 +164,15 @@ export class PortalLessonsPage {
           <a class="btn btn-outline back" routerLink="/portal/lessons">{{ 'common.back' | t }}</a>
         </div>
       </div>
+
+      @if (live(); as session) {
+        <div class="card section live-card">
+          <h3><span class="live-badge">● {{ 'live.nowBadge' | t }}</span> {{ 'live.title' | t }}</h3>
+          <app-live-player [sessionId]="session.id" [track]="true" (ended)="onLiveEnded()" />
+        </div>
+      } @else if (liveEnded()) {
+        <div class="card section muted">{{ 'live.ended' | t }}</div>
+      }
 
       @if (l.summary) {
         <div class="card section">{{ l.summary }}</div>
@@ -241,6 +255,12 @@ export class PortalLessonsPage {
     .back { color: #fff; border-color: rgba(255, 255, 255, 0.65); flex-shrink: 0; }
     .back:hover { background: rgba(255, 255, 255, 0.15); }
     .section { margin-bottom: 1rem; white-space: pre-wrap; }
+    .live-card { white-space: normal; border-color: var(--danger, #c33); }
+    .live-card h3 { margin-top: 0; }
+    .live-badge {
+      display: inline-block; background: var(--danger, #c33); color: #fff; border-radius: 6px;
+      padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700; margin-inline-end: 0.4rem;
+    }
     .resource-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
     .resource-row:last-of-type { border-bottom: 0; }
     .row-actions { display: inline-flex; gap: 0.4rem; align-items: center; }
@@ -260,15 +280,24 @@ export class PortalLessonsPage {
     .watch-badge.spent { background: rgba(180, 35, 24, 0.12); color: var(--danger, #b42318); }
   `,
 })
-export class PortalLessonViewPage {
+export class PortalLessonViewPage implements OnDestroy {
   readonly id = input.required<string>();
 
+  private static readonly LIVE_CHECK_MS = 30_000;
+
   private readonly api = inject(StudentPortalApi);
+  private readonly liveApi = inject(LiveApi);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
   private readonly dialog = inject(DialogService);
   protected readonly lesson = signal<Lesson | null>(null);
   protected readonly active = signal<LessonResource | null>(null);
+  /** The lesson's broadcast, while one is running. */
+  protected readonly live = signal<LiveSession | null>(null);
+  /** A broadcast the student was watching just ended (its recording is on the way). */
+  protected readonly liveEnded = signal(false);
+
+  private readonly liveTimer: ReturnType<typeof setInterval>;
 
   constructor() {
     effect(() =>
@@ -283,6 +312,39 @@ export class PortalLessonViewPage {
         },
       }),
     );
+
+    effect(() => {
+      this.live.set(null);
+      this.liveEnded.set(false);
+      this.checkLive(this.id());
+    });
+    // A lesson that goes live while its page is already open should not need a reload.
+    this.liveTimer = setInterval(() => {
+      if (!this.live() && document.visibilityState === 'visible') this.checkLive(this.id());
+    }, PortalLessonViewPage.LIVE_CHECK_MS);
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.liveTimer);
+  }
+
+  /** The teacher ended the broadcast: drop the player and pick up the saved recording. */
+  onLiveEnded(): void {
+    this.live.set(null);
+    this.liveEnded.set(true);
+    this.api.lesson(this.id()).subscribe({ next: (l) => this.lesson.set(l), error: () => {} });
+  }
+
+  private checkLive(lessonId: string): void {
+    // Additive to the page: a failed check just means no live card.
+    this.liveApi.forLesson(lessonId).subscribe({
+      next: (session) => {
+        if (lessonId !== this.id()) return;
+        if (session) this.liveEnded.set(false);
+        this.live.set(session?.status === 'Live' ? session : null);
+      },
+      error: () => {},
+    });
   }
 
   toggle(resource: LessonResource): void {

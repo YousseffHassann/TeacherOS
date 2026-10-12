@@ -85,4 +85,9 @@ public class Tenant : AuditableEntity
     /// Amma — since 2015"). Bilingual like the name; null hides the line.</summary>
     public string? BrandTagline { get; set; }
     public string? BrandTaglineAr { get; set; }
+
+    /// <summary>Whether this center may broadcast live lessons through the protected
+    /// streaming provider. Off = YouTube links only. Set by a platform admin, because the
+    /// provider bills the platform's account for every minute this center's students watch.</summary>
+    public bool ProtectedLiveEnabled { get; set; }
 }

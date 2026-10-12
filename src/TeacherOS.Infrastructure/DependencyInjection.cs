@@ -13,6 +13,7 @@ using TeacherOS.Infrastructure.Ai;
 using TeacherOS.Infrastructure.Auth;
 using TeacherOS.Infrastructure.Documents;
 using TeacherOS.Infrastructure.Execution;
+using TeacherOS.Infrastructure.LiveStream;
 using TeacherOS.Infrastructure.Notifications;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
@@ -98,6 +99,11 @@ public static class DependencyInjection
             services.AddSingleton<IDocumentPdfConverter, GotenbergDocumentPdfConverter>();
         else
             services.AddSingleton<IDocumentPdfConverter, LibreOfficeDocumentPdfConverter>();
+
+        // Protected live lessons: the platform's own Cloudflare Stream account. Unconfigured,
+        // the gateway reports itself off and live lessons run on YouTube links alone.
+        services.Configure<CloudflareStreamOptions>(configuration.GetSection(CloudflareStreamOptions.SectionName));
+        services.AddSingleton<ILiveStreamGateway, CloudflareStreamGateway>();
 
         // Outbound channels (each off unless configured) — replace the in-app-only
         // dispatcher; in-app rows are persisted by the notification service regardless.

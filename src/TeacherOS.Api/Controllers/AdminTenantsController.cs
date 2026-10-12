@@ -56,6 +56,16 @@ public sealed class AdminTenantsController(ITenantAdminService service) : Contro
         return NoContent();
     }
 
+    /// <summary>Lets the center broadcast live lessons through the protected streaming
+    /// provider (billed to the platform), or takes it away; YouTube links work either way.</summary>
+    [HttpPut("{id:guid}/protected-live")]
+    public async Task<IActionResult> SetProtectedLive(
+        Guid id, SetTenantProtectedLiveRequest request, CancellationToken ct)
+    {
+        await service.SetProtectedLiveAsync(id, request.Enabled, ct);
+        return NoContent();
+    }
+
     // --- Platform billing ---
 
     /// <summary>Records a manual subscription payment (InstaPay/wallet/bank) and extends the

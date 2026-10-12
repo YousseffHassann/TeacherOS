@@ -12,7 +12,10 @@ namespace TeacherOS.Application.Tenancy;
 public sealed record TenantAdminListItemDto(
     Guid Id, string Name, TenantApprovalStatus ApprovalStatus, bool IsActive, DateTime CreatedAtUtc,
     DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail,
-    DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice);
+    DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice,
+    bool ProtectedLiveEnabled = false);
+
+public sealed record SetTenantProtectedLiveRequest(bool Enabled);
 
 /// <summary>Flips a center's gateway. <paramref name="NexusWaInstanceId"/> (NexusWa only)
 /// attaches an instance that already exists on the platform — e.g. a number the operator
@@ -41,6 +44,12 @@ public interface ITenantAdminService
     Task SetWhatsAppGatewayAsync(
         Guid tenantId, TenantWhatsAppGateway? gateway, string? nexusWaInstanceId = null,
         CancellationToken ct = default);
+
+    /// <summary>Lets a center broadcast live lessons through the protected streaming
+    /// provider, or takes that away again (it keeps YouTube links either way). A platform
+    /// decision, not the center's: the provider bills the platform for what its students
+    /// watch. Sessions already running and recordings already saved are untouched.</summary>
+    Task SetProtectedLiveAsync(Guid tenantId, bool enabled, CancellationToken ct = default);
 }
 
 public sealed class TenantAdminService(
@@ -65,7 +74,7 @@ public sealed class TenantAdminService(
             .Select(t => new
             {
                 t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
-                t.SubscribedUntilUtc, t.MonthlyPriceEgp,
+                t.SubscribedUntilUtc, t.MonthlyPriceEgp, t.ProtectedLiveEnabled,
                 OwnerName = users.Query().Where(u => u.TenantId == t.Id)
                     .OrderBy(u => u.CreatedAtUtc).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
                 OwnerEmail = users.Query().Where(u => u.TenantId == t.Id)
@@ -80,7 +89,8 @@ public sealed class TenantAdminService(
             t.OwnerName, t.OwnerEmail,
             t.SubscribedUntilUtc,
             PlatformBillingService.ComputeState(t.SubscribedUntilUtc, now, billing.GraceDays).State,
-            t.MonthlyPriceEgp ?? billing.DefaultMonthlyPriceEgp)).ToList();
+            t.MonthlyPriceEgp ?? billing.DefaultMonthlyPriceEgp,
+            t.ProtectedLiveEnabled)).ToList();
     }
 
     public async Task ApproveAsync(Guid tenantId, CancellationToken ct = default)
@@ -191,5 +201,17 @@ public sealed class TenantAdminService(
         logger.LogInformation("Tenant {TenantId} ({Name}) WhatsApp gateway set to {Gateway}{Attached}",
             tenantId, tenant.Name, gateway?.ToString() ?? "default",
             instanceChanged ? $" (NexusWa instance {instanceId})" : "");
+    }
+
+    public async Task SetProtectedLiveAsync(Guid tenantId, bool enabled, CancellationToken ct = default)
+    {
+        var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
+            ?? throw new NotFoundException(nameof(Tenant), tenantId);
+        if (tenant.ProtectedLiveEnabled == enabled) return; // idempotent
+
+        tenant.ProtectedLiveEnabled = enabled;
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Tenant {TenantId} ({Name}) protected live streaming {State}",
+            tenantId, tenant.Name, enabled ? "enabled" : "disabled");
     }
 }

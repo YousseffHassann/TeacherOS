@@ -29,7 +29,9 @@ public enum CheckinMethod
 {
     Manual = 1,
     Qr = 2,
-    ExternalCode = 3
+    ExternalCode = 3,
+    /// <summary>Followed the lesson's live broadcast for long enough to count as present.</summary>
+    Online = 4
 }
 
 public class AttendanceRecord : BaseEntity

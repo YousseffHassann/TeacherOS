@@ -162,6 +162,13 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(string LessonTitle, IReadOnlyCollection<Guid> StudentIds)> LiveLessonAlerts { get; } = [];
+    public Task NotifyLiveLessonStartedAsync(string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+    {
+        LiveLessonAlerts.Add((lessonTitle, studentIds));
+        return Task.CompletedTask;
+    }
+
     public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {
@@ -232,6 +239,73 @@ public sealed class FakeStreamTokenService : IStreamTokenService
             : new StreamTokenValidation(false, null, "Stream token is invalid.");
 
     public static string TokenFor(Guid resourceId) => $"tok-{resourceId:N}";
+}
+
+/// <summary>
+/// Scripted streaming provider: tests put <see cref="Recordings"/> in whatever state the
+/// provider would report, and read back which inputs were opened and which videos touched.
+/// </summary>
+public sealed class FakeLiveStreamGateway : ILiveStreamGateway
+{
+    public bool IsConfigured { get; set; } = true;
+    /// <summary>Makes every provider call throw, as an outage would.</summary>
+    public bool Unreachable { get; set; }
+    public List<string> CreatedInputs { get; } = [];
+    public Dictionary<string, bool> InputEnabled { get; } = [];
+    public List<LiveRecording> Recordings { get; } = [];
+    public List<string> ProtectedVideos { get; } = [];
+    public List<string> DeletedVideos { get; } = [];
+
+    public Task<string> CreateInputAsync(string name, CancellationToken ct = default)
+    {
+        Call();
+        var id = $"input-{CreatedInputs.Count + 1}";
+        CreatedInputs.Add(id);
+        return Task.FromResult(id);
+    }
+
+    public Task<LiveIngest> GetIngestAsync(string inputId, CancellationToken ct = default)
+    {
+        Call();
+        return Task.FromResult(new LiveIngest("rtmps://live.test:443/live/", $"key-{inputId}"));
+    }
+
+    public Task SetInputEnabledAsync(string inputId, bool enabled, CancellationToken ct = default)
+    {
+        Call();
+        InputEnabled[inputId] = enabled;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<LiveRecording>> ListRecordingsAsync(string inputId, CancellationToken ct = default)
+    {
+        Call();
+        return Task.FromResult<IReadOnlyList<LiveRecording>>(Recordings.ToList());
+    }
+
+    public Task ProtectVideoAsync(string videoId, CancellationToken ct = default)
+    {
+        Call();
+        ProtectedVideos.Add(videoId);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteVideoAsync(string videoId, CancellationToken ct = default)
+    {
+        Call();
+        DeletedVideos.Add(videoId);
+        return Task.CompletedTask;
+    }
+
+    public string CreatePlaybackUrl(string inputOrVideoId, TimeSpan lifetime) => PlaybackUrlFor(inputOrVideoId, lifetime);
+
+    public static string PlaybackUrlFor(string inputOrVideoId, TimeSpan lifetime) =>
+        $"https://stream.test/{inputOrVideoId}/manifest/video.m3u8?ttl={(int)lifetime.TotalSeconds}";
+
+    private void Call()
+    {
+        if (Unreachable) throw new HttpRequestException("The streaming provider is unreachable.");
+    }
 }
 
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>

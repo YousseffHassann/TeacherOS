@@ -295,6 +295,63 @@ public class AttendanceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlineAttendance_OpensTheGroupsSheet_MarkedOnline_AndCreditsTheVideos()
+    {
+        var (lesson, videos) = NewLessonWithVideos();
+        var liveStart = _clock.UtcNow.AddHours(-1);
+
+        var marked = await _service.RecordOnlineAttendanceAsync(lesson, liveStart, [_students[0].Id]);
+
+        Assert.Equal(new[] { _students[0].Id }, marked);
+        var sheet = _db.Context.AttendanceSessions.Single();
+        Assert.Equal((_group.Id, (Guid?)lesson.Id, liveStart), (sheet.GroupId, sheet.LessonId, sheet.SessionDateUtc));
+        var record = _db.Context.AttendanceRecords.Single();
+        Assert.Equal((_students[0].Id, AttendanceStatus.Present, CheckinMethod.Online), (record.StudentId, record.Status, record.Method));
+        var watch = _db.Context.LessonResourceWatches.Single();
+        Assert.Equal((_students[0].Id, videos[0].Id), (watch.StudentId, watch.LessonResourceId));
+        Assert.NotNull(watch.CompletedAtUtc);
+    }
+
+    [Fact]
+    public async Task OnlineAttendance_JoinsTheSameDaysSheet_AndKeepsMarksThatAlreadyCount()
+    {
+        // The class was held in the room and broadcast at once: one sheet for both.
+        var (lesson, _) = NewLessonWithVideos();
+        var session = await _service.CreateSessionAsync(
+            new CreateAttendanceSessionRequest(_group.Id, null, null, lesson.Id));
+        await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Late, "traffic"),
+            new MarkRecordItem(_students[1].Id, AttendanceStatus.Absent, null)
+        ]));
+
+        var marked = await _service.RecordOnlineAttendanceAsync(
+            lesson, _clock.UtcNow.AddMinutes(5), [_students[0].Id, _students[1].Id, _students[2].Id]);
+
+        Assert.Single(_db.Context.AttendanceSessions);
+        Assert.Equal(new[] { _students[1].Id, _students[2].Id }.Order(), marked.Order());
+        var records = _db.Context.AttendanceRecords.ToDictionary(r => r.StudentId);
+        // Came to the room late: that mark stands, it is not rewritten as "online".
+        Assert.Equal((AttendanceStatus.Late, CheckinMethod.Manual), (records[_students[0].Id].Status, records[_students[0].Id].Method));
+        // Marked absent from the room but followed the broadcast: present, online.
+        Assert.Equal((AttendanceStatus.Present, CheckinMethod.Online), (records[_students[1].Id].Status, records[_students[1].Id].Method));
+        Assert.Equal((AttendanceStatus.Present, CheckinMethod.Online), (records[_students[2].Id].Status, records[_students[2].Id].Method));
+    }
+
+    [Fact]
+    public async Task OnlineAttendance_IgnoresAStudentOutsideTheLessonsAudience()
+    {
+        var (lesson, _) = NewLessonWithVideos();
+        var outsider = new Student { TenantId = _tenantId, FirstName = "Out", LastName = "Sider", EnrollmentDateUtc = _clock.UtcNow };
+        _db.Context.Students.Add(outsider);
+        _db.Context.SaveChanges();
+
+        var marked = await _service.RecordOnlineAttendanceAsync(lesson, _clock.UtcNow, [outsider.Id]);
+
+        Assert.Empty(marked);
+        Assert.Empty(_db.Context.AttendanceRecords);
+    }
+
+    [Fact]
     public async Task QrCheckin_LessonSession_CreditsLessonVideosAsWatched()
     {
         var (lesson, videos) = NewLessonWithVideos();
