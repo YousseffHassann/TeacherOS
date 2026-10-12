@@ -30,6 +30,7 @@ public static class ValidationMessages
         ["Group"] = "المجموعة",
         ["Lesson"] = "الدرس",
         ["LessonResource"] = "مرفق الدرس",
+        ["LiveSession"] = "الحصة المباشرة",
         ["Notification"] = "الإشعار",
         ["Parent"] = "ولي الأمر",
         ["Parent link"] = "ارتباط ولي الأمر",

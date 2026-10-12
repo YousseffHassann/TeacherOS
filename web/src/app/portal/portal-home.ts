@@ -9,6 +9,7 @@ import { I18n, TPipe } from '../core/i18n';
 import { LessonListItem, StudentDashboard } from '../core/models';
 import { LessonCover } from '../features/lessons/lesson-cover';
 import { CenterIdentityBadge } from './center-identity-badge';
+import { LiveNowStrip } from './live-now';
 
 /**
  * Student home. Opens with the center's own hero — logo, name, tagline, a welcome — and the
@@ -17,8 +18,9 @@ import { CenterIdentityBadge } from './center-identity-badge';
  */
 @Component({
   selector: 'app-portal-home',
-  imports: [RouterLink, TPipe, DecimalPipe, LessonCover, CenterIdentityBadge],
+  imports: [RouterLink, TPipe, DecimalPipe, LessonCover, CenterIdentityBadge, LiveNowStrip],
   template: `
+    <app-live-now />
     @if (data(); as d) {
       <section class="hero card" [class.with-lesson]="!!d.continueLesson">
         <div class="hero-brand">

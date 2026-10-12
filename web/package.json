@@ -21,6 +21,7 @@
     "@angular/service-worker": "^21.2.0",
     "@fontsource/ibm-plex-sans-arabic": "^5.2.9",
     "@microsoft/signalr": "^10.0.0",
+    "hls.js": "^1.5.20",
     "jsqr": "^1.4.0",
     "katex": "^0.16.47",
     "pdfjs-dist": "^6.1.200",

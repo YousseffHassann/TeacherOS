@@ -301,7 +301,46 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.PdfStoredPath).HasMaxLength(500);
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
+        b.Property(x => x.StreamVideoId).HasMaxLength(64);
         b.HasIndex(x => x.LessonId);
+    }
+}
+
+public class LiveSessionConfiguration : IEntityTypeConfiguration<LiveSession>
+{
+    public void Configure(EntityTypeBuilder<LiveSession> b)
+    {
+        b.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.RecordingStatus).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.ExternalUrl).HasMaxLength(1000);
+        b.Property(x => x.ProviderInputId).HasMaxLength(64);
+        b.HasIndex(x => x.TenantId);
+        // One broadcast per lesson at a time — enforced here too, so two "Go live" clicks
+        // racing each other cannot both win.
+        b.HasIndex(x => x.LessonId).IsUnique().HasFilter("[Status] = 'Live'");
+        b.HasIndex(x => new { x.Status, x.RecordingStatus });
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Viewers).WithOne(v => v.Session).HasForeignKey(v => v.LiveSessionId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class LiveSessionViewerConfiguration : IEntityTypeConfiguration<LiveSessionViewer>
+{
+    public void Configure(EntityTypeBuilder<LiveSessionViewer> b)
+    {
+        b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.LiveSessionId, x.StudentId }).IsUnique();
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class LiveChannelConfiguration : IEntityTypeConfiguration<LiveChannel>
+{
+    public void Configure(EntityTypeBuilder<LiveChannel> b)
+    {
+        b.Property(x => x.ProviderInputId).HasMaxLength(64);
+        b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
     }
 }
 

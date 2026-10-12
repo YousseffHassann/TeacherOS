@@ -674,10 +674,14 @@ export interface ResourceAccess {
   resourceType: LessonResourceType;
   streamUrl: string;
   expiresInSeconds: number;
+  /** A saved live-lesson recording: streamUrl is an absolute, signed HLS manifest URL at the
+   *  streaming provider rather than a path on our API. */
+  hls?: boolean;
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
-export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode';
+/** 'Online' = followed the lesson's live broadcast long enough to count as present. */
+export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode' | 'Online';
 
 export interface AttendanceSession {
   id: string;
@@ -1206,7 +1210,8 @@ export type NotificationKind =
   | 'GradePosted'
   | 'System'
   | 'PaymentReceipt'
-  | 'StudentSignup';
+  | 'StudentSignup'
+  | 'LiveLesson';
 
 export interface MyNotification {
   id: string;

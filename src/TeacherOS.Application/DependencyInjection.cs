@@ -48,6 +48,8 @@ public static class DependencyInjection
         services.AddScoped<ISignedImageUrls, SignedImageUrls>();
         services.AddScoped<ILessonGateService, LessonGateService>();
         services.AddScoped<ILessonWatchService, LessonWatchService>();
+        services.AddScoped<ILessonAccessService, LessonAccessService>();
+        services.AddScoped<ILiveSessionService, LiveSessionService>();
         services.AddScoped<ILessonCommentService, LessonCommentService>();
         services.AddScoped<IChatService, ChatService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.

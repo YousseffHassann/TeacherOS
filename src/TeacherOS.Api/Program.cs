@@ -83,6 +83,7 @@ try
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -308,6 +309,20 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
+    }
+
+    // Live lessons: collect recordings that were not ready at the end, end abandoned sessions.
+    // Scheduled only now because Hangfire needs the database the migration above creates on a
+    // first boot — and never fatal: opening a lesson collects its recording too, so this job
+    // adds promptness, not correctness.
+    try
+    {
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>(
+            "live-session-maintenance", j => j.RunAsync(CancellationToken.None), "*/2 * * * *");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Could not schedule live-session maintenance; recordings are still collected when their lesson is opened.");
     }
 
     // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant

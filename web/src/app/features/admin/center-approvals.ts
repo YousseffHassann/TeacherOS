@@ -19,6 +19,8 @@ export interface TenantAdminListItem {
   subscribedUntilUtc: string | null;
   subscriptionState: 'Active' | 'Grace' | 'Expired';
   monthlyPrice: number;
+  /** May broadcast live lessons through the protected streaming provider (billed to the platform). */
+  protectedLiveEnabled: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -53,6 +55,10 @@ export class AdminTenantsApi {
 
   setPrice(id: string, monthlyPriceEgp: number | null): Observable<void> {
     return this.http.put<void>(`${this.base}/${id}/billing/price`, { monthlyPriceEgp });
+  }
+
+  setProtectedLive(id: string, enabled: boolean): Observable<void> {
+    return this.http.put<void>(`${this.base}/${id}/protected-live`, { enabled });
   }
 }
 
@@ -147,6 +153,10 @@ export class AdminTenantsApi {
                           {{ 'adminCenters.setPrice' | t }}
                         </button>
                       </div>
+                      <button class="btn btn-sm btn-outline" [disabled]="busy()"
+                              [title]="'adminCenters.protectedLiveHint' | t" (click)="toggleProtectedLive(center)">
+                        {{ (center.protectedLiveEnabled ? 'adminCenters.protectedLiveOn' : 'adminCenters.protectedLiveOff') | t }}
+                      </button>
                       @if (center.isActive) {
                         <button class="btn btn-sm btn-outline-danger" [disabled]="busy()" (click)="deactivate(center)">
                           {{ 'adminCenters.deactivate' | t }}
@@ -228,6 +238,14 @@ export class CenterApprovalsPage {
     this.mutate(
       this.api.setPrice(center.id, price),
       `${this.i18n.t('adminCenters.priceSaved')} — ${center.name}`,
+    );
+  }
+
+  toggleProtectedLive(center: TenantAdminListItem): void {
+    const enable = !center.protectedLiveEnabled;
+    this.mutate(
+      this.api.setProtectedLive(center.id, enable),
+      `${this.i18n.t(enable ? 'adminCenters.protectedLiveEnabledMsg' : 'adminCenters.protectedLiveDisabledMsg')} — ${center.name}`,
     );
   }
 
