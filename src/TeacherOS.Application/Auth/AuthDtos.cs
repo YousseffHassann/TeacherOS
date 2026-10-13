@@ -40,6 +40,9 @@ public sealed record ResetPasswordRequest(string? Token, string? Email, string? 
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
+/// <summary>The email is the login identity, so changing it re-proves the password.</summary>
+public sealed record ChangeEmailRequest(string NewEmail, string CurrentPassword);
+
 public sealed record TelegramStatusDto(bool Configured, bool Linked, string? BotUsername);
 
 public sealed record TelegramLinkCodeDto(string Code, string DeepLink, int ExpiresInMinutes);
