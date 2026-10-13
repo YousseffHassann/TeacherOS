@@ -906,6 +906,8 @@ export interface AnswerReview {
   keyOptions: ReviewOption[] | null;
   /** Photos the student attached to this answer (handwritten working, a drawing on paper). */
   answerPhotos: AnswerPhoto[] | null;
+  /** The student's own review only: a question they left unanswered, listed with its key. */
+  unanswered?: boolean;
 }
 
 /** One line of an Ordering / Labeling answer key, marked against the student's answer. */
@@ -987,6 +989,8 @@ export interface MyExam {
   /** Lesson quizzes only: the quiz stays closed until the lesson's videos are watched. */
   lessonId: string | null;
   requiresVideoWatch: boolean;
+  /** Set while the exam's still-open window is the only thing holding the answer review back. */
+  reviewOpensAtUtc: string | null;
 }
 
 export interface TakeOption {

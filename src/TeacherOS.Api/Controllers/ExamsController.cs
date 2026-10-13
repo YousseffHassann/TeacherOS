@@ -71,7 +71,7 @@ public sealed class ExamsController(
     }
 
     /// <summary>Sets or clears an essay question's model answer — the marking guide the AI
-    /// grades against. Allowed even after attempts exist (students never see it).</summary>
+    /// grades against. Allowed even after attempts exist (students never see it during the exam).</summary>
     [HttpPut("{examId:guid}/questions/{questionId:guid}/model-answer")]
     [Authorize(Roles = Staff)]
     public async Task<ActionResult<ExamQuestionDto>> SetModelAnswer(
@@ -149,7 +149,7 @@ public sealed class ExamsController(
     [HttpGet("{examId:guid}/my-review")]
     [Authorize(Roles = RoleNames.Student)]
     public async Task<ActionResult<AttemptReviewDto>> MyReview(Guid examId, CancellationToken ct) =>
-        Ok(await attemptService.GetMyPassedAttemptAsync(examId, ct));
+        Ok(await attemptService.GetMyReviewAsync(examId, ct));
 
     /// <summary>Attaches a photo (handwritten working, a drawing on paper) to the student's
     /// answer to one question of their open attempt (multipart: file).</summary>

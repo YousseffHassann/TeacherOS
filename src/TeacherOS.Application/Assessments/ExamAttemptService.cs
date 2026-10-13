@@ -89,7 +89,10 @@ public sealed record AnswerReviewDto(
     /// <summary>Ordering / Labeling: the answer key, each line marked against the student's answer.</summary>
     IReadOnlyList<ReviewOptionDto>? KeyOptions = null,
     /// <summary>Photos the student attached to this answer (handwritten working, a drawing on paper).</summary>
-    IReadOnlyList<AnswerPhotoDto>? AnswerPhotos = null);
+    IReadOnlyList<AnswerPhotoDto>? AnswerPhotos = null,
+    /// <summary>The student's own review only: a question they left unanswered, listed with
+    /// its key so it can still be learned from. It scored nothing.</summary>
+    bool Unanswered = false);
 
 public sealed record AttemptReviewDto(AttemptSummaryDto Summary, IReadOnlyList<AnswerReviewDto> Answers);
 
@@ -110,8 +113,10 @@ public interface IExamAttemptService
 
     Task<ExamResultsDto> GetResultsAsync(Guid examId, CancellationToken ct = default);
     Task<AttemptReviewDto> GetAttemptAsync(Guid attemptId, CancellationToken ct = default);
-    /// <summary>Student: review their own answers on a lesson quiz once they have passed it.</summary>
-    Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default);
+    /// <summary>Student: review every question of the exam against their own answers, once it
+    /// is graded (a lesson quiz: passed) and its availability window has closed — see
+    /// <see cref="Exam.ReviewableAttempt"/> and <see cref="Exam.AnswersSealedUntil"/>.</summary>
+    Task<AttemptReviewDto> GetMyReviewAsync(Guid examId, CancellationToken ct = default);
     /// <summary>Teacher: score a subjective answer; totals and status recompute.</summary>
     Task<AttemptReviewDto> GradeAnswerAsync(Guid attemptId, Guid questionId, GradeAnswerRequest request, CancellationToken ct = default);
 }
@@ -434,47 +439,49 @@ public sealed class ExamAttemptService(
         return ToReview(attempt, await answerPhotos.ForAttemptAsync(attempt.Id, ct));
     }
 
-    public async Task<AttemptReviewDto> GetMyPassedAttemptAsync(Guid examId, CancellationToken ct = default)
+    public async Task<AttemptReviewDto> GetMyReviewAsync(Guid examId, CancellationToken ct = default)
     {
         var exam = await exams.Query()
-            .Include(e => e.Questions)
+            .Include(e => e.Questions).ThenInclude(q => q.Options)
+            .Include(e => e.Questions).ThenInclude(q => q.Images)
             .FirstOrDefaultAsync(e => e.Id == examId, ct)
             ?? throw new NotFoundException(nameof(Exam), examId);
 
         var student = await RequireEnrolledStudentAsync(exam, ct);
 
-        // Only lesson quizzes carry a pass mark and allow retakes, so only they unlock review —
-        // and only after a pass: a failed student meets the same questions again, so the
-        // answers must stay hidden until then.
-        if (exam.LessonId is null)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "Answer review is not available for this exam.",
-                "مراجعة الإجابات غير متاحة لهذا الامتحان."));
-
-        var maxScore = exam.Questions.Sum(q => q.Points);
-        var graded = await attempts.Query()
-            .Where(a => a.ExamId == examId && a.StudentId == student.Id && a.Status == AttemptStatus.Graded)
-            .OrderByDescending(a => a.TotalScore).ThenByDescending(a => a.SubmittedAtUtc)
-            .Select(a => new { a.Id, a.TotalScore })
+        var myAttempts = await attempts.Query()
+            .Where(a => a.ExamId == examId && a.StudentId == student.Id)
             .ToListAsync(ct);
-        var passingAttemptId = graded
-            .FirstOrDefault(a => Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore))?.Id
-            ?? throw new ForbiddenAccessException(ValidationMessages.L(
-                "Answer review unlocks after you pass this quiz.",
-                "تتاح مراجعة الإجابات بعد اجتياز هذا الاختبار."));
+        var reviewable = Exam.ReviewableAttempt(
+                exam.LessonId, exam.PassPercent, exam.Questions.Sum(q => q.Points), myAttempts)
+            ?? throw new ForbiddenAccessException(exam.LessonId is null
+                ? ValidationMessages.L(
+                    "Answer review unlocks once this exam is graded.",
+                    "تتاح مراجعة الإجابات بعد تصحيح هذا الامتحان.")
+                : ValidationMessages.L(
+                    "Answer review unlocks after you pass this quiz.",
+                    "تتاح مراجعة الإجابات بعد اجتياز هذا الاختبار."));
 
-        // The teacher's grading aids stay on the teacher's side: the AI's notes are addressed
-        // to the teacher, and an essay's model answer is a marking guide, not an answer key.
-        var review = await GetAttemptAsync(passingAttemptId, ct);
+        // Graded, but classmates can still sit the exam: the answers wait for it to close.
+        if (Exam.AnswersSealedUntil(exam.AvailableToUtc, clock.UtcNow) is not null)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "Answer review opens once this exam closes.",
+                "تتاح مراجعة الإجابات بعد انتهاء موعد هذا الامتحان."));
+
+        // The AI's notes are addressed to the teacher and stay on the teacher's side. The
+        // essay's model answer does reach the student: the attempt is final by now, and it
+        // shows what a full-mark answer looks like whatever they scored.
+        var review = await GetAttemptAsync(reviewable.Id, ct);
+        var answered = review.Answers.ToDictionary(a => a.QuestionId);
         return review with
         {
-            Answers = review.Answers.Select(a => a with
-            {
-                CorrectAnswer = a.QuestionType == QuestionType.Essay ? null : a.CorrectAnswer,
-                GradedBy = null,
-                AiSuggestedPoints = null,
-                AiFeedback = null
-            }).ToList()
+            // Every question of the exam, in its order: one the student skipped has no answer
+            // row, and is listed with its key all the same.
+            Answers = exam.Questions.OrderBy(q => q.SortOrder)
+                .Select(q => answered.TryGetValue(q.Id, out var answer)
+                    ? answer with { GradedBy = null, AiSuggestedPoints = null, AiFeedback = null }
+                    : ToUnansweredReview(q))
+                .ToList()
         };
     }
 
@@ -617,6 +624,17 @@ public sealed class ExamAttemptService(
                 a.AnswerData, StructuredAnswers.ReviewRows(a.Question, a.AnswerData),
                 photos[a.ExamQuestionId].ToList()))
             .ToList());
+
+    /// <summary>A question the student left unanswered, read against its key: nothing given,
+    /// nothing scored.</summary>
+    private AnswerReviewDto ToUnansweredReview(ExamQuestion question) => new(
+        question.Id, question.QuestionType, question.QuestionText, question.Points,
+        AnswerText: null, SelectedOptionId: null, SelectedOptionText: null,
+        IsCorrect: false, AwardedPoints: 0, TeacherComment: null, CorrectAnswerText(question),
+        question.Images.OrderBy(i => i.SortOrder)
+            .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder)).ToList(),
+        KeyOptions: StructuredAnswers.ReviewRows(question, null),
+        Unanswered: true);
 
     /// <summary>Builds the client-facing image DTO with a short-lived tokened stream URL for the
     /// CURRENT user — the storage path itself never appears in any DTO.</summary>

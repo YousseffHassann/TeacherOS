@@ -424,7 +424,7 @@ public class ExamAttemptServiceTests : IDisposable
             new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
 
         await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
-            _service.GetMyPassedAttemptAsync(_exam.Id));
+            _service.GetMyReviewAsync(_exam.Id));
     }
 
     [Fact]
@@ -437,7 +437,7 @@ public class ExamAttemptServiceTests : IDisposable
             new SubmitAnswerItem(_trueFalse.Id, "true", null),
             new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
 
-        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+        var review = await _service.GetMyReviewAsync(_exam.Id);
 
         Assert.Equal(result.AttemptId, review.Summary.AttemptId);
         var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
@@ -446,10 +446,10 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task LessonQuiz_StudentReview_HidesEssayModelAnswerAndAiNotes()
+    public async Task LessonQuiz_StudentReview_ShowsEssayModelAnswer_HidesAiNotes()
     {
         LinkLesson();
-        _essay.CorrectAnswer = "Marking guide: 1 point per law stated.";
+        _essay.CorrectAnswer = "A body keeps its state of motion unless a net force acts on it.";
         _db.Context.SaveChanges();
         await _service.StartAsync(_exam.Id);
         var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
@@ -463,10 +463,11 @@ public class ExamAttemptServiceTests : IDisposable
         _db.Context.SaveChanges();
         await _service.GradeAnswerAsync(result.AttemptId, _essay.Id, new GradeAnswerRequest(5, "Well done"));
 
-        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+        var review = await _service.GetMyReviewAsync(_exam.Id);
 
         var essay = review.Answers.Single(a => a.QuestionId == _essay.Id);
-        Assert.Null(essay.CorrectAnswer);
+        Assert.True(essay.IsCorrect); // full marks — the model answer shows all the same
+        Assert.Equal(_essay.CorrectAnswer, essay.CorrectAnswer);
         Assert.Null(essay.AiFeedback);
         Assert.Null(essay.AiSuggestedPoints);
         Assert.Null(essay.GradedBy);
@@ -505,7 +506,7 @@ public class ExamAttemptServiceTests : IDisposable
             new SubmitAnswerItem(_trueFalse.Id, "true", null),
             new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // 5/10 → passed
 
-        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+        var review = await _service.GetMyReviewAsync(_exam.Id);
 
         Assert.Equal(retake.AttemptId, review.Summary.AttemptId);
         Assert.Equal(5m, review.Summary.TotalScore);
@@ -546,7 +547,7 @@ public class ExamAttemptServiceTests : IDisposable
             new SubmitAnswerItem(_trueFalse.Id, "true", null),
             new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)])); // passes
 
-        var review = await _service.GetMyPassedAttemptAsync(_exam.Id);
+        var review = await _service.GetMyReviewAsync(_exam.Id);
 
         var mcqAnswer = review.Answers.Single(a => a.QuestionId == _mcq.Id);
         var image = Assert.Single(mcqAnswer.Images);
@@ -554,16 +555,100 @@ public class ExamAttemptServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StandaloneExam_HasNoAnswerReview()
+    public async Task StandaloneExam_GradedAttempt_CanBeReviewed_WhateverTheScore()
     {
-        // No lesson link → no pass mark and no retakes, so the passed-review rule does not apply.
+        // No lesson link → no pass mark and no retake to protect: graded is enough.
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)])); // 0/10, graded
+
+        var review = await _service.GetMyReviewAsync(_exam.Id);
+
+        Assert.Equal(result.AttemptId, review.Summary.AttemptId);
+        Assert.Equal(_mcqCorrect.OptionText, review.Answers.Single(a => a.QuestionId == _mcq.Id).CorrectAnswer);
+    }
+
+    [Fact]
+    public async Task StandaloneExam_ReviewOpensOnlyOnceGraded()
+    {
+        _essay.CorrectAnswer = "A body keeps its state of motion unless a net force acts on it.";
+        _db.Context.SaveChanges();
+
+        await _service.StartAsync(_exam.Id); // in progress
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyReviewAsync(_exam.Id));
+
+        var submitted = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "Bodies resist change.", null)])); // awaiting manual grading
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyReviewAsync(_exam.Id));
+
+        await _service.GradeAnswerAsync(submitted.AttemptId, _essay.Id, new GradeAnswerRequest(2, null));
+        var review = await _service.GetMyReviewAsync(_exam.Id);
+
+        Assert.Equal(_essay.CorrectAnswer, review.Answers.Single(a => a.QuestionId == _essay.Id).CorrectAnswer);
+    }
+
+    [Fact]
+    public async Task LessonQuiz_RetakeInProgress_ClosesReview()
+    {
+        LinkLesson();
+        await _service.StartAsync(_exam.Id);
+        var failed = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
+            new SubmitAnswerItem(_essay.Id, "Bodies resist change.", null)]));
+        await _service.GradeAnswerAsync(failed.AttemptId, _essay.Id, new GradeAnswerRequest(0, null)); // 2/10 → failed
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        await _service.StartAsync(_exam.Id); // the retake, still open
+        // The teacher re-marks the first attempt up to a pass while the retake is being answered.
+        await _service.GradeAnswerAsync(failed.AttemptId, _essay.Id, new GradeAnswerRequest(5, null));
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyReviewAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Review_StaysSealedUntilTheExamCloses()
+    {
+        _exam.AvailableToUtc = _clock.UtcNow.AddHours(2);
+        _db.Context.SaveChanges();
         await _service.StartAsync(_exam.Id);
         await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
-            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id),
-            new SubmitAnswerItem(_trueFalse.Id, "true", null),
-            new SubmitAnswerItem(_shortAnswer.Id, "Newton", null)]));
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id)])); // graded on the spot
 
-        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyPassedAttemptAsync(_exam.Id));
+        // Graded, but classmates can still sit the exam.
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.GetMyReviewAsync(_exam.Id));
+
+        _clock.UtcNow = _exam.AvailableToUtc.Value;
+        var review = await _service.GetMyReviewAsync(_exam.Id);
+
+        Assert.Equal(_mcqCorrect.OptionText, review.Answers.Single(a => a.QuestionId == _mcq.Id).CorrectAnswer);
+    }
+
+    [Fact]
+    public async Task Review_ListsSkippedQuestionsWithTheirKey()
+    {
+        _essay.CorrectAnswer = "A body keeps its state of motion unless a net force acts on it.";
+        _db.Context.SaveChanges();
+        await _service.StartAsync(_exam.Id);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_trueFalse.Id, "true", null)])); // the other three are skipped
+
+        var review = await _service.GetMyReviewAsync(_exam.Id);
+
+        // Every question, in the exam's order.
+        Assert.Equal(
+            new[] { _mcq.Id, _trueFalse.Id, _shortAnswer.Id, _essay.Id },
+            review.Answers.Select(a => a.QuestionId));
+        Assert.False(review.Answers.Single(a => a.QuestionId == _trueFalse.Id).Unanswered);
+
+        var essay = review.Answers.Single(a => a.QuestionId == _essay.Id);
+        Assert.True(essay.Unanswered);
+        Assert.Null(essay.AnswerText);
+        Assert.Equal(0m, essay.AwardedPoints);
+        Assert.Equal(_essay.CorrectAnswer, essay.CorrectAnswer);
+        Assert.Equal(_mcqCorrect.OptionText, review.Answers.Single(a => a.QuestionId == _mcq.Id).CorrectAnswer);
+
+        // The teacher's grading view still lists only what was answered.
+        Assert.Single((await _service.GetAttemptAsync(result.AttemptId)).Answers);
     }
 
     [Fact]

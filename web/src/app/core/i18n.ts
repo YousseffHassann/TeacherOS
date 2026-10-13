@@ -627,7 +627,7 @@ const EN: Record<string, string> = {
   'exams.imageUploadFailed': 'The exam was saved but an image failed to upload.',
   'exams.modelAnswer': 'Model answer (marking guide)',
   'exams.modelAnswerHint':
-    'Students never see this. With a model answer, the AI grades the essay right after each submission — you can review and change every score.',
+    'Students see this only when they review their answers after the exam — never while taking it. With a model answer, the AI grades the essay right after each submission — you can review and change every score.',
   'exams.modelAnswerEmpty': 'Leave empty to grade this essay yourself.',
   'exams.modelAnswers': 'Essay model answers',
   'exams.modelAnswersHint':
@@ -1108,6 +1108,9 @@ const EN: Record<string, string> = {
   'sportal.resubmit': 'Update answer',
   'sportal.submittedOk': 'Submitted successfully.',
   'sportal.teacherFeedback': 'Teacher feedback',
+  'sportal.modelAnswer': 'Model answer',
+  'sportal.notAnswered': 'Not answered',
+  'sportal.reviewOpensAt': 'Review opens',
   'sportal.startExam': 'Start exam',
   'sportal.resumeExam': 'Resume',
   'sportal.retakeExam': 'Retake',
@@ -2143,7 +2146,7 @@ const AR: Record<string, string> = {
   'exams.imageUploadFailed': 'تم حفظ الامتحان لكن تعذّر رفع صورة.',
   'exams.modelAnswer': 'الإجابة النموذجية (دليل التصحيح)',
   'exams.modelAnswerHint':
-    'لا يراها الطلاب أبدًا. مع وجود إجابة نموذجية، يصحّح الذكاء الاصطناعي السؤال المقالي فور تسليم كل طالب — ويمكنك مراجعة كل درجة وتعديلها.',
+    'يراها الطلاب فقط عند مراجعة إجاباتهم بعد الامتحان — وليس أثناء حله. مع وجود إجابة نموذجية، يصحّح الذكاء الاصطناعي السؤال المقالي فور تسليم كل طالب — ويمكنك مراجعة كل درجة وتعديلها.',
   'exams.modelAnswerEmpty': 'اتركها فارغة لتصحيح هذا السؤال بنفسك.',
   'exams.modelAnswers': 'الإجابات النموذجية للأسئلة المقالية',
   'exams.modelAnswersHint':
@@ -2623,6 +2626,9 @@ const AR: Record<string, string> = {
   'sportal.resubmit': 'تحديث الإجابة',
   'sportal.submittedOk': 'تم التسليم بنجاح.',
   'sportal.teacherFeedback': 'ملاحظات المعلم',
+  'sportal.modelAnswer': 'الإجابة النموذجية',
+  'sportal.notAnswered': 'لم تُجب',
+  'sportal.reviewOpensAt': 'تُتاح المراجعة',
   'sportal.startExam': 'بدء الامتحان',
   'sportal.resumeExam': 'استئناف',
   'sportal.retakeExam': 'إعادة المحاولة',
