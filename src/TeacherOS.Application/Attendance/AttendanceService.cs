@@ -8,6 +8,7 @@ using TeacherOS.Application.Payments;
 using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
+using TeacherOS.Domain.Lessons;
 
 namespace TeacherOS.Application.Attendance;
 
@@ -46,6 +47,17 @@ public interface IAttendanceService
     Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default);
     Task<QrSessionCheckinResult> ExternalCodeCheckinAsync(Guid sessionId, string externalCode, CancellationToken ct = default);
     Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the students who followed a lesson's live broadcast as present, each on the
+    /// sheet of their own group, and credits the lesson's videos as watched — the same
+    /// outcome as sitting the class. Joins the lesson's attendance session of that day when
+    /// one exists (a class held in the room and online at once shares one sheet), else opens
+    /// one. Never overwrites a mark that already counts as attended. Returns the students
+    /// newly marked. <paramref name="lesson"/> must have its Sessions loaded.
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> RecordOnlineAttendanceAsync(
+        Lesson lesson, DateTime sessionDateUtc, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
 }
 
 public sealed class AttendanceService(
@@ -332,6 +344,84 @@ public sealed class AttendanceService(
             await lessonWatch.MarkLessonWatchedAsync(lessonId, [studentId], ct);
 
         return new QrSessionCheckinResult(true, null, studentId, studentName, studentNameAr, true);
+    }
+
+    public async Task<IReadOnlyCollection<Guid>> RecordOnlineAttendanceAsync(
+        Lesson lesson, DateTime sessionDateUtc, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+    {
+        var ids = studentIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+
+        // A student enrolled in two of the lesson's groups is marked once, in the first.
+        var placements = await enrollments.Query()
+            .Where(LessonAudience.AudienceOf(lesson))
+            .Where(e => ids.Contains(e.StudentId))
+            .OrderBy(e => e.GroupId)
+            .Select(e => new { e.StudentId, e.GroupId })
+            .ToListAsync(ct);
+        var studentsByGroup = placements
+            .GroupBy(p => p.StudentId)
+            .Select(g => g.First())
+            .GroupBy(p => p.GroupId, p => p.StudentId);
+
+        var dayStart = sessionDateUtc.Date;
+        var dayEnd = dayStart.AddDays(1);
+        var now = clock.UtcNow;
+        var newlyAttended = new List<Guid>();
+        foreach (var group in studentsByGroup)
+        {
+            var session = await sessions.Query()
+                .Where(s => s.GroupId == group.Key && s.LessonId == lesson.Id
+                            && s.SessionDateUtc >= dayStart && s.SessionDateUtc < dayEnd)
+                .OrderBy(s => s.SessionDateUtc)
+                .FirstOrDefaultAsync(ct);
+            if (session is null)
+            {
+                session = new AttendanceSession
+                {
+                    TenantId = lesson.TenantId,
+                    GroupId = group.Key,
+                    LessonId = lesson.Id,
+                    SessionDateUtc = sessionDateUtc,
+                    Notes = ValidationMessages.L("Live lesson", "حصة مباشرة")
+                };
+                await sessions.AddAsync(session, ct);
+            }
+
+            var groupStudentIds = group.ToList();
+            var existing = await records.Query()
+                .Where(r => r.AttendanceSessionId == session.Id && groupStudentIds.Contains(r.StudentId))
+                .ToDictionaryAsync(r => r.StudentId, ct);
+            foreach (var studentId in groupStudentIds)
+            {
+                if (existing.TryGetValue(studentId, out var record))
+                {
+                    if (IsAttended(record.Status)) continue;
+                    record.Status = AttendanceStatus.Present;
+                    record.Method = CheckinMethod.Online;
+                    record.RecordedAtUtc = now;
+                }
+                else
+                {
+                    await records.AddAsync(new AttendanceRecord
+                    {
+                        AttendanceSessionId = session.Id,
+                        StudentId = studentId,
+                        Status = AttendanceStatus.Present,
+                        Method = CheckinMethod.Online,
+                        RecordedAtUtc = now
+                    }, ct);
+                }
+                newlyAttended.Add(studentId);
+            }
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+
+        // Following the broadcast substitutes for watching the recording (see MarkRecordsAsync).
+        if (newlyAttended.Count > 0)
+            await lessonWatch.MarkLessonWatchedAsync(lesson.Id, newlyAttended, ct);
+        return newlyAttended;
     }
 
     /// <summary>Present and Late both mean the student was at the lesson.</summary>

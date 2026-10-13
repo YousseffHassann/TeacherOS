@@ -233,8 +233,9 @@ guaranteed (tenant isolation, RBAC, validation, ProblemDetails, audit columns):
   beats running exposed.
 - **Transport & headers** — HSTS outside Development, `RequireHttpsMetadata` in
   production, forwarded-headers support for nginx/traefik, and baseline security headers
-  on every response (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-  deny-all CSP). Swagger/OpenAPI is Development-only.
+  on every response (`nosniff`, `X-Frame-Options: DENY`, deny-all CSP and
+  `Referrer-Policy: no-referrer` on the API; the app shell sends its origin only, which
+  embedded players such as YouTube require). Swagger/OpenAPI is Development-only.
 - **Brute-force protection** — `/api/v1/auth/*` is rate-limited to 15 requests/min per
   IP (verified: 429 after the window fills). AI endpoints stay at 10 generations/min/user.
 - **Email channel** — `SmtpNotificationDispatcher` behind the existing
@@ -276,6 +277,7 @@ the first four:
 | `PlatformBilling__PaymobSecretKey` … | platform Paymob merchant credentials, if online renewal is on (optional) |
 | `ANTHROPIC_API_KEY` | for real AI generation (optional) |
 | `Smtp__Enabled` + `Smtp__Host` … | to turn on email notifications (optional) |
+| `WebPush__PublicKey` + `WebPush__PrivateKey` | to turn on notifications on phones/browsers for the installable app (optional; generate once and keep — `docs/deployment.md` §8) |
 | `Cors__AllowedOrigins__0` | your SPA's public origin |
 
 Also: terminate TLS at a reverse proxy (forwarded headers are already honored), back up

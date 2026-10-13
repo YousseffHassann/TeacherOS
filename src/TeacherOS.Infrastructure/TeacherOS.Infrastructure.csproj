@@ -33,6 +33,9 @@
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.8.*" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.8.*" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
+    <!-- Web Push (payload encryption + VAPID) on .NET's own crypto: on net6+ this pulls no
+         BouncyCastle, unlike the better-known "WebPush" package. -->
+    <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
   </ItemGroup>
 
 </Project>

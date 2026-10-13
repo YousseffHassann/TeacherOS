@@ -35,7 +35,9 @@ import { SymbolPalette } from './symbol-palette';
     }
   `,
   styles: `
-    :host { display: grid; gap: 0.35rem; min-width: 0; }
+    /* minmax(0, 1fr): the keyboard's row of tabs scrolls inside the field's width instead of
+       stretching the whole field past a phone screen. */
+    :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; min-width: 0; }
     .row { display: flex; gap: 0.35rem; align-items: flex-start; }
     textarea, input { flex: 1; min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px;
                       padding: 0.5rem 0.7rem; font: inherit; background: var(--card); color: var(--ink); }

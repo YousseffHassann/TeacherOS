@@ -56,6 +56,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<LessonResourceWatch> LessonResourceWatches => Set<LessonResourceWatch>();
     public DbSet<LessonComment> LessonComments => Set<LessonComment>();
     public DbSet<LessonCommentReaction> LessonCommentReactions => Set<LessonCommentReaction>();
+    public DbSet<LiveSession> LiveSessions => Set<LiveSession>();
+    public DbSet<LiveSessionViewer> LiveSessionViewers => Set<LiveSessionViewer>();
+    public DbSet<LiveChannel> LiveChannels => Set<LiveChannel>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AttendanceSession> AttendanceSessions => Set<AttendanceSession>();
@@ -68,6 +71,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<ExamQuestionImage> ExamQuestionImages => Set<ExamQuestionImage>();
     public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
     public DbSet<ExamAnswer> ExamAnswers => Set<ExamAnswer>();
+    public DbSet<AnswerPhoto> AnswerPhotos => Set<AnswerPhoto>();
     public DbSet<PaymentPlan> PaymentPlans => Set<PaymentPlan>();
     public DbSet<StudentSubscription> StudentSubscriptions => Set<StudentSubscription>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
@@ -76,6 +80,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<PaymentGatewayEvent> PaymentGatewayEvents => Set<PaymentGatewayEvent>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<WhatsAppOptOut> WhatsAppOptOuts => Set<WhatsAppOptOut>();
     public DbSet<NexusWaWebhookEvent> NexusWaWebhookEvents => Set<NexusWaWebhookEvent>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();

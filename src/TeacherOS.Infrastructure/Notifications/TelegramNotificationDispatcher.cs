@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Notifications;
@@ -14,6 +16,7 @@ namespace TeacherOS.Infrastructure.Notifications;
 public sealed class TelegramNotificationDispatcher(
     IRepository<User> users,
     ITelegramSender telegram,
+    IOptions<AppOptions> appOptions,
     ILogger<TelegramNotificationDispatcher> logger) : INotificationDispatcher
 {
     public async Task DispatchAsync(
@@ -27,7 +30,7 @@ public sealed class TelegramNotificationDispatcher(
             .ToListAsync(ct);
         if (chatIds.Count == 0) return;
 
-        var text = $"📢 {notification.Title}\n\n{notification.Message}";
+        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl);
         var sent = 0;
         foreach (var chatId in chatIds)
             if (await telegram.SendAsync(chatId, text, ct))
@@ -42,11 +45,15 @@ public sealed class TelegramNotificationDispatcher(
 public sealed class CompositeNotificationDispatcher(
     SmtpNotificationDispatcher smtp,
     TelegramNotificationDispatcher telegram,
-    WhatsAppNotificationDispatcher whatsApp) : INotificationDispatcher
+    WhatsAppNotificationDispatcher whatsApp,
+    WebPushNotificationDispatcher webPush) : INotificationDispatcher
 {
     public async Task DispatchAsync(
         Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
+        // Push first: it only hands off to a background task, so the device alert is not
+        // queued behind an SMTP round-trip and a Telegram message per recipient.
+        await webPush.DispatchAsync(notification, userIds, ct);
         await smtp.DispatchAsync(notification, userIds, ct);
         await telegram.DispatchAsync(notification, userIds, ct);
         await whatsApp.DispatchAsync(notification, userIds, ct);

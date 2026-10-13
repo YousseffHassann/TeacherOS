@@ -90,6 +90,12 @@ public class LessonResource : AuditableEntity, ITenantOwned
     /// Teachers can reset a student's used views when the budget runs out.
     /// </summary>
     public int? MaxViews { get; set; }
+    /// <summary>
+    /// Videos only: the video's id at the streaming provider (a saved live-lesson recording).
+    /// Such a video has no <see cref="StoredPath"/> — the playback grant hands out a signed
+    /// provider URL instead of the local stream endpoint. Null for uploaded files.
+    /// </summary>
+    public string? StreamVideoId { get; set; }
 
     public Lesson? Lesson { get; set; }
 }

@@ -14,7 +14,9 @@ public enum NotificationType
     /// <summary>A student signed up through a registration link; sent to the center's staff.</summary>
     StudentSignup = 8,
     /// <summary>How a student placed in a live Arena game; sent to the parents.</summary>
-    ArenaResult = 9
+    ArenaResult = 9,
+    /// <summary>A lesson went live; sent to the lesson's students and their parents.</summary>
+    LiveLesson = 10
 }
 
 public class Notification : BaseEntity, ITenantOwned

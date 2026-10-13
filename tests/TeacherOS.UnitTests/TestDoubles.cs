@@ -162,6 +162,13 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(Guid LessonId, string LessonTitle, IReadOnlyCollection<Guid> StudentIds)> LiveLessonAlerts { get; } = [];
+    public Task NotifyLiveLessonStartedAsync(Guid lessonId, string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+    {
+        LiveLessonAlerts.Add((lessonId, lessonTitle, studentIds));
+        return Task.CompletedTask;
+    }
+
     public List<(Guid StudentId, decimal Amount, string Reference)> Receipts { get; } = [];
     public Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default)
     {
@@ -208,6 +215,17 @@ public sealed class FakeFileStorage : IFileStorage
     }
 }
 
+/// <summary>Uploads for the answer-photo tests: just enough bytes to pass the signature check.</summary>
+public static class TestPhotos
+{
+    private static readonly byte[] JpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+
+    public static TeacherOS.Application.Lessons.FileUpload Jpeg(string fileName = "page.jpg") => Upload(JpegBytes, fileName);
+
+    public static TeacherOS.Application.Lessons.FileUpload Upload(byte[] bytes, string fileName) =>
+        new(new MemoryStream(bytes), fileName, null, bytes.Length);
+}
+
 /// <summary>Deterministic stream tokens: "tok-{resourceId:N}" validates only for that resource.</summary>
 public sealed class FakeStreamTokenService : IStreamTokenService
 {
@@ -232,6 +250,73 @@ public sealed class FakeStreamTokenService : IStreamTokenService
             : new StreamTokenValidation(false, null, "Stream token is invalid.");
 
     public static string TokenFor(Guid resourceId) => $"tok-{resourceId:N}";
+}
+
+/// <summary>
+/// Scripted streaming provider: tests put <see cref="Recordings"/> in whatever state the
+/// provider would report, and read back which inputs were opened and which videos touched.
+/// </summary>
+public sealed class FakeLiveStreamGateway : ILiveStreamGateway
+{
+    public bool IsConfigured { get; set; } = true;
+    /// <summary>Makes every provider call throw, as an outage would.</summary>
+    public bool Unreachable { get; set; }
+    public List<string> CreatedInputs { get; } = [];
+    public Dictionary<string, bool> InputEnabled { get; } = [];
+    public List<LiveRecording> Recordings { get; } = [];
+    public List<string> ProtectedVideos { get; } = [];
+    public List<string> DeletedVideos { get; } = [];
+
+    public Task<string> CreateInputAsync(string name, CancellationToken ct = default)
+    {
+        Call();
+        var id = $"input-{CreatedInputs.Count + 1}";
+        CreatedInputs.Add(id);
+        return Task.FromResult(id);
+    }
+
+    public Task<LiveIngest> GetIngestAsync(string inputId, CancellationToken ct = default)
+    {
+        Call();
+        return Task.FromResult(new LiveIngest("rtmps://live.test:443/live/", $"key-{inputId}"));
+    }
+
+    public Task SetInputEnabledAsync(string inputId, bool enabled, CancellationToken ct = default)
+    {
+        Call();
+        InputEnabled[inputId] = enabled;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<LiveRecording>> ListRecordingsAsync(string inputId, CancellationToken ct = default)
+    {
+        Call();
+        return Task.FromResult<IReadOnlyList<LiveRecording>>(Recordings.ToList());
+    }
+
+    public Task ProtectVideoAsync(string videoId, CancellationToken ct = default)
+    {
+        Call();
+        ProtectedVideos.Add(videoId);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteVideoAsync(string videoId, CancellationToken ct = default)
+    {
+        Call();
+        DeletedVideos.Add(videoId);
+        return Task.CompletedTask;
+    }
+
+    public string CreatePlaybackUrl(string inputOrVideoId, TimeSpan lifetime) => PlaybackUrlFor(inputOrVideoId, lifetime);
+
+    public static string PlaybackUrlFor(string inputOrVideoId, TimeSpan lifetime) =>
+        $"https://stream.test/{inputOrVideoId}/manifest/video.m3u8?ttl={(int)lifetime.TotalSeconds}";
+
+    private void Call()
+    {
+        if (Unreachable) throw new HttpRequestException("The streaming provider is unreachable.");
+    }
 }
 
 /// <summary>In-memory database harness wiring the real repositories and unit of work.</summary>
@@ -260,5 +345,32 @@ public sealed class TestDb : IDisposable
     public IRepository<TEntity> Repo<TEntity>() where TEntity : BaseEntity => new Repository<TEntity>(Context);
     public IUnitOfWork UnitOfWork => new UnitOfWork(Context);
 
+    /// <summary>The answer-photo store over this database, issuing URLs for <paramref name="user"/>.
+    /// Pass a <paramref name="storage"/> to inspect the stored files.</summary>
+    public TeacherOS.Application.Assessments.AnswerPhotoStore AnswerPhotos(ICurrentUser user, FakeFileStorage? storage = null) => new(
+        Repo<TeacherOS.Domain.Assessments.AnswerPhoto>(), storage ?? new FakeFileStorage(), new FakeStreamTokenService(),
+        user, UnitOfWork, Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions()));
+
     public void Dispose() => Context.Dispose();
+}
+
+/// <summary>Records pushes instead of sending them; <see cref="Results"/> scripts what the
+/// push service "answers" per endpoint (default: sent). Thread-safe — delivery is parallel.</summary>
+public sealed class FakeWebPushSender : IWebPushSender
+{
+    private readonly List<(string Endpoint, string P256dh, string Auth, string Payload)> _sent = [];
+
+    public bool IsConfigured { get; set; } = true;
+    public string? PublicKey => IsConfigured ? "test-vapid-public-key" : null;
+    public Dictionary<string, WebPushSendResult> Results { get; } = [];
+    public IReadOnlyList<(string Endpoint, string P256dh, string Auth, string Payload)> Sent
+    {
+        get { lock (_sent) return _sent.ToList(); }
+    }
+
+    public Task<WebPushSendResult> SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default)
+    {
+        lock (_sent) _sent.Add((endpoint, p256dh, auth, payload));
+        return Task.FromResult(Results.GetValueOrDefault(endpoint, WebPushSendResult.Sent));
+    }
 }

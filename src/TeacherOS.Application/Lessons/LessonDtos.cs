@@ -99,7 +99,10 @@ public sealed record ResourceAccessDto(
     Guid ResourceId,
     LessonResourceType ResourceType,
     string StreamUrl,
-    int ExpiresInSeconds);
+    int ExpiresInSeconds,
+    // True for a recording kept at the streaming provider: StreamUrl is then an absolute,
+    // signed HLS manifest URL rather than a path on this API.
+    bool Hls = false);
 
 // --- Video watch tracking ---
 

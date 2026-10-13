@@ -35,6 +35,23 @@ The bell 🔔 collects everything sent to you:
 
 Unread messages show as a count on the bell; open them to mark them read.
 
+### Get the alerts on your phone
+
+Muthabr can sit on your phone like any other app and show alerts on the lock screen,
+even when it is closed. Nothing to download from a store.
+
+1. **Add it to your home screen.**
+   - *Android:* open Muthabr in Chrome, go to the bell 🔔 and tap **Install app**
+     (or the browser menu ⋮ → *Add to Home screen*).
+   - *iPhone / iPad:* open Muthabr in Safari, tap the **Share** button, then
+     **Add to Home Screen**.
+2. **Open Muthabr from the new icon** and sign in.
+3. Go to the bell 🔔, tap **Turn on notifications**, and choose **Allow** when the phone asks.
+
+On an iPhone the button in step 3 only appears after steps 1 and 2. Repeat on each phone
+you want alerts on. To stop them, tap **Turn off** in the same place — signing out stops
+them on that phone too.
+
 ### Privacy
 
 You see **only your own children** — the ones the teacher has linked to you — and no
@@ -79,6 +96,23 @@ one else's data. Other parents cannot see your children either.
 - **الإعلانات** — تغييرات المواعيد والإجازات وأخبار المعلم العامة.
 
 الرسائل غير المقروءة تظهر كعدد على الجرس؛ افتحها لتُعلَّم كمقروءة.
+
+### استقبل التنبيهات على هاتفك
+
+يمكن أن يكون مثابر على هاتفك مثل أي تطبيق، وتظهر تنبيهاته على شاشة القفل حتى وهو
+مغلق — دون تحميل أي شيء من متجر التطبيقات.
+
+1. **أضفه إلى الشاشة الرئيسية.**
+   - *أندرويد:* افتح مثابر في Chrome، ثم اذهب إلى الجرس 🔔 واضغط **تثبيت التطبيق**
+     (أو من قائمة المتصفح ⋮ ← *إضافة إلى الشاشة الرئيسية*).
+   - *آيفون / آيباد:* افتح مثابر في Safari، اضغط زر **المشاركة**، ثم
+     **إضافة إلى الشاشة الرئيسية**.
+2. **افتح مثابر من الأيقونة الجديدة** وسجّل الدخول.
+3. اذهب إلى الجرس 🔔 واضغط **تفعيل الإشعارات**، ثم اختر **سماح** عندما يسألك الهاتف.
+
+على الآيفون لا يظهر زر الخطوة 3 إلا بعد الخطوتين 1 و2. كرّر ذلك على كل هاتف تريد أن
+تصلك عليه التنبيهات. لإيقافها اضغط **إيقاف** في المكان نفسه — وتسجيل الخروج يوقفها
+على ذلك الهاتف أيضًا.
 
 ### الخصوصية
 

@@ -36,7 +36,7 @@ a DI registration, not a rewrite.
 | Academics | `Subject`, `Course`, `Group`, `GroupStudent` |
 | Lessons | `Lesson`, `LessonResource` |
 | Attendance | `AttendanceSession`, `AttendanceRecord` |
-| Assessments | `Assignment`, `AssignmentSubmission`, `Exam`, `ExamQuestion`, `ExamOption`, `ExamAttempt`, `ExamAnswer` |
+| Assessments | `Assignment`, `AssignmentSubmission`, `Exam`, `ExamQuestion`, `ExamOption`, `ExamAttempt`, `ExamAnswer`, `AnswerPhoto` |
 | Payments | `PaymentPlan`, `StudentSubscription`, `PaymentTransaction` |
 | Notifications | `Notification`, `NotificationRecipient` |
 | AI | `AiGeneration` |
@@ -184,6 +184,48 @@ auto-renew mid-playback preserving position. *Honest limit:* screen recording ca
 prevented without platform DRM; this design ensures there is no stealable URL and any
 capture identifies the leaker.
 
+### Live lessons
+
+A `LiveSession` is one broadcast of a lesson (`LiveSessionService`). The app carries no
+video — it decides who may watch, tells the students, and keeps the outcome. Two providers:
+
+- **YouTube** — the teacher's own stream; the app stores and embeds the link. On end the
+  link becomes a `Link` resource. Free, and only as private as an unlisted link.
+- **Cloudflare** — the platform's own Stream account behind `ILiveStreamGateway`
+  (`CloudflareStreamGateway`), available to a center only when `Tenant.ProtectedLiveEnabled`
+  is set by a platform admin, since the provider bills the platform per minute. Each host
+  gets one reusable live input (`LiveChannel`; RTMPS, automatic recording, signed URLs
+  only) that is enabled only while their session runs. Playback URLs carry an RS256 token
+  signed locally with the account's Stream signing key, so a whole class joining costs no
+  provider call. Browser (WebRTC) ingest is deliberately unused: Stream neither records it
+  nor serves it over HLS.
+
+Rules worth knowing before changing anything:
+
+1. **Joining** (`/live/{id}/join`) is the only door to a stream. It applies
+   `LessonAccessService` — the same rule as a resource grant, extracted so both share it —
+   plus `IPaymentService.CanAttendSessionAsync`, the fee rule of the QR pass at the door.
+2. **Presence is earned.** The player's heartbeat (every 30 s, only while visible/playing)
+   adds wall-clock time; a gap over 90 s is time away. At the end a viewer is present if
+   they followed half the session (`RequiredSeconds`: measured against the longest viewer
+   when a session was left open, never under 5 minutes). It has to be earned because
+   `AttendanceService.RecordOnlineAttendanceAsync` marks them present (`CheckinMethod.Online`,
+   on that day's sheet for the lesson) and so credits the lesson's videos as watched —
+   which opens the next lesson.
+3. **A protected recording is a normal Video resource** with `StreamVideoId` instead of
+   `StoredPath`. `GrantAccessAsync` hands out a signed HLS URL (`ResourceAccessDto.Hls`)
+   after the usual checks, so view limits, watch tracking and the progression gate apply;
+   `ProtectedPlayer` plays it through hls.js (lazy chunk). Attendees are credited with it
+   when it arrives, which is after they were marked present. Deleting the resource deletes
+   the video at the provider.
+4. **Recordings arrive late.** A session ends `Pending`; `SyncRecordingAsync` saves what
+   the provider finished (matching by the session's time window on the host's input) when
+   staff open the lesson and from the `LiveSessionMaintenanceJob` (every 2 min; it also
+   ends sessions left running for 8 h). The job is scheduled after the startup migration
+   and is non-fatal by design — Hangfire needs the database to exist.
+5. The live state is **polled**, not pushed (teacher panel 10 s, student page 30 s): no
+   new SignalR hub, so shared-hosting connection limits are untouched.
+
 ### Rate limiting & hardening
 
 - `auth` policy: 15 req/min per IP on all `/api/v1/auth/*` (brute-force protection).
@@ -192,8 +234,15 @@ capture identifies the leaker.
   password, default admin password, billing checkout enabled without merchant
   credentials) — fail-fast with named offenders.
 - HSTS + `RequireHttpsMetadata` outside Development; forwarded-headers support for
-  reverse proxies; security headers on every response (nosniff, DENY, no-referrer,
-  deny-all CSP); Swagger is Development-only.
+  reverse proxies; security headers on every response (nosniff, DENY; deny-all CSP and
+  `no-referrer` on the API); Swagger is Development-only.
+- The app shell's referrer policy is `strict-origin-when-cross-origin` (header **and** a
+  `<meta name="referrer">` in `index.html`), not `no-referrer`: YouTube refuses to play an
+  embed that is not told which site embeds it (player "Error 153"). The iframe's own
+  `referrerpolicy` attribute is not enough — WebKit (all iPhone browsers) applies the page's
+  policy to frames a script inserts, which is how Angular builds them. The meta tag exists
+  because the service worker serves `index.html` from cache with the headers it first arrived
+  with; a header-only change never reaches an installed app until the file itself changes.
 
 ### Notifications
 
@@ -203,6 +252,19 @@ then calls `INotificationDispatcher` for extra channels. The shipped dispatcher 
 never breaks the triggering request). Flows: announcements (group or tenant-wide),
 payment reminders (overdue families), homework reminders (non-submitters), and
 **automatic absence alerts to parents** fired only on transitions into Absent.
+
+**Web Push** is one more leg of the same dispatcher (`WebPushNotificationDispatcher`), so
+every notification type gets it without touching the feature that raised it. A device opts
+in from the browser; `PushSubscriptions` holds one row per device (endpoint + the keys the
+payload is encrypted to), re-pointed at whoever signs in on that device and removed at
+sign-out. Sending is detached from the request (`WebPushDelivery`, own DI scope, 8 parallel
+sends) and prunes devices the push service reports gone. Three decisions worth knowing:
+the subscribe endpoint only accepts the browser vendors' push hosts, because the server
+POSTs to whatever is stored; `push/unsubscribe` is anonymous by design, the unguessable
+endpoint being the credential, so it still works once the session is dead; and the payload
+is the JSON shape Angular's service worker displays on its own (`notification` +
+`data.onActionClick`), so there is no custom worker code. Off until `WebPush` holds a VAPID
+key pair.
 
 ### AI tools
 
@@ -278,12 +340,13 @@ Teacher/CenterAdmin/PlatformAdmin.
 | `parents` | CRUD, children, portal-account |
 | `subjects`, `courses`, `groups` | CRUD; group enrollment (`/groups/{id}/students`, idempotent, capacity-enforced, drop preserves history) |
 | `lessons` | CRUD, resource upload/link/delete, `/resources/{id}/access` (grant, any authenticated + enrollment check), `/resources/{id}/stream` (anonymous + token) |
+| `live` | staff: `/live/options`, `POST /lessons/{id}/live` (go live), `/live/{id}/ingest` (RTMPS server + key), `/live/{id}/end`; staff + students: `GET /lessons/{id}/live` (204 when none), `/live/{id}/join` (playback), `/live/{id}/heartbeat`; students: `/live/mine`; platform admin: `PUT admin/tenants/{id}/protected-live` |
 | `attendance` | sessions CRUD-lite, bulk mark (upsert), `/sessions/{id}/qr-checkin`, `/student/{id}` summary, standalone `/qr-checkin` |
 | `assignments` | CRUD, submissions roster (missing students included), grade, `/submit` (Student role), `/remind` |
 | `exams` | builder CRUD (questions freeze once attempted; essay model answers stay editable via `/questions/{qid}/model-answer`), `/start` + `/submit` (Student; enqueues AI essay grading), `/results`, attempt review + `/grade/{questionId}`, AI grading `/{id}/ai-grade` + `/attempts/{id}/ai-grade` |
 | `grades` | per-student combined summary |
 | `payments` | plans, record, transactions, `/overdue` (computed live), `/send-reminders` |
-| `notifications` | `/my`, unread-count, mark read, `/announcements` |
+| `notifications` | `/my`, unread-count, mark read, `/announcements`; web push: `/push/config` (enabled + VAPID public key), `/push/subscriptions` (register this device, idempotent), `/push/unsubscribe` (anonymous, by endpoint) |
 | `reports` | `/groups` (attendance %, homework completion %, exam average) |
 | `ai` | 5 generators + `/history` — rate-limited |
 | `student-portal`, `parent-portal` | role-scoped dashboards and "my" resources |
@@ -312,6 +375,20 @@ Interactive docs: `/swagger` (Development only).
   (`/family`). `ProtectedPlayer` handles all protected media (grants, renewal, watermark).
 - Dev proxy-free: `environment.apiUrl` points at `http://localhost:5080/api/v1`;
   production builds should point at the public API origin.
+- **Installable app (PWA):** production builds ship `manifest.webmanifest`, icons and
+  Angular's service worker (`ngsw-config.json`; off under `ng serve`). The worker prefetches
+  the whole app bundle, so the shell opens offline and a deploy cannot strand an open tab on
+  deleted chunks. Three root services start in `App`: `AppInstall` (home-screen prompt),
+  `PushNotifications` (keeps this device's push subscription attached to the signed-in
+  account) and `AppUpdate` (finds a newer build and switches to it at the next page change,
+  never mid-page). `/inbox` is the tap target of every push and redirects to the role's own
+  notifications page; a live-lesson push adds `?lesson=<id>`, which sends a student straight
+  to that lesson instead.
+- **Service-worker gotcha:** the worker answers page navigations with `index.html` before
+  they reach the server. Anything the *server* must answer when opened as a page (an API
+  redirect such as the Paymob return, `/hubs`, `/health`) is excluded under `navigationUrls`
+  in `ngsw-config.json` — keep that list in step with the SPA fallback in `Program.cs`.
+  Protected media adds `ngsw-bypass` to skip the worker entirely.
 
 ---
 
@@ -327,6 +404,8 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 | `Storage` | `RootPath` | Private content root — never expose statically |
 | `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
+| `WebPush` | `PublicKey`, `PrivateKey`, `Subject` | VAPID pair for phone/browser notifications; both empty = off. Generate once and keep (`docs/deployment.md` §8) |
+| `LiveStream:Cloudflare` | `AccountId`, `ApiToken`, `CustomerCode`, `SigningKeyId`, `SigningKeyPem` | The platform's Cloudflare Stream account for protected live lessons; all five or none (`docs/deployment.md` §9). Empty = YouTube links only |
 | `Seed` | `AdminEmail`, `AdminPassword` | First-boot platform admin |
 | `Cors` | `AllowedOrigins` | SPA origins |
 | `Serilog` | standard | Console + rolling files `logs/muthabr-*.log`, 14-day retention, UserId/TenantId on request lines |

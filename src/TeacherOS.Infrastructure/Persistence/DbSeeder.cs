@@ -36,7 +36,11 @@ public static class DbSeeder
 
         // 2) Platform admin
         var adminEmail = (config["Seed:AdminEmail"] ?? "admin@teacheros.local").ToLowerInvariant();
-        if (!await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == adminEmail))
+        // Keyed on the role as well as the seed email: an admin who changed their email in
+        // Account settings must not get a second admin, on the seed password, at the next start.
+        var adminRoleId = roles[RoleNames.PlatformAdmin].Id;
+        if (!await context.UserRoles.AnyAsync(ur => ur.RoleId == adminRoleId)
+            && !await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == adminEmail))
         {
             var admin = new User
             {

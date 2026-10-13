@@ -48,6 +48,8 @@ public static class DependencyInjection
         services.AddScoped<ISignedImageUrls, SignedImageUrls>();
         services.AddScoped<ILessonGateService, LessonGateService>();
         services.AddScoped<ILessonWatchService, LessonWatchService>();
+        services.AddScoped<ILessonAccessService, LessonAccessService>();
+        services.AddScoped<ILiveSessionService, LiveSessionService>();
         services.AddScoped<ILessonCommentService, LessonCommentService>();
         services.AddScoped<IChatService, ChatService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.
@@ -66,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymobConfigService, PaymobConfigService>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
         services.AddScoped<WhatsAppContactsBuilder>();
         services.AddScoped<IWhatsAppSettingsService, WhatsAppSettingsService>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();
@@ -119,6 +122,7 @@ public static class DependencyInjection
         services.AddScoped<IQuestionSemanticService, QuestionSemanticService>();
         services.AddScoped<IQuestionBankService, QuestionBankService>();
         services.AddScoped<QuestionImageFileCleaner>();
+        services.AddScoped<AnswerPhotoStore>();
         services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
         services.AddScoped<IExamGenerationService, ExamGenerationService>();
 

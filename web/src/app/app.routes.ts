@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, roleGuard } from './core/guards';
+import { authGuard, guestGuard, inboxGuard, roleGuard } from './core/guards';
 
 const TEACHING_STAFF = ['Teacher', 'CenterAdmin', 'PlatformAdmin'];
 
@@ -90,6 +90,12 @@ export const routes: Routes = [
     path: 'pay/return',
     canActivate: [authGuard],
     loadComponent: () => import('./portal/pay-return').then((m) => m.PayReturnPage),
+  },
+  {
+    // Push-notification tap target: always redirects (to the role's own inbox), never renders.
+    path: 'inbox',
+    canActivate: [authGuard, inboxGuard],
+    children: [],
   },
   {
     // Students/parents whose center's subscription expired (the API answers 402).

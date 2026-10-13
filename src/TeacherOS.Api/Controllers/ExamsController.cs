@@ -151,6 +151,32 @@ public sealed class ExamsController(
     public async Task<ActionResult<AttemptReviewDto>> MyReview(Guid examId, CancellationToken ct) =>
         Ok(await attemptService.GetMyPassedAttemptAsync(examId, ct));
 
+    /// <summary>Attaches a photo (handwritten working, a drawing on paper) to the student's
+    /// answer to one question of their open attempt (multipart: file).</summary>
+    [HttpPost("{examId:guid}/questions/{questionId:guid}/answer-photos")]
+    [Authorize(Roles = RoleNames.Student)]
+    [RequestSizeLimit(10_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 10_000_000)]
+    public async Task<ActionResult<AnswerPhotoDto>> UploadAnswerPhoto(
+        Guid examId, Guid questionId, IFormFile file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            throw new ConflictException(ValidationMessages.L(
+                "Attach an image to upload.", "أرفق صورة للرفع."));
+
+        await using var stream = file.OpenReadStream();
+        var upload = new FileUpload(stream, file.FileName, file.ContentType, file.Length);
+        return Ok(await attemptService.AddAnswerPhotoAsync(examId, questionId, upload, ct));
+    }
+
+    [HttpDelete("{examId:guid}/answer-photos/{photoId:guid}")]
+    [Authorize(Roles = RoleNames.Student)]
+    public async Task<IActionResult> RemoveAnswerPhoto(Guid examId, Guid photoId, CancellationToken ct)
+    {
+        await attemptService.RemoveAnswerPhotoAsync(examId, photoId, ct);
+        return NoContent();
+    }
+
     // --- Question figures (images) ---
 
     /// <summary>Attaches a figure image directly to a saved exam question (multipart: file +

@@ -96,6 +96,12 @@ export class AuthService {
       .pipe(tap((response) => this.persist(response))); // server rotates all tokens
   }
 
+  changeEmail(newEmail: string, currentPassword: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/change-email`, { newEmail, currentPassword })
+      .pipe(tap((response) => this.persist(response))); // fresh tokens carry the new email
+  }
+
   telegramStatus(): Observable<TelegramStatus> {
     return this.http.get<TelegramStatus>(`${environment.apiUrl}/auth/telegram`);
   }
@@ -119,6 +125,13 @@ export class AuthService {
     if (this.hasRole('Student')) return '/portal';
     if (this.hasRole('Parent')) return '/family';
     return '/login';
+  }
+
+  /** Role-appropriate notification inbox — the same page, mounted under each shell. */
+  notificationsUrl(): string {
+    if (this.hasRole('Student')) return '/portal/notifications';
+    if (this.hasRole('Parent')) return '/family/notifications';
+    return '/notifications';
   }
 
   /** Role-appropriate account settings page (holds the change-password form). */

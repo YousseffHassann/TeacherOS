@@ -177,6 +177,33 @@ see the poster on the lesson card, on the home page's "continue learning" card a
 banner of the lesson page. No poster? They see a generated cover in your center colours with
 the lesson's initials — every lesson looks finished either way.
 
+### Live lessons
+
+Open a **published** lesson and use the **Live lesson** card. Pressing **Go live** notifies
+the lesson's students (and their parents); they watch inside the lesson page, and the home
+page shows them a **Live now** strip. On WhatsApp and Telegram the notification includes the
+link to the lesson, so a tap opens it (after signing in, if they are not already).
+
+- **YouTube link** — start an *unlisted* live stream on your own YouTube channel (YouTube
+  Studio → Go live), then paste its link and press **Go live**. Free. Remember that anyone
+  who gets the link can also watch it on YouTube.
+- **Protected stream** — offered only if the platform enabled it for your center. Press
+  **Go live**, then copy the **Server** and **Stream key** shown into OBS (Settings → Stream →
+  Custom) or a phone streaming app, and start streaming. The card says *Your broadcast is
+  arriving* once it does. Only your students can watch. The two values stay the same for your
+  next lessons — keep the key to yourself.
+
+While you are live the card shows how many students are watching, and **Preview what students
+see** plays the stream as they get it. Press **End live lesson** when you finish:
+
+- **The recording is saved to the lesson's materials** — at once for YouTube (the same link),
+  a minute or so later for a protected stream, where it becomes a protected video with the
+  watermark, view limits and watch report like any upload.
+- **Students who followed the lesson are marked present** on their group's attendance sheet
+  (shown as *Online*), which also counts the lesson's videos as watched for them. Following
+  means about half the session with the page open; opening it for a moment does not count.
+- A student whose fees have lapsed cannot join — the same rule as the QR pass at the door.
+
 ## 6. Attendance
 
 Two ways to take it — use whichever fits the moment:
@@ -204,6 +231,8 @@ flagged automatically, and students may revise their answer until you grade it.
 
 **Grading:** open the assignment → the roster shows every enrolled student —
 **including those who haven't submitted**. Enter score + feedback per submission.
+Students can write with the symbol keyboard and attach **photos** of work done on
+paper (or a drawing); the photos sit under the answer — click one to open it full size.
 
 **Chasing homework:** press **Send reminder** — only students who haven't submitted
 get notified.
@@ -240,6 +269,10 @@ and to review or grade essays — totals recompute as you go:
   (for example after you added a model answer to an exam already taken). Tick *re-grade
   earlier AI scores* if you improved the model answer; your own scores are never touched.
 - Essays without a model answer stay **pending** for manual grading, as before.
+- Students may answer short-answer, essay and drawing questions with **photos** of
+  their written working. A photographed answer always waits for you: the AI does not
+  read photos, and a short answer whose typed text does not match is held for your
+  review instead of being marked wrong.
 
 **Grades** combines assignments + exams into a per-student summary.
 
@@ -268,6 +301,15 @@ as you read.
 
 Automatic notifications you never have to send manually: absence alerts to parents,
 payment reminders (from the Payments page), homework reminders (from an assignment).
+
+**On phones.** Families can add Muthabr to their home screen — no app store — and turn on
+notifications there; from then on everything above also lands on their lock screen, even
+with Muthabr closed. You don't send anything differently. The steps are in the parent and
+student manuals (in short: install from the **Notifications** page on Android, or Safari's
+**Share → Add to Home Screen** on iPhone, then tap **Turn on notifications**). Do the same
+on your own phone from **Notifications** or **Account**. Two things to tell parents: on an
+iPhone it only works from the home-screen icon, and a linked Telegram or WhatsApp is still
+the surest channel on phones that block background apps.
 
 ---
 

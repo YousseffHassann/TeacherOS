@@ -113,6 +113,33 @@ jobs:
           Write-Host "NexusWa settings injected (BaseUrl=$($env:NEXUSWA_BASE_URL.Trim()))."
         shell: pwsh
 
+      # Web push (docs/deployment.md §8): the VAPID key pair as two small secrets, merged the
+      # same way. No-ops unless BOTH are set (ProductionGuards refuses to boot on half a pair).
+      # Set them once and leave them: devices subscribe against the public key, so a new pair
+      # disconnects every phone until its owner reopens the app.
+      - name: Inject Web Push keys
+        env:
+          WEBPUSH_PUBLIC_KEY: ${{ secrets.WEBPUSH_PUBLIC_KEY }}
+          WEBPUSH_PRIVATE_KEY: ${{ secrets.WEBPUSH_PRIVATE_KEY }}
+          WEBPUSH_SUBJECT: ${{ secrets.WEBPUSH_SUBJECT }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WEBPUSH_PUBLIC_KEY) -or [string]::IsNullOrWhiteSpace($env:WEBPUSH_PRIVATE_KEY)) {
+            Write-Host 'WEBPUSH_PUBLIC_KEY / WEBPUSH_PRIVATE_KEY not both set; leaving WebPush as in APPSETTINGS_PRODUCTION.'; exit 0
+          }
+          $path = './publish/appsettings.Production.json'
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          if (-not ($json.PSObject.Properties.Name -contains 'WebPush')) {
+            $json | Add-Member -NotePropertyName 'WebPush' -NotePropertyValue ([pscustomobject]@{})
+          }
+          $json.WebPush | Add-Member -NotePropertyName 'PublicKey' -NotePropertyValue $env:WEBPUSH_PUBLIC_KEY.Trim() -Force
+          $json.WebPush | Add-Member -NotePropertyName 'PrivateKey' -NotePropertyValue $env:WEBPUSH_PRIVATE_KEY.Trim() -Force
+          if (-not [string]::IsNullOrWhiteSpace($env:WEBPUSH_SUBJECT)) {
+            $json.WebPush | Add-Member -NotePropertyName 'Subject' -NotePropertyValue $env:WEBPUSH_SUBJECT.Trim() -Force
+          }
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding UTF8
+          Write-Host 'Web Push keys injected into appsettings.Production.json.'
+        shell: pwsh
+
       - name: Create app_offline.htm to stop IIS
         run: echo "<html><body>Site is updating...</body></html>" > ./publish/app_offline.htm
 

@@ -5,6 +5,11 @@
   <title>Muthabr | مثابر</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Embedded players (YouTube, Vimeo) must be told which site embeds them, or YouTube
+       shows "Error 153"; this sends our origin only, never a path. It repeats the server's
+       Referrer-Policy header on purpose: the installed app serves this page from its cache
+       with whatever headers it first arrived with, so the policy has to travel in the page. -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="مثابر (Muthabr) — منصة متكاملة لإدارة السناتر التعليمية: الحصص والاختبارات والدرجات والمدفوعات للمعلمين والطلاب وأولياء الأمور.">
   <meta property="og:title" content="Muthabr | مثابر">
   <meta property="og:description" content="منصة متكاملة لإدارة السناتر التعليمية: الحصص والاختبارات والدرجات والمدفوعات.">
@@ -12,6 +17,13 @@
   <meta property="og:type" content="website">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <!-- Installable app: the manifest drives Android/desktop; iOS still wants its own icon
+       and title, and only shows the app without browser chrome when told to here. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Muthabr">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body>
   <app-root></app-root>

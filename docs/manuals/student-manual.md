@@ -35,12 +35,26 @@ read PDFs and follow links inside the protected player.
 > own email is displayed over the video. Recording or sharing lesson content is
 > traceable directly to your account.
 
+**Live lessons.** When your teacher goes live you get a notification, and **Home** and
+**My Lessons** show a red **Live now** card — tap it to watch inside the lesson. Keep the
+page open while you watch: that is how your attendance is counted, and you are marked
+present only if you follow most of the lesson. When it ends, the recording appears in the
+lesson's materials.
+
 ### Homework
 
 Open an assignment, write your answer, **Submit**. Until the teacher grades it, you
 can revise and resubmit as many times as you want. Submitting after the due date is
 allowed but marked **late**. Once graded, you'll see your score and the teacher's
 feedback.
+
+You don't have to type everything:
+
+- **∑** next to the answer box opens the symbol keyboard (math, chemistry, physics…);
+  what you write is shown typeset underneath.
+- **Add photo** attaches pictures of homework you solved on paper (up to 8) — on a
+  phone, **Take a photo** opens the camera. **Draw a figure** opens a drawing pad.
+  Photos alone are a complete answer; you can also mix them with text.
 
 ### Exams
 
@@ -53,6 +67,10 @@ you're ready.
   unanswered questions score zero.
 - Multiple-choice, true/false and short answers are graded instantly; essays appear
   after your teacher grades them.
+- Short-answer, essay and drawing questions also take **photos** of work you did on
+  paper (up to 4 per question), and **∑** opens the symbol keyboard. A photo is saved
+  the moment it finishes uploading, so attach it before the timer runs out. An answer
+  with a photo is graded by your teacher, not instantly.
 
 ### Grades
 
@@ -73,6 +91,10 @@ and your game history — and your parents hear how you placed.
 - Can't see a lesson your friend sees? You may be in a different group — ask your teacher.
 - "Too many attempts" at login? Wait a minute and try again.
 - The bell 🔔 shows announcements and reminders from your teacher — check it.
+- Want them on your phone without opening Muthabr? Add Muthabr to your home screen
+  (Android: **Install app** under **Notifications**; iPhone: Safari's **Share** →
+  **Add to Home Screen**), open it from the new icon, then tap **Turn on notifications**
+  under **Notifications**.
 
 ---
 
@@ -105,6 +127,11 @@ and your game history — and your parents hear how you placed.
 > الفيديوهات **للمشاهدة وليست للتحميل** — لا يوجد زر تحميل، وبريدك الإلكتروني يظهر
 > فوق الفيديو أثناء المشاهدة. أي تسجيل أو مشاركة لمحتوى الدروس يمكن تتبّعه مباشرة
 > إلى حسابك.
+
+**الحصص المباشرة.** عندما يبدأ معلمك بثًا مباشرًا يصلك إشعار، وتظهر بطاقة حمراء
+**مباشر الآن** في **الرئيسية** و**دروسي** — اضغط عليها لتشاهد البث داخل الدرس. أبقِ
+الصفحة مفتوحة أثناء المشاهدة: هكذا يُحتسب حضورك، ولا يُسجَّل حضورك إلا إذا تابعت معظم
+الحصة. بعد انتهاء البث يظهر التسجيل ضمن ملفات الدرس.
 
 ### الواجبات
 
@@ -141,5 +168,9 @@ and your game history — and your parents hear how you placed.
 - لا ترى درسًا يراه زميلك؟ ربما أنت في مجموعة مختلفة — اسأل معلمك.
 - ظهرت رسالة "محاولات كثيرة" عند تسجيل الدخول؟ انتظر دقيقة وحاول مجددًا.
 - الجرس 🔔 يعرض إعلانات المعلم وتذكيراته — تابعه باستمرار.
+- تريدها على هاتفك دون أن تفتح مثابر؟ أضف مثابر إلى الشاشة الرئيسية (أندرويد: **تثبيت
+  التطبيق** في صفحة **الإشعارات**؛ آيفون: زر **المشاركة** في Safari ← **إضافة إلى الشاشة
+  الرئيسية**)، وافتحه من الأيقونة الجديدة، ثم اضغط **تفعيل الإشعارات** في صفحة
+  **الإشعارات**.
 
 </div>

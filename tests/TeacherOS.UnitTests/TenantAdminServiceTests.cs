@@ -153,5 +153,21 @@ public class TenantAdminServiceTests : IDisposable
         Assert.Null((await _db.Context.Tenants.SingleAsync()).WhatsAppGateway);
     }
 
+    [Fact]
+    public async Task SetProtectedLive_IsOffByDefault_AndShowsInTheList()
+    {
+        Assert.False((await _service.ListAsync(null)).Single().ProtectedLiveEnabled);
+
+        await _service.SetProtectedLiveAsync(_tenant.Id, true);
+        Assert.True((await _service.ListAsync(null)).Single().ProtectedLiveEnabled);
+
+        await _service.SetProtectedLiveAsync(_tenant.Id, false);
+        Assert.False((await _db.Context.Tenants.SingleAsync()).ProtectedLiveEnabled);
+    }
+
+    [Fact]
+    public async Task SetProtectedLive_UnknownCenter_IsNotFound() =>
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.SetProtectedLiveAsync(Guid.NewGuid(), true));
+
     public void Dispose() => _db.Dispose();
 }

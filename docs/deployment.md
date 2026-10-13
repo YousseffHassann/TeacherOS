@@ -299,3 +299,156 @@ daily limit is hit, the upload still succeeds and the file falls back to downloa
 Trigger **Actions → "Deploy to MonsterASP.NET via FTPS" → Run workflow** to push the new
 config. Then **upload a fresh `.pptx`/`.docx`** — conversion runs at upload time, so files
 uploaded before this was configured won't have a PDF and will still download.
+
+## 8. The installable app and notifications on phones (web push)
+
+Muthabr installs to a phone's home screen straight from the browser — no app store — and
+can then deliver notifications to the lock screen even while it is closed. Installing needs
+nothing from you: the production build already ships the manifest, icons and service worker.
+It does need **HTTPS** (every host above provides it).
+
+Notifications need one thing: a **VAPID key pair**, which is how the server identifies itself
+to the browser vendors' push services (Google, Apple, Mozilla, Microsoft). There is no
+account to open and nothing to pay.
+
+### 1. Generate the pair (once per environment)
+
+```bash
+node -e "const c=require('crypto').createECDH('prime256v1');c.generateKeys();const b=x=>x.toString('base64url');console.log('WEBPUSH_PUBLIC_KEY  = '+b(c.getPublicKey()));console.log('WEBPUSH_PRIVATE_KEY = '+b(c.getPrivateKey()))"
+```
+
+### 2. Give it to the server
+
+**MonsterASP / FTP deploy** — add two secrets to the `staging` environment and re-run the
+workflow; the "Inject Web Push keys" step merges them into the config:
+
+| Secret | Value |
+|--------|-------|
+| `WEBPUSH_PUBLIC_KEY` | the public key printed above |
+| `WEBPUSH_PRIVATE_KEY` | the private key printed above |
+| `WEBPUSH_SUBJECT` | optional — a `mailto:` address the push services can reach you at. Defaults to `App:PublicWebUrl`. |
+
+(Or put a `"WebPush": { "PublicKey": "…", "PrivateKey": "…" }` block in
+`APPSETTINGS_PRODUCTION` yourself.)
+
+**Docker** — `-e WebPush__PublicKey=… -e WebPush__PrivateKey=…`.
+
+Without the keys everything else works and the notification controls simply stay hidden.
+With only one of the two, the app refuses to boot in Production (`ProductionGuards`).
+
+> **Keep the pair.** Every device subscribes against the public key. Replace it and no
+> existing device can be reached until its owner next opens the app, which then
+> re-subscribes by itself. Treat the private key like the JWT signing key.
+
+### 3. What people do
+
+Sign in → **Notifications** (the bell) or **Account** → **Turn on notifications**. The same
+card offers **Install app** on Android/desktop Chrome and shows the *Share → Add to Home
+Screen* steps on iPhone. The user manuals in `docs/manuals/` have the wording to send to
+families.
+
+Know before you promise it to anyone:
+
+- **iPhone/iPad:** notifications work only after the app is added to the Home Screen and
+  opened from there (iOS 16.4 or later). In a Safari tab the card says so instead of
+  offering the switch.
+- **Huawei phones without Google services** do not receive web push. Aggressive battery
+  savers (Xiaomi, Oppo, …) can delay it. Telegram and WhatsApp delivery are unaffected, so
+  keep those linked as the fallback.
+- Notifications are sent for everything that already reaches the in-app bell. Chat messages
+  are not among them yet.
+
+### 4. After a deploy
+
+Phones keep the build they cached, so the app opens instantly and keeps working through a
+deploy. Each open app checks for a newer build every 30 minutes and when it comes back to
+the foreground, then switches to it at the next page change. A phone that was closed picks
+it up the first time it is opened and navigated.
+
+### Trying it locally
+
+`ng serve` has no service worker, so neither install nor push can be tested there. Use the
+deployed layout instead: `ng build`, `dotnet publish`, copy `web/dist/muthabr-web/browser`
+into the publish folder's `wwwroot`, set `WebPush__PublicKey`/`WebPush__PrivateKey`, and run
+the published app — `http://localhost` counts as secure for service workers.
+
+## 9. Live lessons
+
+A teacher can broadcast a lesson live: its students are notified, watch inside the lesson
+page, and when the teacher ends it the recording joins the lesson's materials and the students
+who followed it are marked present. The video never passes through this app or its host, so
+shared hosting is fine. There are two ways to carry the video, and a center can use either.
+
+| | YouTube link | Protected stream (Cloudflare Stream) |
+|---|---|---|
+| Cost | Free | $1 per 1,000 minutes watched + $5/month per 1,000 minutes stored (Cloudflare's prices when this was written — check theirs) |
+| Setup | None | The steps below, once for the platform |
+| Who can watch | Anyone who gets the YouTube link | Only students the app admits (signed, expiring playback) |
+| Recording | The same YouTube link, saved as a lesson link | A protected lesson video: watermark, view limits and watch tracking apply |
+| Teacher broadcasts from | YouTube Studio (webcam, phone app or OBS) | OBS or a phone streaming app — **not** a browser tab |
+
+**YouTube** works on every deployment with nothing configured. The teacher starts an unlisted
+live stream on their own channel and pastes its link. YouTube decides whether a channel may go
+live and be embedded (first-time live access takes about a day to activate, and "Allow
+embedding" must be on for the stream); if the player inside the lesson says the video is
+unavailable, that is where to look.
+
+### Turning on the protected stream
+
+It runs on **one Cloudflare account that you own**; centers never see Cloudflare. It stays off
+for every center until you enable it per center (step 4), because every minute a center's
+students watch is billed to you.
+
+1. In Cloudflare, subscribe to **Stream**, then note the **Account ID** and the **customer
+   code** — the `CODE` in your playback host `customer-CODE.cloudflarestream.com` (Stream
+   dashboard).
+2. Create an **API token** with the *Stream: Edit* permission (My Profile → API Tokens).
+3. Create a **signing key** — its `id` and `pem` are shown only once, so save both:
+
+   ```bash
+   curl -X POST -H "Authorization: Bearer YOUR_API_TOKEN" \
+     https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/stream/keys
+   ```
+
+   Then add the five values to the `APPSETTINGS_PRODUCTION` secret (Docker:
+   `-e LiveStream__Cloudflare__AccountId=…` and so on) and redeploy:
+
+   ```json
+   "LiveStream": {
+     "Cloudflare": {
+       "AccountId": "YOUR_ACCOUNT_ID",
+       "ApiToken": "YOUR_API_TOKEN",
+       "CustomerCode": "CODE",
+       "SigningKeyId": "the key's id",
+       "SigningKeyPem": "the key's pem, exactly as returned"
+     }
+   }
+   ```
+
+   All five or none: with only some of them set, the app refuses to boot in Production
+   (`ProductionGuards`). Treat the API token and the signing key like the JWT signing key.
+4. Sign in as the platform admin → **Centers** → press **Protected live: off** on a center to
+   turn it on. Its teachers now see a *Protected stream* choice next to *YouTube link* when
+   they go live.
+
+Before promising it to a center, run one short test broadcast end to end yourself: go live on
+a test lesson, stream a minute from OBS, watch it as a student, end it, and check that the
+recording appears in the lesson's materials and plays.
+
+### Know before you promise it to anyone
+
+- **No broadcasting from the browser.** Cloudflare does not record browser (WebRTC)
+  broadcasts, and the recording is the point, so the teacher uses OBS on a computer or an RTMP
+  app on a phone (Larix Broadcaster, Streamlabs…). The app shows the two values to paste —
+  server and stream key — and they stay the same for that teacher's later lessons.
+- **Recordings cost storage until deleted.** Deleting the recording from the lesson's materials
+  deletes it at Cloudflare too. A recording becomes available a minute or so after the
+  broadcast stops; the lesson page (and a background job, where the host keeps one running)
+  collects it.
+- **Attendance is earned.** A student is marked present after following about half of the
+  session with the page open — and, as with attendance in the room, being present credits the
+  lesson's videos as watched. Opening the stream for a moment does neither.
+- **Fees apply.** Joining a live lesson follows the same fee rule as the QR pass at the door: a
+  student whose fees have lapsed is refused until they are settled.
+- **One live lesson per lesson, and one protected broadcast per teacher, at a time.** A session
+  nobody ended is closed automatically after 8 hours.

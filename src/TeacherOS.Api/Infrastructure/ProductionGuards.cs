@@ -41,6 +41,20 @@ public static class ProductionGuards
         if (string.IsNullOrWhiteSpace(nexusWaBaseUrl) != string.IsNullOrWhiteSpace(nexusWaApiKey))
             problems.Add("NexusWa is half-configured: set both NexusWa__BaseUrl and NexusWa__ApiKey, or neither (pilot off).");
 
+        // Web Push: one VAPID key without the other is a typo, not a choice — and it would
+        // surface only as notifications that silently never arrive.
+        if (string.IsNullOrWhiteSpace(configuration["WebPush:PublicKey"])
+            != string.IsNullOrWhiteSpace(configuration["WebPush:PrivateKey"]))
+            problems.Add("WebPush is half-configured: set both WebPush__PublicKey and WebPush__PrivateKey, or neither (web push off).");
+
+        // Protected live lessons: a partly filled Cloudflare Stream section would pass for
+        // "off" and leave the admin wondering why the option never appears for any center.
+        var streamSettings = TeacherOS.Infrastructure.LiveStream.CloudflareStreamOptions.Keys
+            .Select(key => configuration[$"{TeacherOS.Infrastructure.LiveStream.CloudflareStreamOptions.SectionName}:{key}"])
+            .ToList();
+        if (streamSettings.Any(string.IsNullOrWhiteSpace) && !streamSettings.All(string.IsNullOrWhiteSpace))
+            problems.Add("LiveStream:Cloudflare is half-configured: set all of AccountId, ApiToken, CustomerCode, SigningKeyId and SigningKeyPem (LiveStream__Cloudflare__…), or none (protected live lessons off).");
+
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");

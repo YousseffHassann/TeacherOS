@@ -83,6 +83,7 @@ try
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -207,7 +208,16 @@ try
     {
         var headers = context.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
-        headers["Referrer-Policy"] = "no-referrer";
+
+        // API responses send no referrer anywhere. The app shell must send its origin (and
+        // only its origin — never a path or query, so no link token can leak): an embedded
+        // provider needs to know which site embeds it, and YouTube refuses to play without it
+        // ("Error 153"). The iframe's own referrerpolicy attribute cannot grant this on its
+        // own — WebKit, the engine of every iPhone browser, applies the page's policy to a
+        // frame that a script adds, which is how the SPA builds its embeds.
+        var isApi = context.Request.Path.StartsWithSegments("/api")
+            || context.Request.Path.StartsWithSegments("/health");
+        headers["Referrer-Policy"] = isApi ? "no-referrer" : "strict-origin-when-cross-origin";
 
         var isProtectedStream = context.Request.Path.StartsWithSegments("/api/v1/lessons/resources")
             && context.Request.Path.Value!.EndsWith("/stream", StringComparison.OrdinalIgnoreCase);
@@ -220,8 +230,7 @@ try
             headers["X-Frame-Options"] = "DENY";
             // Deny-all CSP only on API surfaces: the bundled SPA in wwwroot must load
             // its own scripts and styles, and Swagger ships its own assets.
-            if (context.Request.Path.StartsWithSegments("/api")
-                || context.Request.Path.StartsWithSegments("/health"))
+            if (isApi)
                 headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
         }
         await next();
@@ -289,6 +298,9 @@ try
 
     // SPA deep links (e.g. /lessons/123) fall back to index.html when the bundled
     // frontend is present; API, docs and health paths keep their real status codes.
+    // The SPA's service worker makes the same decision in the browser, before a request
+    // ever gets here: a prefix excluded below must also be excluded in
+    // web/ngsw-config.json ("navigationUrls"), or the worker answers it with index.html.
     if (File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html")))
         app.MapFallbackToFile("{*path:regex(^(?!api/|swagger|openapi|health|hubs|hangfire).*$)}", "index.html");
 
@@ -305,6 +317,20 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Database migration/seeding failed. Is SQL Server running? (docker compose up -d)");
+    }
+
+    // Live lessons: collect recordings that were not ready at the end, end abandoned sessions.
+    // Scheduled only now because Hangfire needs the database the migration above creates on a
+    // first boot — and never fatal: opening a lesson collects its recording too, so this job
+    // adds promptness, not correctness.
+    try
+    {
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>(
+            "live-session-maintenance", j => j.RunAsync(CancellationToken.None), "*/2 * * * *");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Could not schedule live-session maintenance; recordings are still collected when their lesson is opened.");
     }
 
     // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant

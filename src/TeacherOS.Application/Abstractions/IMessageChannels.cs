@@ -32,3 +32,23 @@ public interface ITelegramSender
     Task<string?> GetBotUsernameAsync(CancellationToken ct = default);
     Task<bool> SendAsync(long chatId, string text, CancellationToken ct = default);
 }
+
+/// <summary>What a push service answered for one device.</summary>
+public enum WebPushSendResult
+{
+    Sent,
+    /// <summary>The device unsubscribed or the registration expired — never retry, drop the row.</summary>
+    Gone,
+    /// <summary>Anything else (push service down, rejected keys): keep the row, try next time.</summary>
+    Failed
+}
+
+/// <summary>Web Push (the browser/installed-app notification channel). Off until the
+/// server has a VAPID key pair; <see cref="PublicKey"/> is the half browsers subscribe with.</summary>
+public interface IWebPushSender
+{
+    bool IsConfigured { get; }
+    /// <summary>VAPID public key (base64url); null when unconfigured.</summary>
+    string? PublicKey { get; }
+    Task<WebPushSendResult> SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default);
+}

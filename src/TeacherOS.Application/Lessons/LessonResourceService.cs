@@ -1,12 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
-using TeacherOS.Domain.Academics;
-using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Lessons;
-using TeacherOS.Domain.Students;
-
-using TeacherOS.Application.Payments;
 
 namespace TeacherOS.Application.Lessons;
 
@@ -37,23 +33,27 @@ public sealed record ResourceStream(string PhysicalPath, string ContentType, str
 ///    shared or scraped URL stops working almost immediately.
 /// 4. Videos are streamed with range support and no download disposition — there is no
 ///    "download" endpoint for protected media at all.
+/// 5. A saved live-lesson recording lives at the streaming provider instead of on disk. It
+///    goes through the same grant (so every rule above still applies) and plays from a
+///    provider URL signed for the same lifetime.
 /// </summary>
 public sealed class LessonResourceService(
     IRepository<Lesson> lessons,
     IRepository<LessonResource> resources,
-    IRepository<GroupStudent> enrollments,
-    IRepository<Student> students,
     IUnitOfWork unitOfWork,
     IFileStorage fileStorage,
     IDocumentPdfConverter pdfConverter,
     IStreamTokenService streamTokens,
     ICurrentUser currentUser,
-    IPaymentService payments,
-    ILessonGateService lessonGates,
+    ILessonAccessService lessonAccess,
     ILessonWatchService lessonWatches,
+    ILiveStreamGateway liveStream,
     Microsoft.Extensions.Options.IOptions<AppOptions> appOptions,
-    IClock clock) : ILessonResourceService
+    ILogger<LessonResourceService> logger) : ILessonResourceService
 {
+    /// <summary>The provider refuses playback tokens that outlive this.</summary>
+    private static readonly TimeSpan MaxProviderGrant = TimeSpan.FromHours(23);
+
     // Configurable (App:LessonGrantHours, default 24h) so materials stay accessible
     // across a study day. Every grant re-checks enrollment, active status and payment,
     // so a longer link never widens who may access — only how long one opened link lasts.
@@ -156,6 +156,20 @@ public sealed class LessonResourceService(
             fileStorage.Delete(resource.PdfStoredPath);
         resources.Remove(resource);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // A recording kept at the provider is billed for as long as it exists there. The row
+        // is already gone, so a failure here only leaves an orphan to clean up by hand.
+        if (resource.StreamVideoId is { } videoId)
+        {
+            try
+            {
+                await liveStream.DeleteVideoAsync(videoId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not delete recording {VideoId} at the streaming provider; it still occupies storage there.", videoId);
+            }
+        }
     }
 
     /// <summary>Renders an Office document to PDF for viewing; returns null when not applicable or on failure.</summary>
@@ -177,12 +191,23 @@ public sealed class LessonResourceService(
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
 
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
-        var student = await EnsureCanViewAsync(resource, ct);
+        var student = await lessonAccess.EnsureCanViewAsync(resource.Lesson!, ct);
 
         // Limited videos: opening one costs a viewing sitting (students only) — the check
         // sits on the grant because that is the only door to the stream.
         if (student is not null && resource.ResourceType == LessonResourceType.Video)
             await lessonWatches.RegisterViewAsync(resource, student.Id, ct);
+
+        if (resource.StreamVideoId is { } videoId)
+        {
+            var lifetime = GrantLifetime < MaxProviderGrant ? GrantLifetime : MaxProviderGrant;
+            return new ResourceAccessDto(
+                resource.Id,
+                resource.ResourceType,
+                liveStream.CreatePlaybackUrl(videoId, lifetime),
+                (int)lifetime.TotalSeconds,
+                Hls: true);
+        }
 
         var token = streamTokens.Issue(resource.Id, userId, GrantLifetime);
         return new ResourceAccessDto(
@@ -217,50 +242,6 @@ public sealed class LessonResourceService(
             fileStorage.GetPhysicalPath(streamPath),
             contentType,
             resource.FileName);
-    }
-
-    /// <summary>
-    /// Teachers/admins: tenant scope suffices (returns null). Students: enrollment in the
-    /// lesson's group; the checked student profile is returned for follow-up rules.
-    /// </summary>
-    private async Task<Student?> EnsureCanViewAsync(LessonResource resource, CancellationToken ct)
-    {
-        if (currentUser.IsInRole(RoleNames.Teacher) ||
-            currentUser.IsInRole(RoleNames.CenterAdmin) ||
-            currentUser.IsInRole(RoleNames.PlatformAdmin))
-            return null;
-
-        var lesson = resource.Lesson!;
-        if (!lesson.IsPublished)
-            throw new ForbiddenAccessException(ValidationMessages.L("This lesson is not published.", "هذا الدرس غير منشور."));
-
-        var student = await students.Query()
-            .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
-            ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
-
-        if (!student.IsActive)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "Your account is inactive — contact your center.",
-                "حسابك غير نشط — تواصل مع السنتر."));
-
-        // Payment lapse locks materials newer than the paid period (grant-level,
-        // so the rule holds even against direct API calls).
-        var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
-        if (paidThrough is { } limit && clock.UtcNow > limit
-            && (lesson.LessonDateUtc ?? lesson.CreatedAtUtc) > limit)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "This lesson is locked until the fees are settled.",
-                "هذا الدرس مقفول حتى سداد المصاريف."));
-
-        // Progression gate (quiz + video), enforced at grant level too so a locked
-        // lesson's media cannot be streamed through a direct API call.
-        await lessonGates.EnsureNotLockedAsync(student.Id, lesson.Id, ct);
-
-        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
-
-        if (!enrolled)
-            throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));
-        return student;
     }
 
     public async Task<LessonResourceDto> SetViewLimitAsync(

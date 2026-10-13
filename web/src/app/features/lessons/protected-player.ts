@@ -17,6 +17,7 @@ import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, LessonResourceType, ResourceWatch, WatchRange } from '../../core/models';
 import { environment } from '../../../environments/environment';
+import { attachHls } from './hls-source';
 import { PdfViewer } from './pdf-viewer';
 
 /**
@@ -31,6 +32,10 @@ import { PdfViewer } from './pdf-viewer';
  * video were actually played — seeking ahead is not "watching" — and reports them to the
  * server periodically, so completion means the student covered the whole video. The first
  * report (on metadata) returns the stored state and resumes from the last position.
+ *
+ * A saved live-lesson recording is a video like any other here, except that its grant is a
+ * signed HLS manifest at the streaming provider instead of a file on our API — everything
+ * above (watermark, renewal, watch tracking) works on it unchanged.
  */
 @Component({
   selector: 'app-protected-player',
@@ -41,7 +46,7 @@ import { PdfViewer } from './pdf-viewer';
         @if (resourceType() === 'Video') {
           <video
             #videoEl
-            [src]="url"
+            [attr.src]="hls() ? null : url"
             controls
             controlsList="nodownload noremoteplayback"
             disablePictureInPicture
@@ -112,6 +117,8 @@ export class ProtectedPlayer implements OnDestroy {
   private readonly videoEl = viewChild<ElementRef<HTMLVideoElement>>('videoEl');
 
   protected readonly src = signal<string | null>(null);
+  /** The current source is an HLS manifest (a provider-hosted recording), fed through attachHls. */
+  protected readonly hls = signal(false);
   /** A refused grant (view limit spent, locked lesson) — shown in place of the player. */
   protected readonly error = signal<string | null>(null);
   protected readonly safeSrc = computed<SafeResourceUrl | null>(() => {
@@ -128,6 +135,9 @@ export class ProtectedPlayer implements OnDestroy {
 
   private refreshTimer?: ReturnType<typeof setTimeout>;
   private markTimer?: ReturnType<typeof setInterval>;
+  // Where an HLS source should pick up after a grant renewal swapped its manifest URL.
+  private hlsResumeAt = 0;
+  private hlsResumePlaying = false;
 
   // --- Watch tracking state (one viewing session of one video) ---
   private static readonly REPORT_EVERY_MS = 20_000;
@@ -151,6 +161,28 @@ export class ProtectedPlayer implements OnDestroy {
       this.markX.set(5 + Math.random() * 70);
       this.markY.set(8 + Math.random() * 75);
     }, 6000);
+
+    effect((onCleanup) => {
+      const url = this.src();
+      const el = this.videoEl()?.nativeElement;
+      if (!url || !el || !this.hls()) return;
+
+      let detach: (() => void) | undefined;
+      let cancelled = false;
+      const resumePlaying = this.hlsResumePlaying;
+      void attachHls(el, url, { startAt: this.hlsResumeAt }).then((d) => {
+        if (cancelled) {
+          d();
+          return;
+        }
+        detach = d;
+        if (resumePlaying) void el.play();
+      });
+      onCleanup(() => {
+        cancelled = true;
+        detach?.();
+      });
+    });
 
     effect((onCleanup) => {
       const id = this.resourceId();
@@ -205,9 +237,20 @@ export class ProtectedPlayer implements OnDestroy {
         const resumeAt = video?.currentTime ?? 0;
         const wasPlaying = video ? !video.paused : false;
 
-        this.src.set(`${host}${grant.streamUrl}`);
+        this.hls.set(grant.hls === true);
+        if (grant.hls) {
+          // An absolute, signed manifest URL at the streaming provider; the HLS effect
+          // re-attaches it and resumes where the previous grant left off.
+          this.hlsResumeAt = resumeAt;
+          this.hlsResumePlaying = wasPlaying;
+          this.src.set(grant.streamUrl);
+        } else {
+          // ngsw-bypass: video seeks with Range requests and documents load in an <iframe>;
+          // both go straight to the network, never through the app's service worker.
+          this.src.set(`${host}${grant.streamUrl}&ngsw-bypass=true`);
+        }
 
-        if (video && resumeAt > 0) {
+        if (!grant.hls && video && resumeAt > 0) {
           setTimeout(() => {
             const el = this.videoEl()?.nativeElement;
             if (el) {

@@ -34,7 +34,7 @@ public class AuthServiceTests : IDisposable
             _email, _telegram, Microsoft.Extensions.Options.Options.Create(new AppOptions()),
             new RegisterRequestValidator(), new LoginRequestValidator(),
             new ForgotPasswordRequestValidator(), new ResetPasswordRequestValidator(),
-            new ChangePasswordRequestValidator(),
+            new ChangePasswordRequestValidator(), new ChangeEmailRequestValidator(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthService>.Instance);
     }
 
@@ -212,6 +212,79 @@ public class AuthServiceTests : IDisposable
             () => _service.RefreshAsync(new RefreshRequest(login.RefreshToken)));
         var refreshed = await _service.RefreshAsync(new RefreshRequest(response.RefreshToken));
         Assert.NotEmpty(refreshed.AccessToken);
+    }
+
+    [Fact]
+    public async Task ChangeEmail_VerifiesPassword_MovesTheLogin_RevokesOtherSessions()
+    {
+        var login = await RegisterApprovedAsync();
+        _currentUser.UserId = login.User.Id;
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.ChangeEmailAsync(
+            new ChangeEmailRequest("new@example.com", "WrongCurrent1")));
+        Assert.Equal("teacher@example.com", (await _db.Context.Users.SingleAsync()).Email);
+
+        // Stored normalised, exactly like registration and login.
+        var response = await _service.ChangeEmailAsync(
+            new ChangeEmailRequest("  New@Example.com ", "StrongPass123"));
+        Assert.Equal("new@example.com", response.User.Email);
+
+        // The old address no longer signs in; the new one does, with the same password.
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.LoginAsync(new LoginRequest("teacher@example.com", "StrongPass123")));
+        var relogin = await _service.LoginAsync(new LoginRequest("new@example.com", "StrongPass123"));
+        Assert.Equal(login.User.Id, relogin.User.Id);
+
+        // The pre-change refresh token was revoked; the fresh one still works.
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.RefreshAsync(new RefreshRequest(login.RefreshToken)));
+        var refreshed = await _service.RefreshAsync(new RefreshRequest(response.RefreshToken));
+        Assert.Equal("new@example.com", refreshed.User.Email);
+    }
+
+    [Fact]
+    public async Task ChangeEmail_RejectsTakenOrUnchangedOrMalformedEmail()
+    {
+        await RegisterApprovedAsync("other@example.com");
+        // A removed account still reserves its address (the unique index ignores soft delete).
+        _db.Context.Users.Add(new User
+        {
+            FirstName = "Gone", LastName = "User", Email = "removed@example.com",
+            PasswordHash = "-", IsDeleted = true
+        });
+        await _db.Context.SaveChangesAsync();
+
+        var login = await RegisterApprovedAsync();
+        _currentUser.UserId = login.User.Id;
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.ChangeEmailAsync(
+            new ChangeEmailRequest("OTHER@example.com", "StrongPass123")));
+        await Assert.ThrowsAsync<ConflictException>(() => _service.ChangeEmailAsync(
+            new ChangeEmailRequest("removed@example.com", "StrongPass123")));
+        await Assert.ThrowsAsync<ConflictException>(() => _service.ChangeEmailAsync(
+            new ChangeEmailRequest("teacher@example.com", "StrongPass123")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => _service.ChangeEmailAsync(
+            new ChangeEmailRequest("not-an-email", "StrongPass123")));
+
+        var user = await _db.Context.Users.SingleAsync(u => u.Id == login.User.Id);
+        Assert.Equal("teacher@example.com", user.Email);
+    }
+
+    [Fact]
+    public async Task ChangeEmail_BurnsResetLinksSentToTheOldAddress()
+    {
+        var login = await RegisterApprovedAsync();
+        await _service.ForgotPasswordAsync(new ForgotPasswordRequest("teacher@example.com"));
+        var token = System.Text.RegularExpressions.Regex.Match(
+            Assert.Single(_email.Sent).Body, @"\?token=([\w-]+)").Groups[1].Value;
+
+        _currentUser.UserId = login.User.Id;
+        await _service.ChangeEmailAsync(new ChangeEmailRequest("new@example.com", "StrongPass123"));
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(
+            () => _service.ResetPasswordAsync(new ResetPasswordRequest(token, null, null, "NewStrong123")));
+        var relogin = await _service.LoginAsync(new LoginRequest("new@example.com", "StrongPass123"));
+        Assert.NotEmpty(relogin.AccessToken);
     }
 
     public void Dispose() => _db.Dispose();

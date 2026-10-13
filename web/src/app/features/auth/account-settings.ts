@@ -7,13 +7,14 @@ import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, CenterBranding, TelegramLinkCode, TelegramStatus, WhatsAppGateway, WhatsAppSettings } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
 import { WhatsAppSettingsApi } from '../../core/api.services';
+import { DeviceNotifications } from '../notifications/device-notifications';
 import { CenterLogo } from '../students/center-logo';
 import { CenterIdentityForm } from './center-identity-form';
 
-/** Role-agnostic account page: change password + link Telegram for notifications. */
+/** Role-agnostic account page: change password or email + link Telegram for notifications. */
 @Component({
   selector: 'app-account-settings',
-  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo, CenterIdentityForm],
+  imports: [FormsModule, PasswordField, ReactiveFormsModule, TPipe, CenterLogo, CenterIdentityForm, DeviceNotifications],
   template: `
     <div class="page-head">
       <h1>{{ 'account.title' | t }}</h1>
@@ -53,6 +54,38 @@ import { CenterIdentityForm } from './center-identity-form';
         </button>
       </form>
     </div>
+
+    <div class="card form-card">
+      <h2>{{ 'account.email' | t }}</h2>
+      <p class="muted">
+        {{ 'account.emailHint' | t }} <strong dir="ltr">{{ auth.user()?.email }}</strong>
+      </p>
+
+      @if (emailMessage()) {
+        <div class="alert" [class.alert-ok]="!emailError()" [class.alert-danger]="emailError()">
+          {{ emailMessage() }}
+        </div>
+      }
+
+      <form [formGroup]="emailForm" (ngSubmit)="changeEmail()">
+        <div class="field">
+          <label for="newEmail">{{ 'account.newEmail' | t }}</label>
+          <input id="newEmail" type="email" formControlName="newEmail" autocomplete="email" dir="ltr" />
+        </div>
+        <div class="field">
+          <label for="emailPassword">{{ 'account.currentPassword' | t }}</label>
+          <app-password-field #emailPw>
+            <input id="emailPassword" [type]="emailPw.type()" formControlName="currentPassword"
+                   autocomplete="current-password" dir="ltr" />
+          </app-password-field>
+        </div>
+        <button class="btn" type="submit" [disabled]="emailForm.invalid || savingEmail()">
+          {{ (savingEmail() ? 'common.saving' : 'common.save') | t }}
+        </button>
+      </form>
+    </div>
+
+    <app-device-notifications />
 
     <div class="card form-card">
       <h2>{{ 'account.telegram' | t }}</h2>
@@ -214,6 +247,9 @@ export class AccountSettingsPage implements OnDestroy {
   protected readonly busy = signal(false);
   protected readonly passwordMessage = signal<string | null>(null);
   protected readonly passwordError = signal(false);
+  protected readonly savingEmail = signal(false);
+  protected readonly emailMessage = signal<string | null>(null);
+  protected readonly emailError = signal(false);
   protected readonly telegram = signal<TelegramStatus | null>(null);
   protected readonly linkCode = signal<TelegramLinkCode | null>(null);
 
@@ -229,6 +265,11 @@ export class AccountSettingsPage implements OnDestroy {
   protected readonly form = this.fb.nonNullable.group({
     currentPassword: ['', Validators.required],
     newPassword: ['', [Validators.required, Validators.minLength(8)]],
+  });
+
+  protected readonly emailForm = this.fb.nonNullable.group({
+    newEmail: ['', [Validators.required, Validators.email]],
+    currentPassword: ['', Validators.required],
   });
 
   constructor() {
@@ -357,6 +398,29 @@ export class AccountSettingsPage implements OnDestroy {
         this.passwordMessage.set(validation ?? problem?.detail ?? this.i18n.t('common.error'));
         this.passwordError.set(true);
         this.saving.set(false);
+      },
+    });
+  }
+
+  changeEmail(): void {
+    if (this.emailForm.invalid) return;
+    this.savingEmail.set(true);
+    this.emailMessage.set(null);
+
+    const { newEmail, currentPassword } = this.emailForm.getRawValue();
+    this.auth.changeEmail(newEmail.trim(), currentPassword).subscribe({
+      next: () => {
+        this.emailForm.reset();
+        this.emailMessage.set(this.i18n.t('account.emailChanged'));
+        this.emailError.set(false);
+        this.savingEmail.set(false);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        const validation = problem?.errors ? Object.values(problem.errors).flat()[0] : null;
+        this.emailMessage.set(validation ?? problem?.detail ?? this.i18n.t('common.error'));
+        this.emailError.set(true);
+        this.savingEmail.set(false);
       },
     });
   }

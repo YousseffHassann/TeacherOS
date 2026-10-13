@@ -54,7 +54,8 @@ export function isStructured(type: QuestionType): boolean {
       @case ('Drawing') {
         @if (scene(); as drawing) {
           <app-sketch-view [scene]="drawing" [imageUrl]="boardImage()" />
-        } @else {
+        } @else if (!answer().answerPhotos?.length) {
+          <!-- With photos attached, the drawing was made on paper: the page shows them instead. -->
           <p class="muted">{{ 'science.noDrawing' | t }}</p>
         }
       }

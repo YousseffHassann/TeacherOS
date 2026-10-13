@@ -9,11 +9,12 @@ import { ApiProblem, Lesson, LessonPoster, LessonResource, LessonWatchReport } f
 import { LessonComments } from './lesson-comments';
 import { LessonPosterEditor } from './lesson-poster-editor';
 import { LinkEmbed } from './link-embed';
+import { LivePanel } from './live-panel';
 import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor, LivePanel],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -44,6 +45,8 @@ import { ProtectedPlayer } from './protected-player';
       @if (error()) {
         <div class="alert alert-danger">{{ error() }}</div>
       }
+
+      <app-live-panel class="no-print" [lessonId]="l.id" [published]="l.isPublished" (materialsChanged)="onMaterialsChanged()" />
 
       <div class="card section">
         <h3>{{ 'lessons.resources' | t }} <span class="badge badge-warn">{{ 'lessons.protected' | t }}</span></h3>
@@ -248,6 +251,12 @@ export class LessonDetailPage {
   onPoster(poster: LessonPoster): void {
     const lesson = this.lesson();
     if (lesson) this.lesson.set({ ...lesson, hasPoster: poster.hasPoster, posterUrl: poster.posterUrl });
+  }
+
+  /** A live lesson's recording was just saved: show it in the materials (and the report). */
+  onMaterialsChanged(): void {
+    this.reload(this.id());
+    if (this.report()) this.reloadReport();
   }
 
   toggleReport(): void {
