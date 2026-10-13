@@ -28,7 +28,8 @@ public sealed class WebPushNotificationDispatcher(
 
         // Only captured data crosses the boundary; the work gets its own scope because the
         // request's DbContext is disposed (and not thread-safe) by the time this runs.
-        var push = new WebPushMessage(notification.Id, notification.Type, notification.Title, notification.Message);
+        var push = new WebPushMessage(
+            notification.Id, notification.Type, notification.Title, notification.Message, notification.RelatedEntityId);
         var recipients = userIds.ToArray();
         // SuppressFlow: the request's HttpContext is an AsyncLocal and would otherwise ride
         // into the task, where the new scope's ICurrentUser would read a context that is
@@ -56,7 +57,8 @@ public sealed class WebPushNotificationDispatcher(
 }
 
 /// <summary>The parts of a notification a push carries, detached from the entity.</summary>
-public sealed record WebPushMessage(Guid NotificationId, NotificationType Type, string Title, string Message);
+public sealed record WebPushMessage(
+    Guid NotificationId, NotificationType Type, string Title, string Message, Guid? RelatedEntityId = null);
 
 /// <summary>
 /// Sends one notification to every device of its recipients and drops the devices the
@@ -79,6 +81,17 @@ public sealed class WebPushDelivery(
     /// <summary>Where a tap lands. The SPA forwards it to the recipient's own inbox, since
     /// the server cannot know which of the three shells that account uses.</summary>
     public const string ClickUrl = "/inbox";
+
+    /// <summary>
+    /// Where a tap on this push lands. A live-lesson alert names its lesson, and the SPA takes
+    /// a student straight into it: a push is the one alert that opens the installed app on
+    /// every phone (a link tapped in a chat opens wherever the phone decides), so it must not
+    /// leave them one screen short of the class.
+    /// </summary>
+    public static string ClickUrlFor(WebPushMessage push) =>
+        push is { Type: NotificationType.LiveLesson, RelatedEntityId: { } lessonId }
+            ? $"{ClickUrl}?lesson={lessonId}"
+            : ClickUrl;
 
     public async Task DeliverAsync(WebPushMessage push, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
@@ -116,8 +129,8 @@ public sealed class WebPushDelivery(
     /// <summary>
     /// The JSON shape Angular's service worker displays by itself: a top-level
     /// <c>notification</c> object is shown as-is, and <c>data.onActionClick</c> tells it what
-    /// a tap does — focus the app if it is already open (the page then routes itself),
-    /// otherwise open it at <see cref="ClickUrl"/>.
+    /// a tap does — focus the app if it is already open (the page then routes itself to the
+    /// same address), otherwise open it at <see cref="ClickUrlFor"/>.
     /// </summary>
     public static string BuildPayload(WebPushMessage push)
     {
@@ -145,7 +158,7 @@ public sealed class WebPushDelivery(
                 {
                     onActionClick = new Dictionary<string, object>
                     {
-                        ["default"] = new { operation = "focusLastFocusedOrOpen", url = ClickUrl }
+                        ["default"] = new { operation = "focusLastFocusedOrOpen", url = ClickUrlFor(push) }
                     }
                 }
             }

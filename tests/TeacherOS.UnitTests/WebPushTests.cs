@@ -271,6 +271,21 @@ public class WebPushDeliveryTests : IDisposable
     }
 
     [Fact]
+    public void Payload_OfALiveLessonAlert_OpensThatLessonOnTap()
+    {
+        var lessonId = Guid.NewGuid();
+        var live = _push with { Type = NotificationType.LiveLesson, RelatedEntityId = lessonId };
+
+        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(live));
+        var click = json.RootElement.GetProperty("notification")
+            .GetProperty("data").GetProperty("onActionClick").GetProperty("default");
+
+        Assert.Equal($"/inbox?lesson={lessonId}", click.GetProperty("url").GetString());
+        // Only a live lesson points anywhere but the inbox, whatever else a notification relates to.
+        Assert.Equal("/inbox", WebPushDelivery.ClickUrlFor(_push with { RelatedEntityId = lessonId }));
+    }
+
+    [Fact]
     public void Payload_KeepsArabicCompact_AndCutsLongBodiesWithoutBreakingAnEmoji()
     {
         // 298 letters then an emoji straddling the cut: the cut must fall before it, not through it.

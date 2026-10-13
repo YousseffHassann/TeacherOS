@@ -21,9 +21,16 @@ export const guestGuard: CanActivateFn = () => {
 };
 
 /** `/inbox` is where a tapped push notification lands. The server sends every recipient the
- *  same link; this forwards it to the inbox under that account's own shell. */
-export const inboxGuard: CanActivateFn = () =>
-  inject(Router).createUrlTree([inject(AuthService).notificationsUrl()]);
+ *  same link; this forwards it to the inbox under that account's own shell — or, for an alert
+ *  about a live lesson (`?lesson=`), takes a student straight into that lesson. */
+export const inboxGuard: CanActivateFn = (route) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  const lessonId = route.queryParamMap.get('lesson');
+  return lessonId && auth.hasRole('Student')
+    ? router.createUrlTree(['/portal/lessons', lessonId])
+    : router.createUrlTree([auth.notificationsUrl()]);
+};
 
 /** Usage: { canActivate: [roleGuard], data: { roles: ['Teacher', 'CenterAdmin'] } }
  *  Users with the wrong role are sent to their own home, not an error page.
