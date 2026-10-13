@@ -382,7 +382,8 @@ Interactive docs: `/swagger` (Development only).
   `PushNotifications` (keeps this device's push subscription attached to the signed-in
   account) and `AppUpdate` (finds a newer build and switches to it at the next page change,
   never mid-page). `/inbox` is the tap target of every push and redirects to the role's own
-  notifications page.
+  notifications page; a live-lesson push adds `?lesson=<id>`, which sends a student straight
+  to that lesson instead.
 - **Service-worker gotcha:** the worker answers page navigations with `index.html` before
   they reach the server. Anything the *server* must answer when opened as a page (an API
   redirect such as the Paymob return, `/hubs`, `/health`) is excluded under `navigationUrls`

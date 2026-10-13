@@ -77,10 +77,15 @@ export class PushNotifications {
       { injector: this.injector },
     );
 
-    // The worker focuses the app when a notification is tapped; getting to the inbox is ours.
-    this.swPush.notificationClicks.subscribe(() => {
+    // The worker focuses the app when a notification is tapped; getting to where the
+    // notification points (the address the worker opens when the app was closed) is ours.
+    this.swPush.notificationClicks.subscribe(({ notification }) => {
       const path = this.router.url.split(/[?#]/)[0];
-      if (!STAY_PUT.some((route) => route.test(path))) void this.router.navigateByUrl('/inbox');
+      if (STAY_PUT.some((route) => route.test(path))) return;
+      const target: unknown = notification.data?.onActionClick?.default?.url;
+      void this.router.navigateByUrl(
+        typeof target === 'string' && target.startsWith('/inbox') ? target : '/inbox',
+      );
     });
   }
 

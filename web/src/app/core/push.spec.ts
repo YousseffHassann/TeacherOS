@@ -256,6 +256,23 @@ describe('PushNotifications', () => {
     expect(navigate).toHaveBeenCalledWith('/inbox');
   });
 
+  it('goes where the tapped notification points, as the worker would have opened it', async () => {
+    signIn();
+    await start();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const pointingAt = (url: string) => ({
+      action: '',
+      notification: { data: { onActionClick: { default: { operation: 'focusLastFocusedOrOpen', url } } } },
+    });
+
+    swPush.notificationClicks.next(pointingAt('/inbox?lesson=7c1f'));
+    expect(navigate).toHaveBeenLastCalledWith('/inbox?lesson=7c1f');
+
+    // Anything that is not the app's own tap target falls back to the inbox.
+    swPush.notificationClicks.next(pointingAt('https://elsewhere.example/'));
+    expect(navigate).toHaveBeenLastCalledWith('/inbox');
+  });
+
   it('leaves a student in their exam when a notification is tapped mid-attempt', async () => {
     signIn();
     await start();
