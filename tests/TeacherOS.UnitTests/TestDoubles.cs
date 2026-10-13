@@ -162,10 +162,10 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
-    public List<(string LessonTitle, IReadOnlyCollection<Guid> StudentIds)> LiveLessonAlerts { get; } = [];
-    public Task NotifyLiveLessonStartedAsync(string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+    public List<(Guid LessonId, string LessonTitle, IReadOnlyCollection<Guid> StudentIds)> LiveLessonAlerts { get; } = [];
+    public Task NotifyLiveLessonStartedAsync(Guid lessonId, string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
     {
-        LiveLessonAlerts.Add((lessonTitle, studentIds));
+        LiveLessonAlerts.Add((lessonId, lessonTitle, studentIds));
         return Task.CompletedTask;
     }
 

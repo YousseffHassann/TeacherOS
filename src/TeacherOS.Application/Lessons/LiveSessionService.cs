@@ -235,7 +235,7 @@ public sealed class LiveSessionService(
             .Select(e => e.StudentId)
             .Distinct()
             .ToListAsync(ct);
-        await notifications.NotifyLiveLessonStartedAsync(lesson.Title, audience, ct);
+        await notifications.NotifyLiveLessonStartedAsync(lesson.Id, lesson.Title, audience, ct);
 
         return await ToStaffDtoAsync(session, ct);
     }

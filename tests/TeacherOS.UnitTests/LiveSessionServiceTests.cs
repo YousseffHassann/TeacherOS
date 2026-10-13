@@ -172,6 +172,7 @@ public class LiveSessionServiceTests : IDisposable
         Assert.Equal(LiveProvider.YouTube, session.Provider);
         Assert.Null(session.RecordingStatus);
         var alert = Assert.Single(_notifications.LiveLessonAlerts);
+        Assert.Equal(_lesson.Id, alert.LessonId);
         Assert.Equal("Waves", alert.LessonTitle);
         Assert.Equal(new[] { _ali.Id, _mona.Id }.Order(), alert.StudentIds.Order());
     }

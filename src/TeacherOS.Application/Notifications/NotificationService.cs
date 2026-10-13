@@ -6,6 +6,7 @@ using TeacherOS.Application.Common;
 using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Students;
@@ -59,8 +60,9 @@ public interface INotificationService
     /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
     Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
     /// <summary>"Your lesson is live now" to the lesson's students and their parents; called
-    /// when a teacher starts a live session.</summary>
-    Task NotifyLiveLessonStartedAsync(string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
+    /// when a teacher starts a live session. On WhatsApp and Telegram it carries the link
+    /// to the lesson.</summary>
+    Task NotifyLiveLessonStartedAsync(Guid lessonId, string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
 }
 
 public sealed class NotificationService(
@@ -318,16 +320,17 @@ public sealed class NotificationService(
     }
 
     public async Task NotifyLiveLessonStartedAsync(
-        string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
+        Guid lessonId, string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default)
     {
         var userIds = await FamilyUserIdsAsync(studentIds, ct);
+        // The lesson is recorded on the notification so the chat channels can link to it.
         await CreateAndDispatchAsync(
             NotificationType.LiveLesson,
             ValidationMessages.L("🔴 Live lesson now", "🔴 حصة مباشرة الآن"),
             ValidationMessages.L(
                 $"\"{lessonTitle}\" is live now — open the lesson to join.",
                 $"الحصة \"{lessonTitle}\" مباشرة الآن — افتح الدرس للانضمام."),
-            userIds, ct);
+            userIds, ct, nameof(Lesson), lessonId);
     }
 
     private Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(
@@ -364,7 +367,8 @@ public sealed class NotificationService(
     }
 
     private async Task<int> CreateAndDispatchAsync(
-        NotificationType type, string title, string message, IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+        NotificationType type, string title, string message, IReadOnlyCollection<Guid> userIds, CancellationToken ct,
+        string? relatedEntityType = null, Guid? relatedEntityId = null)
     {
         if (userIds.Count == 0) return 0;
 
@@ -374,7 +378,9 @@ public sealed class NotificationService(
             Type = type,
             Title = title,
             Message = message,
-            CreatedAtUtc = clock.UtcNow
+            CreatedAtUtc = clock.UtcNow,
+            RelatedEntityType = relatedEntityType,
+            RelatedEntityId = relatedEntityId
         };
         await notifications.AddAsync(notification, ct);
         foreach (var userId in userIds)

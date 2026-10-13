@@ -69,7 +69,7 @@ public sealed class WhatsAppNotificationDispatcher(
             .ToList();
         if (numbers.Count == 0) return;
 
-        var text = $"📢 {notification.Title}\n\n{notification.Message}";
+        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl);
         var type = notification.Type;
 
         // Detached from the request: pacing 30 parents would otherwise hold the
