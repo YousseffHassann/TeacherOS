@@ -84,6 +84,8 @@ const NO_PHOTOS: AnswerPhoto[] = [];
                 }
                 @if (exam.canReview) {
                   <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>
+                } @else if (exam.reviewOpensAtUtc) {
+                  <span class="muted small">🔒 {{ 'sportal.reviewOpensAt' | t }} {{ exam.reviewOpensAtUtc | date: 'medium' }}</span>
                 }
               }
             }
@@ -128,7 +130,9 @@ export class PortalExamsPage {
         <div class="card review-answer" [class.correct]="answer.isCorrect === true" [class.incorrect]="answer.isCorrect === false">
           <div class="answer-head">
             <strong>{{ qi + 1 }}. <app-math-text [text]="answer.questionText" /></strong>
-            @if (answer.isCorrect === true) {
+            @if (answer.unanswered) {
+              <span class="badge badge-warn">{{ 'sportal.notAnswered' | t }}</span>
+            } @else if (answer.isCorrect === true) {
               <span class="badge badge-ok">{{ 'exams.correct' | t }}</span>
             } @else if (answer.isCorrect === false) {
               <span class="badge badge-danger">{{ 'sportal.incorrect' | t }}</span>
@@ -155,7 +159,8 @@ export class PortalExamsPage {
             <app-answer-photos class="answer-photos" [photos]="answer.answerPhotos!" />
           }
           @if (!isStructured(answer.questionType) && answer.correctAnswer) {
-            <p><span class="muted">{{ 'exams.correctAnswer' | t }}:</span> <app-math-text [text]="answer.correctAnswer" /></p>
+            <p><span class="muted">{{ (answer.questionType === 'Essay' ? 'sportal.modelAnswer' : 'exams.correctAnswer') | t }}:</span>
+              <app-math-text [text]="answer.correctAnswer" /></p>
           }
           @if (answer.teacherComment) {
             <p><span class="muted">{{ 'sportal.teacherFeedback' | t }}:</span> {{ answer.teacherComment }}</p>

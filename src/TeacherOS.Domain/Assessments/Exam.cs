@@ -36,6 +36,37 @@ public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
     /// </summary>
     public static bool IsPassing(decimal passPercent, decimal? score, decimal maxScore) =>
         maxScore > 0 && (score ?? 0) * 100 >= passPercent * maxScore;
+
+    /// <summary>
+    /// The attempt whose answers the student may review, or null while review is closed.
+    /// Review opens once the student's latest attempt is fully graded — never over one still
+    /// in progress or awaiting grading. A lesson quiz must also be passed: a failed student
+    /// meets the same questions again on the retake, so the answers stay hidden until then,
+    /// and the review shows the attempt that passed. The portal's exam list and the review
+    /// endpoint both ask here and <see cref="AnswersSealedUntil"/>, so the button and the door
+    /// always agree.
+    /// </summary>
+    public static ExamAttempt? ReviewableAttempt(
+        Guid? lessonId, decimal passPercent, decimal maxScore, IEnumerable<ExamAttempt> studentAttempts)
+    {
+        var newestFirst = studentAttempts.OrderByDescending(a => a.StartedAtUtc).ToList();
+        if (newestFirst.FirstOrDefault() is not { Status: AttemptStatus.Graded } latest) return null;
+        if (lessonId is null) return latest;
+
+        return newestFirst
+            .Where(a => a.Status == AttemptStatus.Graded && IsPassing(passPercent, a.TotalScore, maxScore))
+            .OrderByDescending(a => a.TotalScore).ThenByDescending(a => a.SubmittedAtUtc)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// When the exam's answers come out from under seal, or null if nothing holds them. They
+    /// stay sealed while the exam can still be started, so a student who finished early cannot
+    /// hand the key to classmates still inside the window. An exam with no closing time has
+    /// nothing to wait for.
+    /// </summary>
+    public static DateTime? AnswersSealedUntil(DateTime? availableToUtc, DateTime nowUtc) =>
+        availableToUtc is { } closes && nowUtc < closes ? closes : null;
 }
 
 public enum QuestionType
@@ -65,7 +96,8 @@ public class ExamQuestion : BaseEntity
     /// <summary>
     /// TrueFalse: "true"/"false". ShortAnswer: expected text (case-insensitive match).
     /// Essay: an optional model answer / marking guide — never shown to students during the
-    /// exam; when present it turns on AI grading for the question (see EssayGradingService).
+    /// exam, only in their answer review afterwards; when present it turns on AI grading for
+    /// the question (see EssayGradingService).
     /// </summary>
     public string? CorrectAnswer { get; set; }
     public string? Explanation { get; set; }
