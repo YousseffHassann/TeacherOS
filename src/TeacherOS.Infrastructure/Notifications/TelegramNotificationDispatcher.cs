@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Notifications;
@@ -14,6 +16,7 @@ namespace TeacherOS.Infrastructure.Notifications;
 public sealed class TelegramNotificationDispatcher(
     IRepository<User> users,
     ITelegramSender telegram,
+    IOptions<AppOptions> appOptions,
     ILogger<TelegramNotificationDispatcher> logger) : INotificationDispatcher
 {
     public async Task DispatchAsync(
@@ -27,7 +30,7 @@ public sealed class TelegramNotificationDispatcher(
             .ToListAsync(ct);
         if (chatIds.Count == 0) return;
 
-        var text = $"📢 {notification.Title}\n\n{notification.Message}";
+        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl);
         var sent = 0;
         foreach (var chatId in chatIds)
             if (await telegram.SendAsync(chatId, text, ct))

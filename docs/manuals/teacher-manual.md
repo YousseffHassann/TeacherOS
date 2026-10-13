@@ -181,7 +181,8 @@ the lesson's initials — every lesson looks finished either way.
 
 Open a **published** lesson and use the **Live lesson** card. Pressing **Go live** notifies
 the lesson's students (and their parents); they watch inside the lesson page, and the home
-page shows them a **Live now** strip.
+page shows them a **Live now** strip. On WhatsApp and Telegram the notification includes the
+link to the lesson, so a tap opens it (after signing in, if they are not already).
 
 - **YouTube link** — start an *unlisted* live stream on your own YouTube channel (YouTube
   Studio → Go live), then paste its link and press **Go live**. Free. Remember that anyone
