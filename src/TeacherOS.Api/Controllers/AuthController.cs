@@ -55,6 +55,11 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     public async Task<ActionResult<AuthResponse>> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
         Ok(await authService.ChangePasswordAsync(request, ct));
 
+    [HttpPost("change-email")]
+    [Authorize]
+    public async Task<ActionResult<AuthResponse>> ChangeEmail(ChangeEmailRequest request, CancellationToken ct) =>
+        Ok(await authService.ChangeEmailAsync(request, ct));
+
     [HttpGet("telegram")]
     [Authorize]
     public async Task<ActionResult<TelegramStatusDto>> TelegramStatus(CancellationToken ct) =>

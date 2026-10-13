@@ -25,6 +25,9 @@ public interface IAuthService
     Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default);
     /// <summary>Authenticated. Revokes all refresh tokens and returns a fresh session.</summary>
     Task<AuthResponse> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
+    /// <summary>Authenticated, any role. Re-checks the password, revokes all refresh tokens
+    /// and returns a fresh session carrying the new email.</summary>
+    Task<AuthResponse> ChangeEmailAsync(ChangeEmailRequest request, CancellationToken ct = default);
 
     Task<TelegramStatusDto> GetTelegramStatusAsync(CancellationToken ct = default);
     Task<TelegramLinkCodeDto> CreateTelegramLinkCodeAsync(CancellationToken ct = default);
@@ -53,6 +56,7 @@ public sealed class AuthService(
     IValidator<ForgotPasswordRequest> forgotValidator,
     IValidator<ResetPasswordRequest> resetValidator,
     IValidator<ChangePasswordRequest> changeValidator,
+    IValidator<ChangeEmailRequest> changeEmailValidator,
     ILogger<AuthService> logger) : IAuthService
 {
     private const int RefreshTokenDays = 14;
@@ -364,6 +368,49 @@ public sealed class AuthService(
         var response = await IssueTokensAsync(user, roleNames, ct);
         await unitOfWork.SaveChangesAsync(ct);
         logger.LogInformation("Password changed for user {UserId}", userId);
+        return response;
+    }
+
+    public async Task<AuthResponse> ChangeEmailAsync(ChangeEmailRequest request, CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
+        await changeEmailValidator.ValidateAndThrowAsync(request, ct);
+
+        var user = await users.Query().FirstAsync(u => u.Id == userId, ct);
+        // The email is the login identity: without this check, anyone at an unattended
+        // signed-in device could move the account to an address they control.
+        if (!passwordHasher.Verify(user.PasswordHash, request.CurrentPassword))
+            throw new AuthenticationFailedException(ValidationMessages.L(
+                "Current password is incorrect.", "كلمة المرور الحالية غير صحيحة."));
+
+        var email = request.NewEmail.Trim().ToLowerInvariant();
+        var previousEmail = user.Email;
+        if (email == previousEmail)
+            throw new ConflictException(ValidationMessages.L(
+                "This is already your email address.", "هذا هو بريدك الإلكتروني الحالي بالفعل."));
+
+        // Soft-deleted users keep their email (unique index), so look past the filter — a
+        // clear 409 beats a database error at save time.
+        var emailTaken = await users.Query().IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct);
+        if (emailTaken)
+            throw new ConflictException(ValidationMessages.L("An account with this email already exists.", "يوجد حساب بهذا البريد الإلكتروني بالفعل."));
+
+        user.Email = email;
+
+        // A reset link or code already sitting in the old mailbox must die with the address.
+        var pendingResets = await resetTokens.Query()
+            .Where(t => t.UserId == userId && t.UsedAtUtc == null)
+            .ToListAsync(ct);
+        foreach (var pending in pendingResets)
+            pending.UsedAtUtc = clock.UtcNow;
+
+        // Same as a password change: every other device is signed out, and this session
+        // continues on fresh tokens (the access token carries the email as a claim).
+        await RevokeActiveRefreshTokensAsync(userId, ct);
+        var roleNames = await GetRoleNamesAsync(userId, ct);
+        var response = await IssueTokensAsync(user, roleNames, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        logger.LogInformation("Email changed for user {UserId}: {PreviousEmail} -> {Email}", userId, previousEmail, email);
         return response;
     }
 

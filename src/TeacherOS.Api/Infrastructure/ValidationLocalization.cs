@@ -36,6 +36,7 @@ public static class ValidationLocalization
         ["LastName"] = "اسم العائلة",
         ["MaxScore"] = "الدرجة العظمى",
         ["Name"] = "الاسم",
+        ["NewEmail"] = "البريد الإلكتروني الجديد",
         ["Notes"] = "الملاحظات",
         ["Options"] = "الخيارات",
         ["Password"] = "كلمة المرور",

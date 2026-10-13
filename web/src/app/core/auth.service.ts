@@ -96,6 +96,12 @@ export class AuthService {
       .pipe(tap((response) => this.persist(response))); // server rotates all tokens
   }
 
+  changeEmail(newEmail: string, currentPassword: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/change-email`, { newEmail, currentPassword })
+      .pipe(tap((response) => this.persist(response))); // fresh tokens carry the new email
+  }
+
   telegramStatus(): Observable<TelegramStatus> {
     return this.http.get<TelegramStatus>(`${environment.apiUrl}/auth/telegram`);
   }
