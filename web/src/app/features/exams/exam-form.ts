@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { concatMap, from, map } from 'rxjs';
 import { CoursesApi, ExamQuestionPayload, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
+import { toLocalInput } from '../../core/local-time';
 import {
   ApiProblem,
   AssessmentStatus,
@@ -59,14 +60,6 @@ const MAX_ORDER_ITEMS = 12; // mirrors ExamPayloadValidator
 const MAX_PINS = 20;
 
 const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != null;
-
-/** A UTC timestamp as a datetime-local value in the browser's time zone — the inverse of the
- *  `new Date(value).toISOString()` the form saves with, so an untouched date round-trips as is. */
-function toLocalInput(utc: string | null): string | null {
-  if (!utc) return null;
-  const at = new Date(utc);
-  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
 
 /** Exam builder: template-driven drafts keep the dynamic question list simple. */
 @Component({
