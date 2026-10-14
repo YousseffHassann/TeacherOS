@@ -47,7 +47,9 @@ public sealed record MyExamDto(
     bool? Passed, // lesson quizzes only; null until an attempt is fully graded
     bool CanRetake, bool CanReview,
     // Lesson quizzes only: the quiz stays closed until the lesson's videos are watched.
-    Guid? LessonId = null, bool RequiresVideoWatch = false);
+    Guid? LessonId = null, bool RequiresVideoWatch = false,
+    // Set while the exam's still-open window is the only thing holding the answer review back.
+    DateTime? ReviewOpensAtUtc = null);
 
 /// <summary>Cheap identity facts for the portal chrome (nav, guards) — no aggregates.</summary>
 public sealed record StudentPortalProfileDto(
@@ -341,6 +343,7 @@ public sealed class StudentPortalQueries(
         var quizLessonIds = list.Where(e => e.LessonId != null).Select(e => e.LessonId!.Value).Distinct().ToList();
         var unwatched = (await lessonGates.GetLessonsWithUnwatchedVideosAsync(student.Id, quizLessonIds, ct)).ToHashSet();
 
+        var now = clock.UtcNow;
         return list.Select(e =>
         {
             myAttempts.TryGetValue(e.Id, out var examAttempts);
@@ -350,18 +353,21 @@ public sealed class StudentPortalQueries(
                 .Select(a => a.TotalScore)
                 .ToList();
             // Pass/fail exists only for lesson quizzes: they carry the pass mark, may be
-            // retaken until passed, and unlock answer review once passed.
+            // retaken until passed, and keep answer review closed until passed.
             bool? passed = e.LessonId is not null && e.MaxScore > 0 && gradedScores is { Count: > 0 }
                 ? gradedScores.Any(s => Exam.IsPassing(e.PassPercent, s, e.MaxScore))
                 : null;
             var status = latest is null ? "NotStarted" : latest.Status.ToString();
             var canRetake = latest?.Status == AttemptStatus.Graded && passed == false;
+            var reviewable = Exam.ReviewableAttempt(e.LessonId, e.PassPercent, e.MaxScore, examAttempts ?? []) is not null;
+            var sealedUntil = reviewable ? Exam.AnswersSealedUntil(e.AvailableToUtc, now) : null;
             return new MyExamDto(
                 e.Id, e.Title, e.CourseTitle, e.DurationMinutes,
                 e.AvailableFromUtc, e.AvailableToUtc, e.QuestionCount, e.MaxScore,
                 status, latest?.Status == AttemptStatus.Graded ? latest.TotalScore : null,
-                e.LessonTitle, e.PassPercent, passed, canRetake, passed == true,
-                e.LessonId, e.LessonId is { } quizLesson && unwatched.Contains(quizLesson));
+                e.LessonTitle, e.PassPercent, passed, canRetake, reviewable && sealedUntil is null,
+                e.LessonId, e.LessonId is { } quizLesson && unwatched.Contains(quizLesson),
+                sealedUntil);
         }).ToList();
     }
 
