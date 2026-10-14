@@ -54,6 +54,8 @@ public static class DependencyInjection
         services.AddScoped<IChatService, ChatService>();
         // Replaced by the SignalR implementation in the API host; no-op elsewhere.
         services.AddScoped<IChatRealtimeNotifier, NullChatRealtimeNotifier>();
+        // Replaced by Web Push in the infrastructure layer; no-op elsewhere.
+        services.AddScoped<IChatPushNotifier, NullChatPushNotifier>();
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IAssignmentService, AssignmentService>();
         services.AddScoped<IExamService, ExamService>();
@@ -69,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
+        services.AddScoped<AppBadgeCounter>();
         services.AddScoped<WhatsAppContactsBuilder>();
         services.AddScoped<IWhatsAppSettingsService, WhatsAppSettingsService>();
         services.AddScoped<INotificationDispatcher, InAppNotificationDispatcher>();

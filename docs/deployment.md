@@ -355,8 +355,12 @@ Know before you promise it to anyone:
 - **Huawei phones without Google services** do not receive web push. Aggressive battery
   savers (Xiaomi, Oppo, …) can delay it. Telegram and WhatsApp delivery are unaffected, so
   keep those linked as the fallback.
-- Notifications are sent for everything that already reaches the in-app bell. Chat messages
-  are not among them yet.
+- Notifications are sent for everything that already reaches the in-app bell, and for chat
+  messages: a student's or parent's message alerts every teacher/admin of the center, a staff
+  reply alerts that student or parent. One alert per thread — the next message replaces it.
+- The installed app's icon shows the unread total (bell + chat), like a native messenger, and
+  updates with every push even while the app is closed. On iPhone that needs iOS 16.4+ and
+  notifications allowed; Android's launchers mostly show a dot or nothing.
 
 ### 4. After a deploy
 

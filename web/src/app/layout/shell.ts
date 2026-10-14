@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { BillingApi } from '../core/api.services';
+import { AppBadge } from '../core/app-badge';
 import { AuthService } from '../core/auth.service';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
@@ -241,5 +242,6 @@ export class ShellLayout {
     }
     this.chatUnread.init();
     this.notifUnread.init();
+    inject(AppBadge).start();
   }
 }

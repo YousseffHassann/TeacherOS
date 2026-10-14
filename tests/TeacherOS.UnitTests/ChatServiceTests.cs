@@ -20,11 +20,24 @@ public sealed class RecordingChatNotifier : IChatRealtimeNotifier
     }
 }
 
+public sealed class RecordingChatPushNotifier : IChatPushNotifier
+{
+    public List<(Guid TenantId, IReadOnlyCollection<Guid> Recipients, ChatMessageDto Message)> Pushed { get; } = [];
+
+    public Task MessageSentAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> recipientUserIds, ChatMessageDto message, CancellationToken ct = default)
+    {
+        Pushed.Add((tenantId, recipientUserIds, message));
+        return Task.CompletedTask;
+    }
+}
+
 public class ChatServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
     private readonly RecordingChatNotifier _notifier = new();
+    private readonly RecordingChatPushNotifier _pushNotifier = new();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly User _teacherUser;
     private readonly User _studentUser;
@@ -54,7 +67,28 @@ public class ChatServiceTests : IDisposable
 
     private ChatService Create(FakeCurrentUser user) => new(
         _db.Repo<Conversation>(), _db.Repo<ChatMessage>(), _db.Repo<Student>(), _db.Repo<Parent>(),
-        _db.Repo<User>(), _db.UnitOfWork, user, _clock, _notifier, new SendMessageRequestValidator());
+        _db.Repo<User>(), _db.Repo<UserRole>(), _db.UnitOfWork, user, _clock, _notifier, _pushNotifier,
+        new SendMessageRequestValidator());
+
+    /// <summary>Gives <paramref name="user"/> a role, creating the role row on first use.</summary>
+    private void Grant(User user, string roleName)
+    {
+        var role = _db.Context.Roles.Local.FirstOrDefault(r => r.Name == roleName) ?? new Role { Name = roleName };
+        _db.Context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id, Role = role });
+        _db.Context.SaveChanges();
+    }
+
+    private User AddUser(Guid tenantId, string firstName, bool isActive = true)
+    {
+        var user = new User
+        {
+            TenantId = tenantId, FirstName = firstName, LastName = "Staff",
+            Email = $"{Guid.NewGuid():N}@x.local", PasswordHash = "x", IsActive = isActive
+        };
+        _db.Context.Add(user);
+        _db.Context.SaveChanges();
+        return user;
+    }
 
     [Fact]
     public async Task StartConversation_WithStudent_IsIdempotent()
@@ -125,6 +159,45 @@ public class ChatServiceTests : IDisposable
         Assert.Equal(_tenantId, push.TenantId);
         Assert.Equal(_studentUser.Id, push.ParticipantUserId);
         Assert.False(push.Message.SentByStaff);
+    }
+
+    [Fact]
+    public async Task SendMessage_FromThePortal_AlertsEveryActiveTeacherAndAdminOfTheCenter()
+    {
+        Grant(_teacherUser, RoleNames.Teacher);
+        var admin = AddUser(_tenantId, "Admin");
+        Grant(admin, RoleNames.CenterAdmin);
+        var assistant = AddUser(_tenantId, "Assistant");
+        Grant(assistant, RoleNames.Teacher);
+        Grant(assistant, RoleNames.Assistant);
+        var leftTheCenter = AddUser(_tenantId, "Former", isActive: false);
+        Grant(leftTheCenter, RoleNames.Teacher);
+        var otherCenter = AddUser(Guid.NewGuid(), "Elsewhere");
+        Grant(otherCenter, RoleNames.Teacher);
+        Grant(_studentUser, RoleNames.Student);
+
+        var conversation = await _studentService.GetMyConversationAsync();
+        await _studentService.SendMessageAsync(conversation.Id, new SendMessageRequest("Is there class today?"));
+
+        var push = Assert.Single(_pushNotifier.Pushed);
+        Assert.Equal(_tenantId, push.TenantId);
+        Assert.Equal(new[] { _teacherUser.Id, admin.Id, assistant.Id }.Order(), push.Recipients.Order());
+        Assert.Equal("Is there class today?", push.Message.Body);
+    }
+
+    [Fact]
+    public async Task SendMessage_StaffReply_AlertsOnlyTheParticipant()
+    {
+        Grant(_teacherUser, RoleNames.Teacher);
+        var colleague = AddUser(_tenantId, "Colleague");
+        Grant(colleague, RoleNames.Teacher);
+
+        var conversation = await _teacherService.StartConversationAsync(new StartConversationRequest(_student.Id, null));
+        await _teacherService.SendMessageAsync(conversation.Id, new SendMessageRequest("Yes, at 5."));
+
+        var push = Assert.Single(_pushNotifier.Pushed);
+        Assert.Equal([_studentUser.Id], push.Recipients);
+        Assert.True(push.Message.SentByStaff);
     }
 
     [Fact]

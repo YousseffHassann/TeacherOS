@@ -10,9 +10,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Messaging;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Messaging;
 using TeacherOS.Domain.Notifications;
+using TeacherOS.Domain.Parents;
 using TeacherOS.Infrastructure.Notifications;
 using TeacherOS.Infrastructure.WebPush;
 using Xunit;
@@ -170,15 +173,20 @@ public class PushSubscriptionServiceTests : IDisposable
 
 public class WebPushDeliveryTests : IDisposable
 {
-    private readonly TestDb _db = new();
+    private static readonly Guid TenantId = Guid.NewGuid();
+    // Deliveries run inside the recipients' center, as BackgroundWebPush scopes them.
+    private readonly TestDb _db = new(new FakeTenantProvider { TenantId = TenantId });
     private readonly FakeWebPushSender _sender = new();
     private readonly WebPushDelivery _delivery;
-    private readonly WebPushMessage _push = new(Guid.NewGuid(), NotificationType.AbsenceAlert, "Absence alert", "Omar was marked absent.");
+    private readonly WebPushMessage _push = new(
+        TenantId, "AbsenceAlert", "absence-1", "Absence alert", "Omar was marked absent.", "/inbox");
 
     public WebPushDeliveryTests()
     {
+        var badges = new AppBadgeCounter(
+            _db.Repo<NotificationRecipient>(), _db.Repo<Conversation>(), _db.Repo<UserRole>());
         _delivery = new WebPushDelivery(
-            _db.Repo<User>(), _db.Repo<PushSubscription>(), _db.UnitOfWork, _sender,
+            _db.Repo<User>(), _db.Repo<PushSubscription>(), badges, _db.UnitOfWork, _sender,
             NullLogger<WebPushDelivery>.Instance);
     }
 
@@ -257,32 +265,134 @@ public class WebPushDeliveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Deliver_PutsEachRecipientsOwnUnreadTotalOnTheirAppIcon()
+    {
+        const string parentPhone = "https://fcm.googleapis.com/fcm/send/parent-phone";
+        const string teacherPhone = "https://web.push.apple.com/teacher-phone";
+        var parentUser = await AddUserAsync(true, parentPhone);
+        var teacherUser = await AddUserAsync(true, teacherPhone);
+        var teacherRole = new Role { Name = RoleNames.Teacher };
+        _db.Context.UserRoles.Add(new UserRole { UserId = teacherUser, RoleId = teacherRole.Id, Role = teacherRole });
+
+        // Notifications: two unread for the parent (plus one read), one for the teacher.
+        AddNotification(parentUser, isRead: false);
+        AddNotification(parentUser, isRead: false);
+        AddNotification(parentUser, isRead: true);
+        AddNotification(teacherUser, isRead: false);
+
+        // The parent's thread: one staff reply they have not read, one they have; and one of
+        // their own messages the (shared) staff inbox has not read.
+        var readUpTo = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
+        var parent = new Parent { TenantId = TenantId, UserId = parentUser, FirstName = "Hassan", LastName = "Ali" };
+        var thread = new Conversation
+        {
+            TenantId = TenantId, ParticipantType = ConversationParticipantType.Parent,
+            ParticipantUserId = parentUser, ParentId = parent.Id, LastMessageAtUtc = readUpTo,
+            StaffLastReadAtUtc = readUpTo, ParticipantLastReadAtUtc = readUpTo
+        };
+        _db.Context.AddRange(parent, thread,
+            Message(thread, sentByStaff: true, readUpTo.AddMinutes(-5)),
+            Message(thread, sentByStaff: true, readUpTo.AddMinutes(5)),
+            Message(thread, sentByStaff: false, readUpTo.AddMinutes(6)));
+
+        // Another center's unread thread is none of this teacher's business.
+        var elsewhere = new Conversation
+        {
+            TenantId = Guid.NewGuid(), ParticipantType = ConversationParticipantType.Parent,
+            ParticipantUserId = Guid.NewGuid(), ParentId = parent.Id, LastMessageAtUtc = readUpTo
+        };
+        _db.Context.AddRange(elsewhere, Message(elsewhere, sentByStaff: false, readUpTo));
+        await _db.Context.SaveChangesAsync();
+
+        await _delivery.DeliverAsync(_push, [parentUser, teacherUser]);
+
+        int BadgeOn(string endpoint)
+        {
+            using var json = JsonDocument.Parse(_sender.Sent.Single(s => s.Endpoint == endpoint).Payload);
+            return json.RootElement.GetProperty("appBadge").GetInt32();
+        }
+        Assert.Equal(2 + 1, BadgeOn(parentPhone));
+        Assert.Equal(1 + 1, BadgeOn(teacherPhone));
+    }
+
+    private void AddNotification(Guid userId, bool isRead)
+    {
+        var notification = new Notification
+        {
+            TenantId = TenantId, Type = NotificationType.Announcement, Title = "t", Message = "m"
+        };
+        _db.Context.Notifications.Add(notification);
+        _db.Context.NotificationRecipients.Add(new NotificationRecipient
+        {
+            NotificationId = notification.Id, UserId = userId, IsRead = isRead
+        });
+    }
+
+    private static ChatMessage Message(Conversation thread, bool sentByStaff, DateTime sentAtUtc) => new()
+    {
+        TenantId = thread.TenantId, ConversationId = thread.Id, SenderUserId = Guid.NewGuid(),
+        SentByStaff = sentByStaff, Body = "…", SentAtUtc = sentAtUtc
+    };
+
+    [Fact]
     public void Payload_IsWhatAngularsServiceWorkerDisplays_AndOpensTheInboxOnTap()
     {
-        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(_push));
-        var notification = json.RootElement.GetProperty("notification");
+        var notification = new Notification
+        {
+            TenantId = TenantId, Type = NotificationType.AbsenceAlert,
+            Title = "Absence alert", Message = "Omar was marked absent."
+        };
 
-        Assert.Equal("Absence alert", notification.GetProperty("title").GetString());
-        Assert.Equal("Omar was marked absent.", notification.GetProperty("body").GetString());
-        Assert.Equal(_push.NotificationId.ToString("N"), notification.GetProperty("tag").GetString());
-        var click = notification.GetProperty("data").GetProperty("onActionClick").GetProperty("default");
+        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(WebPushMessage.For(notification), appBadge: 4));
+        var shown = json.RootElement.GetProperty("notification");
+
+        Assert.Equal("Absence alert", shown.GetProperty("title").GetString());
+        Assert.Equal("Omar was marked absent.", shown.GetProperty("body").GetString());
+        Assert.Equal(notification.Id.ToString("N"), shown.GetProperty("tag").GetString());
+        Assert.False(shown.GetProperty("renotify").GetBoolean());
+        var click = shown.GetProperty("data").GetProperty("onActionClick").GetProperty("default");
         Assert.Equal("focusLastFocusedOrOpen", click.GetProperty("operation").GetString());
         Assert.Equal("/inbox", click.GetProperty("url").GetString());
+        // Outside the notification object, where Angular's worker ignores it and the app's reads it.
+        Assert.Equal(4, json.RootElement.GetProperty("appBadge").GetInt32());
     }
 
     [Fact]
     public void Payload_OfALiveLessonAlert_OpensThatLessonOnTap()
     {
         var lessonId = Guid.NewGuid();
-        var live = _push with { Type = NotificationType.LiveLesson, RelatedEntityId = lessonId };
+        var live = new Notification
+        {
+            TenantId = TenantId, Type = NotificationType.LiveLesson, Title = "Live", Message = "Now",
+            RelatedEntityType = "Lesson", RelatedEntityId = lessonId
+        };
 
-        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(live));
+        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(WebPushMessage.For(live), appBadge: 1));
         var click = json.RootElement.GetProperty("notification")
             .GetProperty("data").GetProperty("onActionClick").GetProperty("default");
 
         Assert.Equal($"/inbox?lesson={lessonId}", click.GetProperty("url").GetString());
         // Only a live lesson points anywhere but the inbox, whatever else a notification relates to.
-        Assert.Equal("/inbox", WebPushDelivery.ClickUrlFor(_push with { RelatedEntityId = lessonId }));
+        Assert.Equal("/inbox", WebPushMessage.ClickUrlFor(NotificationType.AbsenceAlert, lessonId));
+    }
+
+    [Fact]
+    public void Payload_OfAChatMessage_IsTitledWithItsSender_KeepsOneAlertPerThread_AndOpensIt()
+    {
+        var conversationId = Guid.NewGuid();
+        var message = new ChatMessageDto(
+            Guid.NewGuid(), conversationId, Guid.NewGuid(), SentByStaff: false,
+            "Ali Ahmed", SenderNameAr: "", "Is there class today?", DateTime.UtcNow);
+
+        using var json = JsonDocument.Parse(WebPushDelivery.BuildPayload(WebPushMessage.ForChat(TenantId, message), appBadge: 2));
+        var shown = json.RootElement.GetProperty("notification");
+
+        Assert.Equal("Ali Ahmed", shown.GetProperty("title").GetString()); // no Arabic name: never blank
+        Assert.Equal("Is there class today?", shown.GetProperty("body").GetString());
+        Assert.Equal($"chat-{conversationId:N}", shown.GetProperty("tag").GetString());
+        Assert.True(shown.GetProperty("renotify").GetBoolean());
+        Assert.Equal($"/inbox?chat={conversationId}", shown.GetProperty("data")
+            .GetProperty("onActionClick").GetProperty("default").GetProperty("url").GetString());
     }
 
     [Fact]
@@ -290,7 +400,7 @@ public class WebPushDeliveryTests : IDisposable
     {
         // 298 letters then an emoji straddling the cut: the cut must fall before it, not through it.
         var longArabic = new string('م', WebPushDelivery.MaxBodyLength - 2) + "🎉" + new string('م', 500);
-        var payload = WebPushDelivery.BuildPayload(_push with { Title = "تنبيه غياب", Message = longArabic });
+        var payload = WebPushDelivery.BuildPayload(_push with { Title = "تنبيه غياب", Body = longArabic }, appBadge: 1);
 
         Assert.Contains("تنبيه غياب", payload);        // raw UTF-8, not \uXXXX escapes
         Assert.DoesNotContain("\\u", payload);
