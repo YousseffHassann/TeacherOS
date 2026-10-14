@@ -48,8 +48,9 @@ even when it is closed. Nothing to download from a store.
 2. **Open Muthabr from the new icon** and sign in.
 3. Go to the bell 🔔, tap **Turn on notifications**, and choose **Allow** when the phone asks.
 
-On an iPhone the button in step 3 only appears after steps 1 and 2. Repeat on each phone
-you want alerts on. To stop them, tap **Turn off** in the same place — signing out stops
+Messages from the center arrive the same way, and the Muthabr icon shows a number for
+everything you haven't read yet. On an iPhone the button in step 3 only appears after steps
+1 and 2. Repeat on each phone you want alerts on. To stop them, tap **Turn off** in the same place — signing out stops
 them on that phone too.
 
 ### Privacy
@@ -110,6 +111,7 @@ one else's data. Other parents cannot see your children either.
 2. **افتح مثابر من الأيقونة الجديدة** وسجّل الدخول.
 3. اذهب إلى الجرس 🔔 واضغط **تفعيل الإشعارات**، ثم اختر **سماح** عندما يسألك الهاتف.
 
+تصلك رسائل السنتر بالطريقة نفسها، وتعرض أيقونة مثابر عدد كل ما لم تقرأه بعد.
 على الآيفون لا يظهر زر الخطوة 3 إلا بعد الخطوتين 1 و2. كرّر ذلك على كل هاتف تريد أن
 تصلك عليه التنبيهات. لإيقافها اضغط **إيقاف** في المكان نفسه — وتسجيل الخروج يوقفها
 على ذلك الهاتف أيضًا.

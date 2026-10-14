@@ -134,6 +134,13 @@ export class AuthService {
     return '/notifications';
   }
 
+  /** Role-appropriate chat: the staff's shared inbox, or a student's/parent's own thread. */
+  messagesUrl(): string {
+    if (this.hasRole('Student')) return '/portal/messages';
+    if (this.hasRole('Parent')) return '/family/messages';
+    return '/messages';
+  }
+
   /** Role-appropriate account settings page (holds the change-password form). */
   settingsUrl(): string {
     if (this.hasRole('Student')) return '/portal/settings';

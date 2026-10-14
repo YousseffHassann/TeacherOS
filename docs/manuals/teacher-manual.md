@@ -304,7 +304,9 @@ payment reminders (from the Payments page), homework reminders (from an assignme
 
 **On phones.** Families can add Muthabr to their home screen — no app store — and turn on
 notifications there; from then on everything above also lands on their lock screen, even
-with Muthabr closed. You don't send anything differently. The steps are in the parent and
+with Muthabr closed — and so do your replies in **Messages**, while their messages reach
+your phone the same way. The Muthabr icon shows how many things are still unread, like any
+messenger's. You don't send anything differently. The steps are in the parent and
 student manuals (in short: install from the **Notifications** page on Android, or Safari's
 **Share → Add to Home Screen** on iPhone, then tap **Turn on notifications**). Do the same
 on your own phone from **Notifications** or **Account**. Two things to tell parents: on an

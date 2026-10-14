@@ -94,7 +94,8 @@ and your game history — and your parents hear how you placed.
 - Want them on your phone without opening Muthabr? Add Muthabr to your home screen
   (Android: **Install app** under **Notifications**; iPhone: Safari's **Share** →
   **Add to Home Screen**), open it from the new icon, then tap **Turn on notifications**
-  under **Notifications**.
+  under **Notifications**. Your teacher's chat replies arrive the same way, and the icon
+  shows how many things you haven't read yet.
 
 ---
 
@@ -171,6 +172,7 @@ and your game history — and your parents hear how you placed.
 - تريدها على هاتفك دون أن تفتح مثابر؟ أضف مثابر إلى الشاشة الرئيسية (أندرويد: **تثبيت
   التطبيق** في صفحة **الإشعارات**؛ آيفون: زر **المشاركة** في Safari ← **إضافة إلى الشاشة
   الرئيسية**)، وافتحه من الأيقونة الجديدة، ثم اضغط **تفعيل الإشعارات** في صفحة
-  **الإشعارات**.
+  **الإشعارات**. تصلك ردود معلمك في المحادثة بالطريقة نفسها، وتعرض الأيقونة عدد ما لم
+  تقرأه بعد.
 
 </div>

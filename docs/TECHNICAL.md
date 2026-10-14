@@ -263,8 +263,22 @@ the subscribe endpoint only accepts the browser vendors' push hosts, because the
 POSTs to whatever is stored; `push/unsubscribe` is anonymous by design, the unguessable
 endpoint being the credential, so it still works once the session is dead; and the payload
 is the JSON shape Angular's service worker displays on its own (`notification` +
-`data.onActionClick`), so there is no custom worker code. Off until `WebPush` holds a VAPID
-key pair.
+`data.onActionClick`). Off until `WebPush` holds a VAPID key pair.
+
+Chat messages ride the same delivery through `IChatPushNotifier` (`WebPushChatNotifier`):
+`ChatService` picks the other side — the participant for a staff reply, the tenant's active
+Teacher/CenterAdmin users for a portal message — and the push is tagged per conversation so a
+thread keeps one alert (`renotify` buzzes again). Taps go to `/inbox?chat=<id>`, which the SPA
+forwards to the account's own chat page (staff: that thread of the shared inbox).
+
+**App-icon badge.** Every payload also carries a top-level `appBadge`: the recipient's unread
+notifications plus unread chat messages (`AppBadgeCounter`, sharing `ChatUnreadQueries` with
+the nav badge). Delivery therefore builds one payload per recipient and runs under an
+`IExecutionContextOverride` for the recipients' tenant, since chat threads are tenant-filtered.
+The registered worker is `web/public/sw.js`, which `importScripts` Angular's `ngsw-worker.js`
+and adds one `push` listener calling `navigator.setAppBadge` — the only custom worker code.
+While the app is open, `core/app-badge.ts` mirrors the shell's two counters onto the icon
+and clears it at sign-out.
 
 ### AI tools
 

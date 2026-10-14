@@ -135,8 +135,10 @@ public static class DependencyInjection
         // configured (WebPush:PublicKey/PrivateKey); no vendor account behind it.
         services.Configure<WebPushOptions>(configuration.GetSection(WebPushOptions.SectionName));
         services.AddSingleton<IWebPushSender, WebPushSender>();
+        services.AddSingleton<BackgroundWebPush>();
         services.AddScoped<WebPushDelivery>();
         services.AddScoped<WebPushNotificationDispatcher>();
+        services.AddScoped<IChatPushNotifier, WebPushChatNotifier>();
         services.AddScoped<SmtpNotificationDispatcher>();
         services.AddScoped<TelegramNotificationDispatcher>();
         services.AddScoped<WhatsAppNotificationDispatcher>();

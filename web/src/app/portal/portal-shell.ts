@@ -1,6 +1,7 @@
 import { Component, ElementRef, effect, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
+import { AppBadge } from '../core/app-badge';
 import { AuthService } from '../core/auth.service';
 import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
@@ -116,6 +117,7 @@ export class PortalShell {
   constructor() {
     this.chatUnread.init();
     this.notifUnread.init();
+    inject(AppBadge).start();
     this.api.me().subscribe((profile) => this.onlineOnly.set(profile.isOnlineOnly));
     this.identity.refresh();
     effect(() => this.identity.applyTo(this.host.nativeElement, this.identity.tokens()));

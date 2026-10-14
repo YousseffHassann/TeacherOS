@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ChatApi, ParentsApi, StudentsApi } from '../../core/api.services';
@@ -161,11 +161,24 @@ export class MessagesPage {
   protected pickerSearch = '';
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** `?conversation=` — set when a tapped chat notification lands here; opens that thread. */
+  readonly conversation = input<string>();
+  /** Opened once per link: going back to the list must not reopen it on the next refresh. */
+  private openedFromLink: string | undefined;
+
   constructor() {
     this.chatUnread.init();
     this.refreshList();
     // Any push (even for the open thread) can reorder the inbox or bump previews.
     this.hub.messages.pipe(takeUntilDestroyed()).subscribe(() => this.refreshList());
+    effect(() => {
+      const id = this.conversation();
+      if (!id || id === this.openedFromLink) return;
+      const item = this.conversations().find((c) => c.id === id);
+      if (!item) return; // runs again once the list arrives
+      this.openedFromLink = id;
+      untracked(() => this.select(item));
+    });
   }
 
   protected select(item: ConversationListItem): void {

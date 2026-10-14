@@ -31,10 +31,12 @@ public sealed class ChatService(
     IRepository<Student> students,
     IRepository<Parent> parents,
     IRepository<User> users,
+    IRepository<UserRole> userRoles,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
     IChatRealtimeNotifier notifier,
+    IChatPushNotifier pushNotifier,
     IValidator<SendMessageRequest> sendValidator) : IChatService
 {
     private const int PreviewLength = 200;
@@ -204,6 +206,13 @@ public sealed class ChatService(
             message.Body, message.SentAtUtc);
 
         await notifier.MessageSentAsync(conversation.TenantId, conversation.ParticipantUserId, dto, ct);
+
+        // The other side also gets it on their devices, app open or not: a staff reply goes to
+        // the participant, a portal message to every teacher/admin sharing the inbox.
+        IReadOnlyCollection<Guid> recipients = sentByStaff
+            ? [conversation.ParticipantUserId]
+            : await StaffUserIdsAsync(conversation.TenantId, ct);
+        await pushNotifier.MessageSentAsync(conversation.TenantId, recipients, dto, ct);
         return dto;
     }
 
@@ -220,18 +229,23 @@ public sealed class ChatService(
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
 
         if (IsStaff)
-            return await conversations.Query()
-                .Where(c => c.Student != null || c.Parent != null) // hidden threads must not count
-                .SelectMany(c => c.Messages.Where(m => !m.SentByStaff &&
-                    (c.StaffLastReadAtUtc == null || m.SentAtUtc > c.StaffLastReadAtUtc)))
-                .CountAsync(ct);
+            return await conversations.Query().UnreadByStaff().CountAsync(ct);
 
         return await conversations.Query()
             .Where(c => c.ParticipantUserId == userId)
-            .SelectMany(c => c.Messages.Where(m => m.SentByStaff &&
-                (c.ParticipantLastReadAtUtc == null || m.SentAtUtc > c.ParticipantLastReadAtUtc)))
+            .UnreadByParticipant()
             .CountAsync(ct);
     }
+
+    /// <summary>The center's active teachers and admins — everyone the shared inbox belongs to
+    /// (an assistant carries the Teacher role too).</summary>
+    private async Task<List<Guid>> StaffUserIdsAsync(Guid tenantId, CancellationToken ct) =>
+        await userRoles.Query()
+            .Where(ur => ur.Role!.Name == RoleNames.Teacher || ur.Role.Name == RoleNames.CenterAdmin)
+            .Join(users.Query().Where(u => u.TenantId == tenantId && u.IsActive),
+                ur => ur.UserId, u => u.Id, (_, u) => u.Id)
+            .Distinct()
+            .ToListAsync(ct);
 
     /// <summary>Staff reach any thread in the tenant; portal users only their own.</summary>
     private async Task<Conversation> RequireConversationAsync(Guid conversationId, CancellationToken ct)

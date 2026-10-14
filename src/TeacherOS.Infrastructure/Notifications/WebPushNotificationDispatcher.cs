@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
+using TeacherOS.Application.Common;
+using TeacherOS.Application.Messaging;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Identity;
 using TeacherOS.Domain.Notifications;
@@ -12,24 +14,48 @@ namespace TeacherOS.Infrastructure.Notifications;
 /// <summary>
 /// Web Push leg of notification dispatch: every device a recipient enabled notifications
 /// on gets it as a system notification, app open or not. Best-effort — in-app rows are
-/// already saved. Delivery is detached from the request for the same reason as WhatsApp:
-/// an announcement to a whole center is hundreds of HTTP calls, and marking a class
-/// absent must not wait on any of them.
+/// already saved.
 /// </summary>
-public sealed class WebPushNotificationDispatcher(
-    IWebPushSender sender,
-    IServiceScopeFactory scopeFactory,
-    ILogger<WebPushNotificationDispatcher> logger) : INotificationDispatcher
+public sealed class WebPushNotificationDispatcher(BackgroundWebPush background) : INotificationDispatcher
 {
     public Task DispatchAsync(
         Notification notification, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
-        if (!sender.IsConfigured || userIds.Count == 0) return Task.CompletedTask;
+        background.Send(WebPushMessage.For(notification), userIds);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Web Push leg of a chat message: it lands on the other side's phone like any messenger's,
+/// app open or not. Best-effort — the message is saved and open apps already got it live.
+/// </summary>
+public sealed class WebPushChatNotifier(BackgroundWebPush background) : IChatPushNotifier
+{
+    public Task MessageSentAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> recipientUserIds, ChatMessageDto message, CancellationToken ct = default)
+    {
+        background.Send(WebPushMessage.ForChat(tenantId, message), recipientUserIds);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Runs a delivery detached from the request, for the same reason as WhatsApp: an
+/// announcement to a whole center is hundreds of HTTP calls, and marking a class absent or
+/// sending a chat message must not wait on any of them.
+/// </summary>
+public sealed class BackgroundWebPush(
+    IWebPushSender sender,
+    IServiceScopeFactory scopeFactory,
+    ILogger<BackgroundWebPush> logger)
+{
+    public void Send(WebPushMessage push, IReadOnlyCollection<Guid> userIds)
+    {
+        if (!sender.IsConfigured || userIds.Count == 0) return;
 
         // Only captured data crosses the boundary; the work gets its own scope because the
         // request's DbContext is disposed (and not thread-safe) by the time this runs.
-        var push = new WebPushMessage(
-            notification.Id, notification.Type, notification.Title, notification.Message, notification.RelatedEntityId);
         var recipients = userIds.ToArray();
         // SuppressFlow: the request's HttpContext is an AsyncLocal and would otherwise ride
         // into the task, where the new scope's ICurrentUser would read a context that is
@@ -41,57 +67,84 @@ public sealed class WebPushNotificationDispatcher(
                 try
                 {
                     await using var scope = scopeFactory.CreateAsyncScope();
+                    // ...inside the recipients' center, whose chat threads their badge counts read.
+                    scope.ServiceProvider.GetRequiredService<IExecutionContextOverride>()
+                        .Set(push.TenantId, userId: null, roles: []);
                     await scope.ServiceProvider.GetRequiredService<WebPushDelivery>()
                         .DeliverAsync(push, recipients, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Web push delivery failed for notification {NotificationId}; in-app delivery is unaffected",
-                        push.NotificationId);
+                    logger.LogError(ex, "Web push delivery failed for {Kind} {Tag}; in-app delivery is unaffected",
+                        push.Kind, push.Tag);
                 }
             }, CancellationToken.None);
         }
-
-        return Task.CompletedTask;
     }
 }
 
-/// <summary>The parts of a notification a push carries, detached from the entity.</summary>
+/// <summary>The parts of a push, detached from whatever raised it.</summary>
+/// <param name="TenantId">The recipients' center.</param>
+/// <param name="Kind">What raised it, for the delivery log.</param>
+/// <param name="Tag">A device keeps one alert per tag: a later push with the same tag replaces
+/// the earlier one instead of stacking another.</param>
+/// <param name="ClickUrl">Where a tap lands.</param>
+/// <param name="Renotify">Sound and vibrate again when replacing an alert with the same tag.</param>
 public sealed record WebPushMessage(
-    Guid NotificationId, NotificationType Type, string Title, string Message, Guid? RelatedEntityId = null);
+    Guid TenantId, string Kind, string Tag, string Title, string Body, string ClickUrl, bool Renotify = false)
+{
+    /// <summary>Where a tap lands. The SPA forwards it to the recipient's own inbox, since
+    /// the server cannot know which of the three shells that account uses.</summary>
+    public const string InboxUrl = "/inbox";
+
+    /// <summary>One system notification per in-app one: a redelivery replaces, never stacks.</summary>
+    public static WebPushMessage For(Notification notification) => new(
+        notification.TenantId, notification.Type.ToString(), notification.Id.ToString("N"),
+        notification.Title, notification.Message,
+        ClickUrlFor(notification.Type, notification.RelatedEntityId));
+
+    /// <summary>
+    /// A chat message, titled with its sender like any messenger's. One alert per thread: the
+    /// next message replaces it (and buzzes again) rather than piling up, and a tap opens that
+    /// thread — the SPA's inbox route forwards <c>?chat=</c> to the account's own chat page.
+    /// </summary>
+    public static WebPushMessage ForChat(Guid tenantId, ChatMessageDto message) => new(
+        tenantId, "ChatMessage", $"chat-{message.ConversationId:N}",
+        string.IsNullOrWhiteSpace(message.SenderNameAr)
+            ? message.SenderName
+            : ValidationMessages.L(message.SenderName, message.SenderNameAr),
+        message.Body, $"{InboxUrl}?chat={message.ConversationId}", Renotify: true);
+
+    /// <summary>
+    /// Where a tap on a notification's push lands. A live-lesson alert names its lesson, and the
+    /// SPA takes a student straight into it: a push is the one alert that opens the installed app
+    /// on every phone (a link tapped in a chat opens wherever the phone decides), so it must not
+    /// leave them one screen short of the class.
+    /// </summary>
+    public static string ClickUrlFor(NotificationType type, Guid? relatedEntityId) =>
+        type == NotificationType.LiveLesson && relatedEntityId is { } lessonId
+            ? $"{InboxUrl}?lesson={lessonId}"
+            : InboxUrl;
+}
 
 /// <summary>
-/// Sends one notification to every device of its recipients and drops the devices the
-/// push services report as gone, so dead registrations never accumulate.
+/// Sends one push to every device of its recipients and drops the devices the push services
+/// report as gone, so dead registrations never accumulate.
 /// </summary>
 public sealed class WebPushDelivery(
     IRepository<User> users,
     IRepository<PushSubscription> subscriptions,
+    AppBadgeCounter badges,
     IUnitOfWork unitOfWork,
     IWebPushSender sender,
     ILogger<WebPushDelivery> logger)
 {
-    /// <summary>Concurrent sends per notification: quick for a whole center, polite to the push services.</summary>
+    /// <summary>Concurrent sends per push: quick for a whole center, polite to the push services.</summary>
     private const int MaxParallelSends = 8;
 
     /// <summary>A push payload is capped at 4 KB encrypted and Arabic is two bytes a letter,
-    /// so long announcements are cut here; the inbox the tap opens has the full text.</summary>
+    /// so long texts are cut here; the screen the tap opens has the full text.</summary>
     public const int MaxBodyLength = 300;
-
-    /// <summary>Where a tap lands. The SPA forwards it to the recipient's own inbox, since
-    /// the server cannot know which of the three shells that account uses.</summary>
-    public const string ClickUrl = "/inbox";
-
-    /// <summary>
-    /// Where a tap on this push lands. A live-lesson alert names its lesson, and the SPA takes
-    /// a student straight into it: a push is the one alert that opens the installed app on
-    /// every phone (a link tapped in a chat opens wherever the phone decides), so it must not
-    /// leave them one screen short of the class.
-    /// </summary>
-    public static string ClickUrlFor(WebPushMessage push) =>
-        push is { Type: NotificationType.LiveLesson, RelatedEntityId: { } lessonId }
-            ? $"{ClickUrl}?lesson={lessonId}"
-            : ClickUrl;
 
     public async Task DeliverAsync(WebPushMessage push, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
     {
@@ -103,14 +156,18 @@ public sealed class WebPushDelivery(
             .ToListAsync(ct);
         if (devices.Count == 0) return;
 
-        var payload = BuildPayload(push);
+        // Each person's own count rides along for their app icon, so payloads are per person.
+        var owners = devices.Select(d => d.UserId).Distinct().ToList();
+        var counts = await badges.CountAsync(owners, ct);
+        var payloads = owners.ToDictionary(id => id, id => BuildPayload(push, counts.GetValueOrDefault(id)));
+
         var gone = new List<PushSubscription>();
         var sent = 0;
         await Parallel.ForEachAsync(devices,
             new ParallelOptions { MaxDegreeOfParallelism = MaxParallelSends, CancellationToken = ct },
             async (device, token) =>
             {
-                var result = await sender.SendAsync(device.Endpoint, device.P256dh, device.Auth, payload, token);
+                var result = await sender.SendAsync(device.Endpoint, device.P256dh, device.Auth, payloads[device.UserId], token);
                 if (result == WebPushSendResult.Sent) Interlocked.Increment(ref sent);
                 else if (result == WebPushSendResult.Gone) lock (gone) gone.Add(device);
             });
@@ -122,19 +179,21 @@ public sealed class WebPushDelivery(
         }
 
         logger.LogInformation(
-            "Web push notification {Type} delivered to {Sent}/{Total} device(s); {Gone} expired registration(s) removed",
-            push.Type, sent, devices.Count, gone.Count);
+            "Web push {Kind} delivered to {Sent}/{Total} device(s); {Gone} expired registration(s) removed",
+            push.Kind, sent, devices.Count, gone.Count);
     }
 
     /// <summary>
     /// The JSON shape Angular's service worker displays by itself: a top-level
     /// <c>notification</c> object is shown as-is, and <c>data.onActionClick</c> tells it what
     /// a tap does — focus the app if it is already open (the page then routes itself to the
-    /// same address), otherwise open it at <see cref="ClickUrlFor"/>.
+    /// same address), otherwise open it at <see cref="WebPushMessage.ClickUrl"/>.
+    /// <c>appBadge</c> is the app's own addition, read by its worker (web/public/sw.js): the
+    /// recipient's unread total, shown on the installed app's icon.
     /// </summary>
-    public static string BuildPayload(WebPushMessage push)
+    public static string BuildPayload(WebPushMessage push, int appBadge)
     {
-        var body = push.Message;
+        var body = push.Body;
         if (body.Length > MaxBodyLength)
         {
             // Never cut between the two halves of an emoji.
@@ -152,16 +211,17 @@ public sealed class WebPushDelivery(
                 badge = "/icons/badge-96.png",
                 // Titles and bodies are Arabic or English depending on who triggered them.
                 dir = "auto",
-                // One system notification per in-app one: a redelivery replaces, never stacks.
-                tag = push.NotificationId.ToString("N"),
+                tag = push.Tag,
+                renotify = push.Renotify,
                 data = new
                 {
                     onActionClick = new Dictionary<string, object>
                     {
-                        ["default"] = new { operation = "focusLastFocusedOrOpen", url = ClickUrlFor(push) }
+                        ["default"] = new { operation = "focusLastFocusedOrOpen", url = push.ClickUrl }
                     }
                 }
-            }
+            },
+            appBadge
         }, PayloadJson);
     }
 
