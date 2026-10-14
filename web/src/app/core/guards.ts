@@ -22,13 +22,20 @@ export const guestGuard: CanActivateFn = () => {
 
 /** `/inbox` is where a tapped push notification lands. The server sends every recipient the
  *  same link; this forwards it to the inbox under that account's own shell — or, for an alert
- *  about a live lesson (`?lesson=`), takes a student straight into that lesson, and for a chat
- *  message (`?chat=`) opens the chat, at that very thread in the staff's shared inbox. */
+ *  about a live lesson (`?lesson=`), takes a student straight into that lesson, for a comment or
+ *  reaction (`?comments=`) opens that lesson's discussion on the student's or the staff's lesson
+ *  page, and for a chat message (`?chat=`) opens the chat, at that very thread in the staff's
+ *  shared inbox. */
 export const inboxGuard: CanActivateFn = (route) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const lessonId = route.queryParamMap.get('lesson');
   if (lessonId && auth.hasRole('Student')) return router.createUrlTree(['/portal/lessons', lessonId]);
+  const discussedLessonId = route.queryParamMap.get('comments');
+  if (discussedLessonId && auth.hasRole('Student'))
+    return router.createUrlTree(['/portal/lessons', discussedLessonId], { fragment: 'comments' });
+  if (discussedLessonId && auth.hasRole('Teacher', 'CenterAdmin', 'PlatformAdmin'))
+    return router.createUrlTree(['/lessons', discussedLessonId], { fragment: 'comments' });
   const conversationId = route.queryParamMap.get('chat');
   if (conversationId) {
     const ownThread = auth.hasRole('Student', 'Parent');

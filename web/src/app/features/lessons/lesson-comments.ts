@@ -1,11 +1,30 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { LessonCommentsApi } from '../../core/api.services';
+import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, LessonComment, LessonCommentThread } from '../../core/models';
+import {
+  ApiProblem,
+  LessonComment,
+  LessonCommentReactionSummary,
+  LessonCommentReactor,
+  LessonCommentThread,
+} from '../../core/models';
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
 
@@ -68,7 +87,8 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
         <div class="body" dir="auto">{{ comment.body }}</div>
         <div class="actions">
           @for (reaction of comment.reactions; track reaction.emoji) {
-            <button class="chip" [class.active]="reaction.reactedByMe" (click)="toggleReaction(comment, reaction.emoji, reaction.reactedByMe)">
+            <button class="chip" [class.active]="reaction.reactedByMe" [title]="namesOf(reaction)"
+                    (click)="toggleReaction(comment, reaction.emoji, reaction.reactedByMe)">
               {{ reaction.emoji }} {{ reaction.count }}
             </button>
           }
@@ -83,6 +103,12 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
               </div>
             }
           </div>
+          @if (comment.reactions.length) {
+            <button class="link" [attr.aria-expanded]="reactorsFor() === comment.id"
+                    (click)="reactorsFor.set(reactorsFor() === comment.id ? null : comment.id)">
+              {{ 'comments.whoReacted' | t }}
+            </button>
+          }
           @if (!comment.parentCommentId && canPost()) {
             <button class="link" (click)="replyTo.set(comment)">{{ 'comments.reply' | t }}</button>
           }
@@ -90,6 +116,13 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
             <button class="link danger" (click)="remove(comment)">{{ 'common.delete' | t }}</button>
           }
         </div>
+        @if (reactorsFor() === comment.id && comment.reactions.length) {
+          <ul class="reactors">
+            @for (reactor of reactorsOf(comment); track reactor.userId) {
+              <li><span class="reactor-emoji">{{ reactor.emoji }}</span> {{ reactor.name }}</li>
+            }
+          </ul>
+        }
       </ng-template>
 
       @if (canPost()) {
@@ -111,6 +144,8 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
     </div>
   `,
   styles: `
+    /* A tapped comment alert scrolls here; clear the sticky mobile bar. */
+    :host { display: block; scroll-margin-top: 4rem; }
     .comments-card { margin-bottom: 1rem; }
     .thread-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
     .thread-head h3 { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0; }
@@ -139,6 +174,11 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
     }
     .link { background: none; border: 0; color: var(--brand); cursor: pointer; font-size: 0.8rem; font-weight: 600; }
     .link.danger { color: var(--danger); }
+    .reactors {
+      list-style: none; margin: 0.4rem 0 0; padding: 0.4rem 0.6rem; display: grid; gap: 0.2rem;
+      background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 0.82rem;
+    }
+    .reactor-emoji { display: inline-block; min-width: 1.4rem; }
     .composer { margin-top: 0.8rem; }
     .replying { display: flex; gap: 0.5rem; align-items: center; font-size: 0.8rem; margin-bottom: 0.3rem; }
     .composer-row { display: flex; gap: 0.5rem; align-items: flex-end; }
@@ -153,6 +193,9 @@ export class LessonComments {
 
   private readonly api = inject(LessonCommentsApi);
   private readonly dialog = inject(DialogService);
+  private readonly auth = inject(AuthService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly i18n = inject(I18n);
 
   protected readonly palette = REACTIONS;
@@ -164,6 +207,8 @@ export class LessonComments {
   protected readonly toggling = signal(false);
   protected readonly replyTo = signal<LessonComment | null>(null);
   protected readonly paletteFor = signal<string | null>(null);
+  /** The comment whose "who reacted" list is open. */
+  protected readonly reactorsFor = signal<string | null>(null);
   protected readonly posting = signal(false);
   protected readonly error = signal<string | null>(null);
   protected draft = '';
@@ -171,12 +216,47 @@ export class LessonComments {
   protected readonly topLevel = computed(() => this.comments().filter((c) => !c.parentCommentId));
   protected readonly canPost = computed(() => this.loaded() && (!this.closed() || this.canClose()));
 
+  /** Set when the page was opened from a comment alert (`#comments`); cleared once scrolled. */
+  private scrollPending = false;
+
   constructor() {
     effect(() => this.reload(this.lessonId()));
+    // A tapped comment alert lands on the lesson with #comments: bring the discussion into
+    // view once it has loaded — refetching first when the page was already open, since the
+    // alert is about something newer than what is on screen.
+    inject(ActivatedRoute)
+      .fragment.pipe(takeUntilDestroyed())
+      .subscribe((fragment) => {
+        if (fragment !== 'comments') return;
+        this.scrollPending = true;
+        if (this.loaded()) this.reload(this.lessonId());
+      });
   }
 
   protected repliesOf(commentId: string): LessonComment[] {
     return this.comments().filter((c) => c.parentCommentId === commentId);
+  }
+
+  /** Everyone who reacted to a comment, each with their emoji. */
+  protected reactorsOf(comment: LessonComment): { userId: string; emoji: string; name: string }[] {
+    return comment.reactions.flatMap((reaction) =>
+      reaction.reactedBy.map((reactor) => ({
+        userId: reactor.userId,
+        emoji: reaction.emoji,
+        name: this.nameOf(reactor),
+      })),
+    );
+  }
+
+  /** Hover text for a reaction chip: who picked that emoji. */
+  protected namesOf(reaction: LessonCommentReactionSummary): string {
+    return reaction.reactedBy.map((reactor) => this.nameOf(reactor)).join(this.i18n.isRtl() ? '، ' : ', ');
+  }
+
+  private nameOf(reactor: LessonCommentReactor): string {
+    return reactor.userId === this.auth.user()?.id
+      ? this.i18n.t('comments.you')
+      : this.i18n.name(reactor.name, reactor.nameAr);
   }
 
   protected post(): void {
@@ -269,6 +349,13 @@ export class LessonComments {
       next: (thread) => {
         this.loaded.set(true);
         this.applyThread(thread);
+        if (this.scrollPending) {
+          this.scrollPending = false;
+          afterNextRender(
+            () => this.host.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            { injector: this.injector },
+          );
+        }
       },
       error: (response: HttpErrorResponse) => {
         this.loaded.set(true);

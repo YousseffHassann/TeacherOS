@@ -14,9 +14,11 @@ using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Notifications;
 
+/// <param name="RelatedEntityId">What the notification points at (a live lesson's or a
+/// commented lesson's id), so the inbox can open it the way a tapped push does.</param>
 public sealed record MyNotificationDto(
     Guid Id, NotificationType Type, string Title, string Message,
-    DateTime CreatedAtUtc, bool IsRead);
+    DateTime CreatedAtUtc, bool IsRead, Guid? RelatedEntityId);
 
 public sealed record AnnouncementRequest(Guid? GroupId, string Title, string Body);
 
@@ -63,6 +65,17 @@ public interface INotificationService
     /// when a teacher starts a live session. On WhatsApp and Telegram it carries the link
     /// to the lesson.</summary>
     Task NotifyLiveLessonStartedAsync(Guid lessonId, string lessonTitle, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
+    /// <summary>A new comment or reply in a lesson's discussion: <paramref name="repliedToUserId"/>
+    /// (the parent comment's author) hears "replied to your comment", <paramref name="staffUserIds"/>
+    /// hear "commented". <paramref name="authorName"/> is already in the caller's language.
+    /// Inbox and device only; a tap opens the lesson's discussion.</summary>
+    Task NotifyLessonCommentAsync(
+        Guid lessonId, string lessonTitle, string authorName, string body,
+        Guid? repliedToUserId, IReadOnlyCollection<Guid> staffUserIds, CancellationToken ct = default);
+    /// <summary>Someone reacted to a comment; sent to the comment's author. Inbox and device only.</summary>
+    Task NotifyLessonCommentReactionAsync(
+        Guid lessonId, string lessonTitle, string reactorName, string emoji, string commentBody,
+        Guid commentAuthorUserId, CancellationToken ct = default);
 }
 
 public sealed class NotificationService(
@@ -93,7 +106,8 @@ public sealed class NotificationService(
             .OrderByDescending(r => r.Notification!.CreatedAtUtc)
             .Select(r => new MyNotificationDto(
                 r.NotificationId, r.Notification!.Type, r.Notification.Title,
-                r.Notification.Message, r.Notification.CreatedAtUtc, r.IsRead))
+                r.Notification.Message, r.Notification.CreatedAtUtc, r.IsRead,
+                r.Notification.RelatedEntityId))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 
@@ -331,6 +345,56 @@ public sealed class NotificationService(
                 $"\"{lessonTitle}\" is live now — open the lesson to join.",
                 $"الحصة \"{lessonTitle}\" مباشرة الآن — افتح الدرس للانضمام."),
             userIds, ct, nameof(Lesson), lessonId);
+    }
+
+    public async Task NotifyLessonCommentAsync(
+        Guid lessonId, string lessonTitle, string authorName, string body,
+        Guid? repliedToUserId, IReadOnlyCollection<Guid> staffUserIds, CancellationToken ct = default)
+    {
+        var excerpt = Excerpt(body);
+        if (repliedToUserId is { } repliedTo)
+            await CreateAndDispatchAsync(
+                NotificationType.LessonComment,
+                ValidationMessages.L("💬 New reply", "💬 رد جديد"),
+                ValidationMessages.L(
+                    $"{authorName} replied to your comment on \"{lessonTitle}\": {excerpt}",
+                    $"ردّ {authorName} على تعليقك في درس \"{lessonTitle}\": {excerpt}"),
+                [repliedTo], ct, nameof(Lesson), lessonId);
+
+        // The replied-to author already heard about it in their own words.
+        var staff = staffUserIds.Where(id => id != repliedToUserId).Distinct().ToList();
+        await CreateAndDispatchAsync(
+            NotificationType.LessonComment,
+            ValidationMessages.L("💬 New comment", "💬 تعليق جديد"),
+            ValidationMessages.L(
+                $"{authorName} commented on \"{lessonTitle}\": {excerpt}",
+                $"علّق {authorName} على درس \"{lessonTitle}\": {excerpt}"),
+            staff, ct, nameof(Lesson), lessonId);
+    }
+
+    public async Task NotifyLessonCommentReactionAsync(
+        Guid lessonId, string lessonTitle, string reactorName, string emoji, string commentBody,
+        Guid commentAuthorUserId, CancellationToken ct = default)
+    {
+        var excerpt = Excerpt(commentBody);
+        await CreateAndDispatchAsync(
+            NotificationType.LessonCommentReaction,
+            ValidationMessages.L($"{emoji} New reaction", $"{emoji} تفاعل جديد"),
+            ValidationMessages.L(
+                $"{reactorName} reacted {emoji} to your comment on \"{lessonTitle}\": {excerpt}",
+                $"تفاعل {reactorName} بـ {emoji} مع تعليقك في درس \"{lessonTitle}\": {excerpt}"),
+            [commentAuthorUserId], ct, nameof(Lesson), lessonId);
+    }
+
+    /// <summary>The opening of a comment on one line — enough to recognize it; the lesson has the rest.</summary>
+    private static string Excerpt(string text)
+    {
+        const int max = 120;
+        var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (line.Length <= max) return line;
+        // Never cut between the two halves of an emoji.
+        var cut = char.IsHighSurrogate(line[max - 1]) ? max - 1 : max;
+        return line[..cut].TrimEnd() + "…";
     }
 
     private Task<List<WhatsAppContactDto>> FamilyWhatsAppContactsAsync(

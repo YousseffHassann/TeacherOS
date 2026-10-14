@@ -749,6 +749,8 @@ const EN: Record<string, string> = {
   'comments.reopen': 'Reopen comments',
   'comments.closedNotice': 'Comments are closed on this lesson.',
   'comments.closedStaffHint': 'Students can read the thread but cannot post. You can still reply.',
+  'comments.whoReacted': 'Who reacted',
+  'comments.you': 'You',
 
   'notif.title': 'Notifications',
   'notif.empty': 'No notifications.',
@@ -2270,6 +2272,8 @@ const AR: Record<string, string> = {
   'comments.reopen': 'إعادة فتح التعليقات',
   'comments.closedNotice': 'التعليقات مغلقة على هذا الدرس.',
   'comments.closedStaffHint': 'يمكن للطلاب قراءة التعليقات لكن لا يمكنهم النشر. ما زال بإمكانك الرد.',
+  'comments.whoReacted': 'من تفاعل',
+  'comments.you': 'أنت',
 
   'notif.title': 'الإشعارات',
   'notif.empty': 'لا توجد إشعارات.',
