@@ -1,7 +1,9 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Identity;
@@ -10,7 +12,11 @@ using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Application.Lessons;
 
-public sealed record LessonCommentReactionSummaryDto(string Emoji, int Count, bool ReactedByMe);
+public sealed record LessonCommentReactorDto(Guid UserId, string Name, string? NameAr);
+
+/// <param name="ReactedBy">Who picked this emoji, by name.</param>
+public sealed record LessonCommentReactionSummaryDto(
+    string Emoji, int Count, bool ReactedByMe, IReadOnlyList<LessonCommentReactorDto> ReactedBy);
 
 public sealed record LessonCommentDto(
     Guid Id,
@@ -45,13 +51,15 @@ public interface ILessonCommentService
 {
     /// <summary>Whole thread for a lesson, oldest first; replies carry ParentCommentId.</summary>
     Task<LessonCommentThreadDto> GetForLessonAsync(Guid lessonId, CancellationToken ct = default);
-    /// <summary>Students are refused while the thread is closed; staff can always post.</summary>
+    /// <summary>Students are refused while the thread is closed; staff can always post. A reply
+    /// notifies the replied-to author, and a student's post notifies the center's staff.</summary>
     Task<LessonCommentDto> AddAsync(Guid lessonId, AddLessonCommentRequest request, CancellationToken ct = default);
     /// <summary>Staff only: locks or reopens the discussion. Idempotent.</summary>
     Task<LessonCommentThreadDto> SetClosedAsync(Guid lessonId, SetCommentsClosedRequest request, CancellationToken ct = default);
     /// <summary>Authors delete their own comments; staff can moderate any. Replies go with the parent.</summary>
     Task DeleteAsync(Guid lessonId, Guid commentId, CancellationToken ct = default);
-    /// <summary>Adds or replaces the caller's single reaction on a comment.</summary>
+    /// <summary>Adds or replaces the caller's single reaction on a comment. A first reaction
+    /// notifies the comment's author; switching emoji does not notify again.</summary>
     Task<LessonCommentDto> SetReactionAsync(Guid lessonId, Guid commentId, SetReactionRequest request, CancellationToken ct = default);
     Task<LessonCommentDto> RemoveReactionAsync(Guid lessonId, Guid commentId, CancellationToken ct = default);
 }
@@ -63,13 +71,16 @@ public sealed class LessonCommentService(
     IRepository<Student> students,
     IRepository<GroupStudent> enrollments,
     IRepository<User> users,
+    IRepository<UserRole> userRoles,
     IPaymentService payments,
     ILessonGateService lessonGates,
+    INotificationService notifications,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IClock clock,
     IValidator<AddLessonCommentRequest> addValidator,
-    IValidator<SetReactionRequest> reactionValidator) : ILessonCommentService
+    IValidator<SetReactionRequest> reactionValidator,
+    ILogger<LessonCommentService> logger) : ILessonCommentService
 {
     /// <summary>The reaction palette; SetReaction rejects anything else.</summary>
     public static readonly IReadOnlyList<string> AllowedEmojis = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
@@ -99,11 +110,12 @@ public sealed class LessonCommentService(
             })
             .ToListAsync(ct);
 
+        var reactors = await ReactorsAsync(rows.SelectMany(r => r.Reactions.Select(x => x.UserId)), ct);
         var thread = rows.Select(r => new LessonCommentDto(
             r.Id, r.LessonId, r.ParentCommentId, r.AuthorUserId,
             r.Author?.Name ?? "", string.IsNullOrWhiteSpace(r.Author?.NameAr) ? null : r.Author.NameAr, r.AuthorIsStaff,
             r.Body, r.CreatedAtUtc,
-            Summarize(r.Reactions.Select(x => (x.Emoji, x.UserId)), userId),
+            Summarize(r.Reactions.Select(x => (x.Emoji, x.UserId)), userId, reactors),
             r.AuthorUserId == userId || IsStaff)).ToList();
 
         return new LessonCommentThreadDto(lesson.CommentsClosed, IsStaff, thread);
@@ -122,9 +134,10 @@ public sealed class LessonCommentService(
                 "Comments are closed on this lesson.",
                 "التعليقات مغلقة على هذا الدرس."));
 
+        LessonComment? parent = null;
         if (request.ParentCommentId is { } parentId)
         {
-            var parent = await comments.Query()
+            parent = await comments.Query()
                 .FirstOrDefaultAsync(c => c.Id == parentId && c.LessonId == lessonId, ct)
                 ?? throw new NotFoundException(nameof(LessonComment), parentId);
             if (parent.ParentCommentId is not null)
@@ -144,6 +157,14 @@ public sealed class LessonCommentService(
         };
         await comments.AddAsync(comment, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        // Staff hear about what students post (a question waiting for an answer), not about
+        // each other; anyone replied to hears about the reply. Never the author themself.
+        var repliedTo = parent?.AuthorUserId is { } parentAuthor && parentAuthor != userId ? parentAuthor : (Guid?)null;
+        List<Guid> staff = IsStaff ? [] : (await StaffUserIdsAsync(lesson.TenantId, ct)).Where(id => id != userId).ToList();
+        if (repliedTo is not null || staff.Count > 0)
+            await AlertAsync(async () => await notifications.NotifyLessonCommentAsync(
+                lessonId, lesson.Title, await MyNameAsync(userId, ct), comment.Body, repliedTo, staff, ct));
 
         return await BuildDtoAsync(lessonId, comment.Id, ct);
     }
@@ -182,7 +203,7 @@ public sealed class LessonCommentService(
     public async Task<LessonCommentDto> SetReactionAsync(Guid lessonId, Guid commentId, SetReactionRequest request, CancellationToken ct = default)
     {
         await reactionValidator.ValidateAndThrowAsync(request, ct);
-        await RequireLessonAccessAsync(lessonId, ct);
+        var lesson = await RequireLessonAccessAsync(lessonId, ct);
         var userId = currentUser.UserId ?? throw new ForbiddenAccessException();
         var comment = await comments.Query()
             .FirstOrDefaultAsync(c => c.Id == commentId && c.LessonId == lessonId, ct)
@@ -190,6 +211,7 @@ public sealed class LessonCommentService(
 
         var existing = await reactions.Query()
             .FirstOrDefaultAsync(r => r.LessonCommentId == commentId && r.UserId == userId, ct);
+        var firstReaction = false;
         if (existing is null)
         {
             await reactions.AddAsync(new LessonCommentReaction
@@ -202,6 +224,7 @@ public sealed class LessonCommentService(
             try
             {
                 await unitOfWork.SaveChangesAsync(ct);
+                firstReaction = true;
             }
             catch (DbUpdateException)
             {
@@ -219,6 +242,13 @@ public sealed class LessonCommentService(
             existing.Emoji = request.Emoji;
             await unitOfWork.SaveChangesAsync(ct);
         }
+
+        // Only a first reaction is news: switching emoji, or the losing half of a double-tap,
+        // would just repeat it.
+        if (firstReaction && comment.AuthorUserId != userId)
+            await AlertAsync(async () => await notifications.NotifyLessonCommentReactionAsync(
+                lessonId, lesson.Title, await MyNameAsync(userId, ct), request.Emoji, comment.Body,
+                comment.AuthorUserId, ct));
 
         return await BuildDtoAsync(lessonId, commentId, ct);
     }
@@ -302,21 +332,76 @@ public sealed class LessonCommentService(
             .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException(nameof(LessonComment), commentId);
 
+        var reactors = await ReactorsAsync(row.Reactions.Select(x => x.UserId), ct);
         return new LessonCommentDto(
             row.Id, row.LessonId, row.ParentCommentId, row.AuthorUserId,
             row.Author?.Name ?? "", string.IsNullOrWhiteSpace(row.Author?.NameAr) ? null : row.Author.NameAr, row.AuthorIsStaff,
             row.Body, row.CreatedAtUtc,
-            Summarize(row.Reactions.Select(x => (x.Emoji, x.UserId)), userId),
+            Summarize(row.Reactions.Select(x => (x.Emoji, x.UserId)), userId, reactors),
             row.AuthorUserId == userId || IsStaff);
     }
 
+    /// <summary>Names of everyone who reacted, in one lookup. A reactor whose User row is gone
+    /// still counts towards the emoji; they are just left off the list of names.</summary>
+    private async Task<Dictionary<Guid, LessonCommentReactorDto>> ReactorsAsync(IEnumerable<Guid> userIds, CancellationToken ct)
+    {
+        var ids = userIds.Distinct().ToList();
+        if (ids.Count == 0) return new();
+        var rows = await users.Query()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.FirstName, u.LastName, u.FirstNameAr, u.LastNameAr })
+            .ToListAsync(ct);
+        return rows.ToDictionary(u => u.Id, u =>
+        {
+            var nameAr = $"{u.FirstNameAr} {u.LastNameAr}".Trim();
+            return new LessonCommentReactorDto(u.Id, $"{u.FirstName} {u.LastName}", nameAr.Length == 0 ? null : nameAr);
+        });
+    }
+
     private static IReadOnlyList<LessonCommentReactionSummaryDto> Summarize(
-        IEnumerable<(string Emoji, Guid UserId)> raw, Guid currentUserId) =>
+        IEnumerable<(string Emoji, Guid UserId)> raw, Guid currentUserId,
+        IReadOnlyDictionary<Guid, LessonCommentReactorDto> reactors) =>
         raw.GroupBy(r => r.Emoji)
             .Select(g => new LessonCommentReactionSummaryDto(
-                g.Key, g.Count(), g.Any(r => r.UserId == currentUserId)))
+                g.Key, g.Count(), g.Any(r => r.UserId == currentUserId),
+                g.Select(r => reactors.GetValueOrDefault(r.UserId))
+                    .OfType<LessonCommentReactorDto>()
+                    .OrderBy(r => r.Name)
+                    .ToList()))
             .OrderByDescending(s => s.Count).ThenBy(s => s.Emoji)
             .ToList();
+
+    /// <summary>The caller's name in the caller's language, for the alerts they set off.</summary>
+    private async Task<string> MyNameAsync(Guid userId, CancellationToken ct)
+    {
+        var me = (await ReactorsAsync([userId], ct)).GetValueOrDefault(userId);
+        return me is null ? "" : ValidationMessages.L(me.Name, me.NameAr ?? me.Name);
+    }
+
+    /// <summary>The center's active teachers and admins — the shared staff side of every
+    /// lesson's discussion (an assistant carries the Teacher role too).</summary>
+    private async Task<List<Guid>> StaffUserIdsAsync(Guid tenantId, CancellationToken ct) =>
+        await userRoles.Query()
+            .Where(ur => ur.Role!.Name == RoleNames.Teacher || ur.Role.Name == RoleNames.CenterAdmin)
+            .Join(users.Query().Where(u => u.TenantId == tenantId && u.IsActive),
+                ur => ur.UserId, u => u.Id, (_, u) => u.Id)
+            .Distinct()
+            .ToListAsync(ct);
+
+    /// <summary>Best-effort: the comment or reaction is already saved, and an alert that fails
+    /// to go out must not turn that into an error for whoever posted it.</summary>
+    private async Task AlertAsync(Func<Task> send)
+    {
+        try
+        {
+            await send();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            unitOfWork.DiscardChanges();
+            logger.LogWarning(ex, "Could not send a lesson discussion alert; the comment or reaction is saved");
+        }
+    }
 }
 
 public sealed class AddLessonCommentRequestValidator : AbstractValidator<AddLessonCommentRequest>

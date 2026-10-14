@@ -175,6 +175,29 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         Receipts.Add((studentId, amount, referenceNumber));
         return Task.CompletedTask;
     }
+
+    /// <summary>Makes the lesson discussion alerts throw, as a broken channel would.</summary>
+    public bool FailCommentAlerts { get; set; }
+
+    public List<(Guid LessonId, string AuthorName, string Body, Guid? RepliedToUserId, IReadOnlyCollection<Guid> StaffUserIds)> CommentAlerts { get; } = [];
+    public Task NotifyLessonCommentAsync(
+        Guid lessonId, string lessonTitle, string authorName, string body,
+        Guid? repliedToUserId, IReadOnlyCollection<Guid> staffUserIds, CancellationToken ct = default)
+    {
+        if (FailCommentAlerts) throw new InvalidOperationException("alert channel down");
+        CommentAlerts.Add((lessonId, authorName, body, repliedToUserId, staffUserIds));
+        return Task.CompletedTask;
+    }
+
+    public List<(Guid LessonId, string ReactorName, string Emoji, Guid CommentAuthorUserId)> ReactionAlerts { get; } = [];
+    public Task NotifyLessonCommentReactionAsync(
+        Guid lessonId, string lessonTitle, string reactorName, string emoji, string commentBody,
+        Guid commentAuthorUserId, CancellationToken ct = default)
+    {
+        if (FailCommentAlerts) throw new InvalidOperationException("alert channel down");
+        ReactionAlerts.Add((lessonId, reactorName, emoji, commentAuthorUserId));
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FakeNotificationDispatcher : TeacherOS.Application.Notifications.INotificationDispatcher

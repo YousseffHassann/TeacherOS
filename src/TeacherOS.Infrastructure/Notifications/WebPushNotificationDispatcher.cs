@@ -97,9 +97,14 @@ public sealed record WebPushMessage(
     /// the server cannot know which of the three shells that account uses.</summary>
     public const string InboxUrl = "/inbox";
 
-    /// <summary>One system notification per in-app one: a redelivery replaces, never stacks.</summary>
+    /// <summary>One system notification per in-app one: a redelivery replaces, never stacks.
+    /// Reactions are the exception — a well-liked comment would otherwise buzz its author once
+    /// per like, so the reactions under one lesson share an alert that updates silently.</summary>
     public static WebPushMessage For(Notification notification) => new(
-        notification.TenantId, notification.Type.ToString(), notification.Id.ToString("N"),
+        notification.TenantId, notification.Type.ToString(),
+        notification is { Type: NotificationType.LessonCommentReaction, RelatedEntityId: { } lessonId }
+            ? $"reactions-{lessonId:N}"
+            : notification.Id.ToString("N"),
         notification.Title, notification.Message,
         ClickUrlFor(notification.Type, notification.RelatedEntityId));
 
@@ -119,12 +124,17 @@ public sealed record WebPushMessage(
     /// Where a tap on a notification's push lands. A live-lesson alert names its lesson, and the
     /// SPA takes a student straight into it: a push is the one alert that opens the installed app
     /// on every phone (a link tapped in a chat opens wherever the phone decides), so it must not
-    /// leave them one screen short of the class.
+    /// leave them one screen short of the class. A comment or reaction opens that lesson's
+    /// discussion (<c>?comments=</c>), on the staff lesson page or the student's.
     /// </summary>
     public static string ClickUrlFor(NotificationType type, Guid? relatedEntityId) =>
-        type == NotificationType.LiveLesson && relatedEntityId is { } lessonId
-            ? $"{InboxUrl}?lesson={lessonId}"
-            : InboxUrl;
+        (type, relatedEntityId) switch
+        {
+            (NotificationType.LiveLesson, { } lessonId) => $"{InboxUrl}?lesson={lessonId}",
+            (NotificationType.LessonComment or NotificationType.LessonCommentReaction, { } lessonId)
+                => $"{InboxUrl}?comments={lessonId}",
+            _ => InboxUrl
+        };
 }
 
 /// <summary>

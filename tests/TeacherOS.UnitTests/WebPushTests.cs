@@ -372,8 +372,32 @@ public class WebPushDeliveryTests : IDisposable
             .GetProperty("data").GetProperty("onActionClick").GetProperty("default");
 
         Assert.Equal($"/inbox?lesson={lessonId}", click.GetProperty("url").GetString());
-        // Only a live lesson points anywhere but the inbox, whatever else a notification relates to.
+        // Only a lesson's own alerts point anywhere but the inbox, whatever else a notification relates to.
         Assert.Equal("/inbox", WebPushMessage.ClickUrlFor(NotificationType.AbsenceAlert, lessonId));
+    }
+
+    [Fact]
+    public void Payload_OfADiscussionAlert_OpensTheLessonsComments_AndReactionsShareOneQuietAlert()
+    {
+        var lessonId = Guid.NewGuid();
+        Notification Alert(NotificationType type) => new()
+        {
+            TenantId = TenantId, Type = type, Title = "t", Message = "m",
+            RelatedEntityType = "Lesson", RelatedEntityId = lessonId
+        };
+
+        var reply = WebPushMessage.For(Alert(NotificationType.LessonComment));
+        var otherReply = WebPushMessage.For(Alert(NotificationType.LessonComment));
+        var like = WebPushMessage.For(Alert(NotificationType.LessonCommentReaction));
+        var love = WebPushMessage.For(Alert(NotificationType.LessonCommentReaction));
+
+        Assert.Equal($"/inbox?comments={lessonId}", reply.ClickUrl);
+        Assert.Equal($"/inbox?comments={lessonId}", like.ClickUrl);
+        // Every reply is an alert of its own; reactions under one lesson replace each other silently.
+        Assert.NotEqual(reply.Tag, otherReply.Tag);
+        Assert.Equal(like.Tag, love.Tag);
+        Assert.NotEqual(reply.Tag, like.Tag);
+        Assert.False(love.Renotify);
     }
 
     [Fact]
