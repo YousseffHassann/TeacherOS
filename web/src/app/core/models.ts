@@ -968,7 +968,7 @@ export interface MyAssignment {
   myPhotos: AnswerPhoto[];
 }
 
-export type MyExamStatus = 'NotStarted' | 'InProgress' | 'Submitted' | 'Graded';
+export type MyExamStatus = 'NotStarted' | 'InProgress' | 'TimedOut' | 'Submitted' | 'Graded';
 
 export interface MyExam {
   id: string;

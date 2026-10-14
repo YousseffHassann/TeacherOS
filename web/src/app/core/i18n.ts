@@ -624,6 +624,9 @@ const EN: Record<string, string> = {
   'exams.saveScore': 'Save score',
   'exams.total': 'Total',
   'exams.frozen': 'Questions are locked because students have already started this exam.',
+  'exams.extending':
+    'You are extending this exam. Students who started it but never submitted can resume it with a fresh timer.',
+  'exams.grantRetakes': 'Also let students who already submitted take it once more (their best score counts)',
   'exams.imageUploadFailed': 'The exam was saved but an image failed to upload.',
   'exams.modelAnswer': 'Model answer (marking guide)',
   'exams.modelAnswerHint':
@@ -1106,6 +1109,7 @@ const EN: Record<string, string> = {
   'sportal.status.Graded': 'Graded',
   'sportal.status.NotStarted': 'Not started',
   'sportal.status.InProgress': 'In progress',
+  'sportal.status.TimedOut': 'Time ran out',
   'sportal.yourAnswer': 'Your answer',
   'sportal.writeAnswer': 'Write your answer…',
   'sportal.submit': 'Submit',
@@ -2147,6 +2151,9 @@ const AR: Record<string, string> = {
   'exams.saveScore': 'حفظ الدرجة',
   'exams.total': 'الإجمالي',
   'exams.frozen': 'الأسئلة مقفلة لأن طلابًا بدأوا هذا الامتحان بالفعل.',
+  'exams.extending':
+    'أنت تمدّد موعد هذا الامتحان. الطلاب الذين بدأوه ولم يسلّموه يمكنهم استئنافه بوقت جديد كامل.',
+  'exams.grantRetakes': 'السماح أيضًا للطلاب الذين سلّموا بأداء الامتحان مرة أخرى (تُحتسب أعلى درجة)',
   'exams.imageUploadFailed': 'تم حفظ الامتحان لكن تعذّر رفع صورة.',
   'exams.modelAnswer': 'الإجابة النموذجية (دليل التصحيح)',
   'exams.modelAnswerHint':
@@ -2628,6 +2635,7 @@ const AR: Record<string, string> = {
   'sportal.status.Graded': 'تم التصحيح',
   'sportal.status.NotStarted': 'لم يبدأ',
   'sportal.status.InProgress': 'جارٍ الحل',
+  'sportal.status.TimedOut': 'انتهى الوقت',
   'sportal.yourAnswer': 'إجابتك',
   'sportal.writeAnswer': 'اكتب إجابتك…',
   'sportal.submit': 'تسليم',

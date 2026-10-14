@@ -693,6 +693,153 @@ public class ExamAttemptServiceTests : IDisposable
         Assert.Equal(0, tfStat.Correct);
     }
 
+    // --- Extending the exam ---
+
+    /// <summary>The teacher moves the exam's closing time through the edit form (questions untouched).</summary>
+    private Task<ExamDto> RescheduleAsync(DateTime? closes, bool grantRetakes = false)
+    {
+        var exams = new ExamService(
+            _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
+            _db.Repo<Lesson>(), _db.Repo<ExamAttempt>(), _db.Repo<TeacherOS.Domain.QuestionBank.Question>(),
+            new QuestionImageFileCleaner(
+                _db.Repo<TeacherOS.Domain.QuestionBank.QuestionImage>(), _db.Repo<ExamQuestionImage>(), _files),
+            _files, new FakeStreamTokenService(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },
+            new ExamPayloadValidator(), _clock, Options.Create(new AppOptions()));
+        return exams.UpdateAsync(_exam.Id, new ExamPayload(
+            _exam.CourseId, _exam.GroupId, _exam.Title, _exam.Description, _exam.DurationMinutes,
+            _exam.AvailableFromUtc, closes, _exam.Status, [], _exam.LessonId, _exam.PassPercent, grantRetakes));
+    }
+
+    private void ClosesIn(TimeSpan span)
+    {
+        _exam.AvailableToUtc = _clock.UtcNow + span;
+        _db.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task TimedOutAttempt_StaysClosed_WithoutAnExtension()
+    {
+        // The student opened the paper and walked away: running out of time on its own never
+        // hands out a fresh clock, or abandoning an attempt would buy unlimited reading time.
+        await _service.StartAsync(_exam.Id);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(40);
+
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([])));
+    }
+
+    [Fact]
+    public async Task Extension_ResumesATimedOutAttempt_OnAFreshClock()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        var first = await _service.StartAsync(_exam.Id);
+        await _service.AddAnswerPhotoAsync(_exam.Id, _essay.Id, TestPhotos.Jpeg("Working.JPG"));
+        _clock.UtcNow = _clock.UtcNow.AddHours(2); // never submitted; the exam closed meanwhile
+
+        await RescheduleAsync(_clock.UtcNow.AddDays(1));
+        _clock.UtcNow = _clock.UtcNow.AddHours(3); // the clock starts when the student comes back
+        var resumed = await _service.StartAsync(_exam.Id);
+
+        Assert.Equal(first.AttemptId, resumed.AttemptId);
+        Assert.Equal(first.Questions.Select(q => q.Id), resumed.Questions.Select(q => q.Id));
+        Assert.Equal(_clock.UtcNow.AddMinutes(_exam.DurationMinutes), resumed.DeadlineUtc);
+        Assert.Single(resumed.Questions.Single(q => q.Id == _essay.Id).AnswerPhotos!);
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(20);
+        var result = await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id)]));
+        Assert.Equal(first.AttemptId, result.AttemptId);
+    }
+
+    [Fact]
+    public async Task Extension_RestartsTheClockOnce()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        await _service.StartAsync(_exam.Id);
+        _clock.UtcNow = _clock.UtcNow.AddHours(2);
+        await RescheduleAsync(_clock.UtcNow.AddDays(1));
+        await _service.StartAsync(_exam.Id); // the fresh clock
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(40); // walked away again
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Extension_LeavesALaterAbandonedAttemptClosed()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        await RescheduleAsync(_clock.UtcNow.AddDays(1));
+        await _service.StartAsync(_exam.Id); // started after the extension
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(40);
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Extension_ARunningAttemptKeepsItsClock_AndGainsTheExtraTime()
+    {
+        ClosesIn(TimeSpan.FromMinutes(10)); // a 30-minute exam the closing time would cut short
+        var started = await _service.StartAsync(_exam.Id);
+        Assert.Equal(_exam.AvailableToUtc!.Value, started.DeadlineUtc);
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        await RescheduleAsync(_clock.UtcNow.AddDays(1));
+        var resumed = await _service.StartAsync(_exam.Id);
+
+        Assert.Equal(started.AttemptId, resumed.AttemptId);
+        Assert.Equal(started.StartedAtUtc.AddMinutes(_exam.DurationMinutes), resumed.DeadlineUtc);
+    }
+
+    [Fact]
+    public async Task Extension_WithoutRetakes_ASubmittedStudentStaysDone()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqWrong.Id)]));
+        _clock.UtcNow = _clock.UtcNow.AddHours(2);
+
+        await RescheduleAsync(_clock.UtcNow.AddDays(1));
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task Extension_GrantingRetakes_GivesASubmittedStudentOneMoreGo()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        var first = await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_essay.Id, "essay answer", null)])); // still awaiting grading
+        _clock.UtcNow = _clock.UtcNow.AddHours(2);
+
+        await RescheduleAsync(_clock.UtcNow.AddDays(1), grantRetakes: true);
+        var retake = await _service.StartAsync(_exam.Id);
+        Assert.NotEqual(first.AttemptId, retake.AttemptId);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([
+            new SubmitAnswerItem(_mcq.Id, null, _mcqCorrect.Id)]));
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(5);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.StartAsync(_exam.Id));
+    }
+
+    [Fact]
+    public async Task GrantingRetakes_WithoutExtending_IsRejected()
+    {
+        ClosesIn(TimeSpan.FromHours(1));
+        await _service.StartAsync(_exam.Id);
+        await _service.SubmitAsync(_exam.Id, new SubmitAttemptRequest([]));
+
+        // Same closing time, an earlier one, and one already past are not extensions.
+        await Assert.ThrowsAsync<ConflictException>(() => RescheduleAsync(_exam.AvailableToUtc, grantRetakes: true));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            RescheduleAsync(_clock.UtcNow.AddMinutes(30), grantRetakes: true));
+        _clock.UtcNow = _clock.UtcNow.AddHours(3);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            RescheduleAsync(_clock.UtcNow.AddHours(-1), grantRetakes: true));
+    }
+
     // --- Photo answers ---
 
     [Fact]

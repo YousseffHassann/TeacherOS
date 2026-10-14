@@ -641,6 +641,8 @@ export interface ExamPayload {
   questions: ExamQuestionPayload[];
   lessonId?: string | null;
   passPercent?: number;
+  /** Only while extending the closing time: students who already submitted may take it once more. */
+  grantRetakes?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })

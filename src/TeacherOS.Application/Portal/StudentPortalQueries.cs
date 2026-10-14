@@ -41,10 +41,12 @@ public sealed record MyExamDto(
     Guid Id, string Title, string CourseTitle, int DurationMinutes,
     DateTime? AvailableFromUtc, DateTime? AvailableToUtc,
     int QuestionCount, decimal MaxScore,
-    string MyStatus, // NotStarted | InProgress | Submitted | Graded
+    // TimedOut: started, never submitted, and out of time — closed until the teacher extends the exam.
+    string MyStatus, // NotStarted | InProgress | TimedOut | Submitted | Graded
     decimal? TotalScore,
     string? LessonTitle, decimal PassPercent,
     bool? Passed, // lesson quizzes only; null until an attempt is fully graded
+    // A failed lesson quiz, or a retake the teacher granted while extending the exam.
     bool CanRetake, bool CanReview,
     // Lesson quizzes only: the quiz stays closed until the lesson's videos are watched.
     Guid? LessonId = null, bool RequiresVideoWatch = false,
@@ -357,8 +359,14 @@ public sealed class StudentPortalQueries(
             bool? passed = e.LessonId is not null && e.MaxScore > 0 && gradedScores is { Count: > 0 }
                 ? gradedScores.Any(s => Exam.IsPassing(e.PassPercent, s, e.MaxScore))
                 : null;
-            var status = latest is null ? "NotStarted" : latest.Status.ToString();
-            var canRetake = latest?.Status == AttemptStatus.Graded && passed == false;
+            // Same rules as ExamAttemptService.StartAsync, so "Resume" / "Retake" only show
+            // where they lead somewhere: an attempt that ran out unsubmitted is closed for good
+            // unless the teacher has extended the exam since.
+            var status = latest is null ? "NotStarted"
+                : !latest.IsReopened && latest.HasTimedOut(e.DurationMinutes, e.AvailableToUtc, now) ? "TimedOut"
+                : latest.Status.ToString();
+            var canRetake = latest is { Status: not AttemptStatus.InProgress } &&
+                (latest.IsReopened || (latest.Status == AttemptStatus.Graded && passed == false));
             var reviewable = Exam.ReviewableAttempt(e.LessonId, e.PassPercent, e.MaxScore, examAttempts ?? []) is not null;
             var sealedUntil = reviewable ? Exam.AnswersSealedUntil(e.AvailableToUtc, now) : null;
             return new MyExamDto(

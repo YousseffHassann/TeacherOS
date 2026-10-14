@@ -67,6 +67,16 @@ public class Exam : AuditableEntity, ITenantOwned, ISoftDeletable
     /// </summary>
     public static DateTime? AnswersSealedUntil(DateTime? availableToUtc, DateTime nowUtc) =>
         availableToUtc is { } closes && nowUtc < closes ? closes : null;
+
+    /// <summary>
+    /// Whether moving the closing time to <paramref name="availableToUtc"/> extends the exam: it
+    /// had a closing time, and the new one is later and still ahead — or gone altogether. Only an
+    /// extension gives students whose time ran out (and, if the teacher says so, students who
+    /// already submitted) another go; see <see cref="ExamAttempt.ReopenedAtUtc"/>.
+    /// </summary>
+    public bool IsExtendedBy(DateTime? availableToUtc, DateTime nowUtc) =>
+        AvailableToUtc is { } closes &&
+        (availableToUtc is not { } newCloses || (newCloses > closes && newCloses > nowUtc));
 }
 
 public enum QuestionType
@@ -164,10 +174,45 @@ public class ExamAttempt : BaseEntity, ITenantOwned
     public DateTime? SubmittedAtUtc { get; set; }
     public AttemptStatus Status { get; set; } = AttemptStatus.InProgress;
     public decimal? TotalScore { get; set; }
+    /// <summary>
+    /// When the teacher's extension of the exam gave this student another go. Unsubmitted and
+    /// out of time: the student's next visit restarts this attempt's clock. Submitted (only when
+    /// the teacher granted retakes): the student may start one new attempt. Open while
+    /// <see cref="IsReopened"/>; taking it up closes it.
+    /// </summary>
+    public DateTime? ReopenedAtUtc { get; set; }
+    /// <summary>When a reopened attempt's clock restarted; null while it runs from <see cref="StartedAtUtc"/>.</summary>
+    public DateTime? ResumedAtUtc { get; set; }
 
     public Exam? Exam { get; set; }
     public Student? Student { get; set; }
     public ICollection<ExamAnswer> Answers { get; set; } = new List<ExamAnswer>();
+
+    /// <summary>Small grace window over the deadline so a slow network doesn't void an honest submit.</summary>
+    public static readonly TimeSpan SubmitGrace = TimeSpan.FromMinutes(2);
+
+    /// <summary>When this attempt's time started counting: at the start, or at its restart.</summary>
+    public DateTime ClockStartedAtUtc => ResumedAtUtc ?? StartedAtUtc;
+
+    /// <summary>When this attempt's time runs out: the exam's duration from when its clock
+    /// started, cut short by the exam closing.</summary>
+    public DateTime DeadlineUtc(int durationMinutes, DateTime? availableToUtc)
+    {
+        var byDuration = ClockStartedAtUtc.AddMinutes(durationMinutes);
+        return availableToUtc is { } closes && closes < byDuration ? closes : byDuration;
+    }
+
+    /// <summary>Still in progress, but its time and the grace after it are gone: it can no longer be submitted.</summary>
+    public bool HasTimedOut(int durationMinutes, DateTime? availableToUtc, DateTime nowUtc) =>
+        Status == AttemptStatus.InProgress && nowUtc > DeadlineUtc(durationMinutes, availableToUtc) + SubmitGrace;
+
+    /// <summary>
+    /// The teacher's extension gave this attempt another go that has not been taken up yet. A
+    /// restarted clock starts after the reopening and a retake is a newer attempt, so each
+    /// extension is good for one more go. Running out of time on its own never reopens
+    /// anything: abandoning an attempt to read the questions at leisure buys no extra time.
+    /// </summary>
+    public bool IsReopened => ReopenedAtUtc is { } reopened && reopened > ClockStartedAtUtc;
 
     /// <summary>
     /// Re-derives the total and the status from the answers after any of them is scored
