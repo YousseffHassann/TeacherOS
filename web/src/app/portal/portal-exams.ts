@@ -61,6 +61,9 @@ const NO_PHOTOS: AnswerPhoto[] = [];
               @case ('InProgress') {
                 <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.resumeExam' | t }}</a>
               }
+              @case ('TimedOut') {
+                <span class="badge badge-warn">{{ 'sportal.status.TimedOut' | t }}</span>
+              }
               @case ('Submitted') {
                 <span class="badge badge-warn">{{ 'exams.pending' | t }}</span>
               }
@@ -73,21 +76,23 @@ const NO_PHOTOS: AnswerPhoto[] = [];
                 } @else {
                   <span class="badge badge-ok">{{ 'sportal.status.Graded' | t }}</span>
                 }
-                @if (exam.canRetake) {
-                  @if (exam.requiresVideoWatch) {
-                    <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
-                      🔒 {{ 'sportal.watchVideosFirst' | t }}
-                    </a>
-                  } @else {
-                    <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
-                  }
-                }
-                @if (exam.canReview) {
-                  <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>
-                } @else if (exam.reviewOpensAtUtc) {
-                  <span class="muted small">🔒 {{ 'sportal.reviewOpensAt' | t }} {{ exam.reviewOpensAtUtc | date: 'medium' }}</span>
-                }
               }
+            }
+            <!-- A failed lesson quiz, or a retake the teacher granted while extending the exam
+                 (which can come before the last attempt is even graded). -->
+            @if (exam.canRetake) {
+              @if (exam.requiresVideoWatch) {
+                <a class="btn btn-outline" [routerLink]="['/portal/lessons', exam.lessonId]">
+                  🔒 {{ 'sportal.watchVideosFirst' | t }}
+                </a>
+              } @else {
+                <a class="btn" [routerLink]="['/portal/exams', exam.id, 'take']">{{ 'sportal.retakeExam' | t }}</a>
+              }
+            }
+            @if (exam.canReview) {
+              <a class="btn btn-outline" [routerLink]="['/portal/exams', exam.id, 'review']">{{ 'exams.review' | t }}</a>
+            } @else if (exam.reviewOpensAtUtc) {
+              <span class="muted small">🔒 {{ 'sportal.reviewOpensAt' | t }} {{ exam.reviewOpensAtUtc | date: 'medium' }}</span>
             }
           </div>
         </div>

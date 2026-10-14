@@ -46,7 +46,9 @@ public sealed record ExamPayload(
     IReadOnlyList<ExamQuestionPayload> Questions,
     // Linking a lesson makes this exam its quiz: later lessons stay locked until PassPercent is reached.
     Guid? LessonId = null,
-    decimal? PassPercent = null);
+    decimal? PassPercent = null,
+    // Only with an extended closing time: students who already submitted may take the exam once more.
+    bool GrantRetakes = false);
 
 public sealed record ExamOptionDto(
     Guid Id, string OptionText, bool IsCorrect, int SortOrder, decimal? PinX = null, decimal? PinY = null);
@@ -110,6 +112,7 @@ public sealed class ExamService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     IValidator<ExamPayload> validator,
+    IClock clock,
     IOptions<AppOptions> appOptions) : IExamService
 {
     // Same lifetime as lesson-file grants (App:LessonGrantHours, default 24h, floor 1h):
@@ -208,6 +211,16 @@ public sealed class ExamService(
             throw new ConflictException(ValidationMessages.L("Questions cannot be changed after students have started the exam.", "لا يمكن تعديل الأسئلة بعد أن بدأ الطلاب الامتحان."));
 
         await EnsureLessonBelongsToCourseAsync(payload.LessonId, exam.CourseId, ct);
+
+        // Judged against the exam as it stands, before any of the new values are applied.
+        var now = clock.UtcNow;
+        var extended = exam.IsExtendedBy(payload.AvailableToUtc, now);
+        if (payload.GrantRetakes && !extended)
+            throw new ConflictException(ValidationMessages.L(
+                "Retakes can only be granted while extending the exam's end date.",
+                "يمكن السماح بإعادة الامتحان فقط عند تمديد موعد انتهائه."));
+        if (extended && hasAttempts)
+            await ReopenAttemptsAsync(exam, payload.GrantRetakes, now, ct);
 
         exam.GroupId = payload.GroupId;
         exam.LessonId = payload.LessonId;
@@ -473,6 +486,30 @@ public sealed class ExamService(
                 });
             }
             exam.Questions.Add(question);
+        }
+    }
+
+    /// <summary>
+    /// The teacher is pushing the closing time later. Every student whose latest attempt ran out
+    /// of time unsubmitted gets to sit it again on a fresh clock; with
+    /// <paramref name="grantRetakes"/>, every student who already submitted may take it once
+    /// more. Attempts still running carry on and simply gain the extra time. Must run before the
+    /// new closing time is applied: "ran out" means under the exam as it was.
+    /// </summary>
+    private async Task ReopenAttemptsAsync(Exam exam, bool grantRetakes, DateTime now, CancellationToken ct)
+    {
+        var latestPerStudent = (await attempts.Query()
+                .Where(a => a.ExamId == exam.Id)
+                .ToListAsync(ct))
+            .GroupBy(a => a.StudentId)
+            .Select(g => g.OrderByDescending(a => a.StartedAtUtc).First());
+
+        foreach (var attempt in latestPerStudent)
+        {
+            var anotherGo = attempt.Status == AttemptStatus.InProgress
+                ? attempt.HasTimedOut(exam.DurationMinutes, exam.AvailableToUtc, now)
+                : grantRetakes;
+            if (anotherGo) attempt.ReopenedAtUtc = now;
         }
     }
 

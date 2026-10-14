@@ -169,8 +169,27 @@ public sealed class ExamAttemptService(
             .Where(a => a.ExamId == examId && a.StudentId == student.Id)
             .OrderByDescending(a => a.StartedAtUtc)
             .ToListAsync(ct);
-        var attempt = myAttempts.FirstOrDefault(a => a.Status == AttemptStatus.InProgress);
-        if (attempt is null && myAttempts.Count > 0)
+        // Retakes mean several attempts can exist; only the latest can be in progress.
+        var latest = myAttempts.FirstOrDefault();
+        var attempt = latest is { Status: AttemptStatus.InProgress } ? latest : null;
+        if (attempt is not null)
+        {
+            if (attempt.IsReopened)
+            {
+                // The teacher extended the exam after this attempt ran out unsubmitted. Its
+                // answers never reached the server, so it starts over on a fresh clock — same
+                // questions in the same order, photos kept.
+                attempt.ResumedAtUtc = now;
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+            else if (attempt.HasTimedOut(exam.DurationMinutes, exam.AvailableToUtc, now))
+            {
+                throw new ForbiddenAccessException(ValidationMessages.L(
+                    "The time for this exam has run out.", "انتهى وقت هذا الامتحان."));
+            }
+        }
+        // A retake the teacher granted while extending the exam skips the rules below.
+        else if (latest is { IsReopened: false })
         {
             if (myAttempts.Any(a => a.Status == AttemptStatus.Submitted))
                 throw new ConflictException(ValidationMessages.L(
@@ -178,7 +197,8 @@ public sealed class ExamAttemptService(
                     "محاولتك السابقة لا تزال قيد التصحيح."));
 
             // Lesson quizzes gate progression, so a failed (fully graded) attempt may be
-            // retaken until the student passes; standalone exams keep the single attempt.
+            // retaken until the student passes; standalone exams keep the single attempt
+            // unless the teacher grants a retake.
             var maxScore = exam.Questions.Sum(q => q.Points);
             var passed = myAttempts.Any(a =>
                 a.Status == AttemptStatus.Graded && Exam.IsPassing(exam.PassPercent, a.TotalScore, maxScore));
@@ -212,8 +232,8 @@ public sealed class ExamAttemptService(
         var photos = await answerPhotos.ForAttemptAsync(attempt.Id, ct);
         return new AttemptDto(
             attempt.Id, exam.Id, exam.Title, exam.DurationMinutes,
-            attempt.StartedAtUtc,
-            Deadline(exam, attempt),
+            attempt.ClockStartedAtUtc,
+            attempt.DeadlineUtc(exam.DurationMinutes, exam.AvailableToUtc),
             shuffledQuestions
                 .Select(q => ToTakeQuestion(q, attempt.Id) with { AnswerPhotos = photos[q.Id].ToList() })
                 .ToList());
@@ -383,8 +403,8 @@ public sealed class ExamAttemptService(
         if (attempt.Status != AttemptStatus.InProgress)
             throw new ConflictException(ValidationMessages.L("This attempt was already submitted.", "تم تسليم هذه المحاولة بالفعل."));
 
-        // Small grace window over the duration so a slow network doesn't void an honest submit.
-        if (clock.UtcNow > Deadline(exam, attempt).AddMinutes(2))
+        // A reopened attempt only runs again once the student opens it (StartAsync restarts its clock).
+        if (attempt.IsReopened || attempt.HasTimedOut(exam.DurationMinutes, exam.AvailableToUtc, clock.UtcNow))
             throw new ForbiddenAccessException(ValidationMessages.L("The time for this exam has run out.", "انتهى وقت هذا الامتحان."));
 
         return attempt;
@@ -569,12 +589,6 @@ public sealed class ExamAttemptService(
                 // Essay (and short answers without an expected value) await manual grading.
                 return (null, null, null);
         }
-    }
-
-    private static DateTime Deadline(Exam exam, ExamAttempt attempt)
-    {
-        var byDuration = attempt.StartedAtUtc.AddMinutes(exam.DurationMinutes);
-        return exam.AvailableToUtc is { } to && to < byDuration ? to : byDuration;
     }
 
     private static ulong ShuffleKey(Guid attemptId, Guid questionId)

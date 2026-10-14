@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { concatMap, from, map } from 'rxjs';
 import { CoursesApi, ExamQuestionPayload, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
+import { toLocalInput } from '../../core/local-time';
 import {
   ApiProblem,
   AssessmentStatus,
@@ -147,6 +148,17 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
           </select>
         </div>
       </div>
+
+      <!-- Only students who already started are affected, so this shows once the exam has attempts. -->
+      @if (frozen() && extending()) {
+        <div class="alert alert-ok">
+          <p>{{ 'exams.extending' | t }}</p>
+          <label class="check">
+            <input type="checkbox" [(ngModel)]="grantRetakes" />
+            {{ 'exams.grantRetakes' | t }}
+          </label>
+        </div>
+      }
 
       <div class="field">
         <label for="description">{{ 'courses.description' | t }}</label>
@@ -442,6 +454,9 @@ export class ExamFormPage {
   protected availableFrom: string | null = null;
   protected availableTo: string | null = null;
   protected status: AssessmentStatus = 'Draft';
+  /** The closing time as saved, to tell an extension apart from any other edit. */
+  private savedAvailableToUtc: string | null = null;
+  protected grantRetakes = false;
 
   protected readonly essayQuestions = computed(() =>
     this.questions().filter((q) => q.questionType === 'Essay' && q.id),
@@ -450,6 +465,14 @@ export class ExamFormPage {
   protected readonly courseGroups = computed(() =>
     this.allGroups().filter((g) => g.courseId === this.courseId),
   );
+
+  /** The closing time moves later and is still ahead, or is removed (mirrors Exam.IsExtendedBy). */
+  protected extending(): boolean {
+    if (!this.savedAvailableToUtc) return false;
+    if (!this.availableTo) return true;
+    const closes = new Date(this.availableTo).getTime();
+    return closes > new Date(this.savedAvailableToUtc).getTime() && closes > Date.now();
+  }
 
   protected totalPoints(): number {
     return this.questions().reduce((sum, q) => sum + (Number(q.points) || 0), 0);
@@ -537,8 +560,9 @@ export class ExamFormPage {
         this.title = exam.title;
         this.description = exam.description;
         this.durationMinutes = exam.durationMinutes;
-        this.availableFrom = exam.availableFromUtc?.slice(0, 16) ?? null;
-        this.availableTo = exam.availableToUtc?.slice(0, 16) ?? null;
+        this.availableFrom = toLocalInput(exam.availableFromUtc);
+        this.availableTo = toLocalInput(exam.availableToUtc);
+        this.savedAvailableToUtc = exam.availableToUtc;
         this.status = exam.status;
         this.questions.set(exam.questions.map((q) => ({
           id: q.id,
@@ -695,6 +719,7 @@ export class ExamFormPage {
       durationMinutes: Number(this.durationMinutes),
       availableFromUtc: this.availableFrom ? new Date(this.availableFrom).toISOString() : null,
       availableToUtc: this.availableTo ? new Date(this.availableTo).toISOString() : null,
+      grantRetakes: this.frozen() && this.extending() && this.grantRetakes,
       status: this.status,
       questions: this.frozen() ? [] : this.questions().map((q) => ({
         questionType: q.questionType,
@@ -713,6 +738,9 @@ export class ExamFormPage {
     request.subscribe({
       next: (exam) => {
         this.savedExamId = exam.id;
+        // The extension is done; a re-submit from this page must not grant retakes again.
+        this.savedAvailableToUtc = exam.availableToUtc;
+        this.grantRetakes = false;
         this.uploadPendingImagesThenLeave(exam);
       },
       error: (response: HttpErrorResponse) => {
