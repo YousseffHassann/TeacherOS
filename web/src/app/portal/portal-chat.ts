@@ -16,14 +16,20 @@ import { ApiProblem, Conversation } from '../core/models';
       @if (conversation(); as c) {
         <app-chat-thread [conversationId]="c.id" />
       } @else if (error(); as message) {
-        <div class="alert alert-danger">{{ message }}</div>
+        <div class="alert alert-danger notice">{{ message }}</div>
       } @else {
-        <p class="muted">{{ 'common.loading' | t }}</p>
+        <p class="muted notice">{{ 'common.loading' | t }}</p>
       }
     </div>
   `,
   styles: `
-    .chat-card { display: flex; flex-direction: column; min-height: 60dvh; max-height: 72dvh; padding: 0.8rem 1rem; }
+    /* Fills the screen below the portal's top bar, so the composer is always in view. */
+    .chat-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100dvh - 12rem); min-height: 22rem; }
+    .notice { margin: 1rem; }
+    @media (max-width: 900px) {
+      h1 { font-size: 1.25rem; margin-bottom: 0.6rem; }
+      .chat-card { height: calc(100dvh - 15rem); }
+    }
   `,
 })
 export class PortalChatPage {

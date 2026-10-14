@@ -1,9 +1,9 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ChatApi, ParentsApi, StudentsApi } from '../../core/api.services';
+import { chatListStamp, hueOf, initialOf } from '../../core/chat-format';
 import { ChatHub } from '../../core/chat-hub';
 import { ChatUnread } from '../../core/chat-unread';
 import { ChatThread } from '../../core/chat-thread';
@@ -14,7 +14,7 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
 /** The center's shared inbox: every teacher/admin sees the same threads. */
 @Component({
   selector: 'app-messages-page',
-  imports: [DatePipe, FormsModule, TPipe, ChatThread, GradeLevelPipe],
+  imports: [FormsModule, TPipe, ChatThread, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'chat.title' | t }}</h1>
@@ -66,20 +66,28 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
     <div class="split" [class.thread-open]="selected() !== null">
       <div class="card list-pane">
         @for (item of conversations(); track item.id) {
-          <button class="conv" [class.selected]="selected()?.id === item.id" (click)="select(item)">
-            <div class="conv-top">
-              <span class="conv-name">{{ i18n.name(item.participantName, item.participantNameAr) }}</span>
-              <span class="conv-time muted">{{ item.lastMessageAtUtc | date: 'short' }}</span>
-            </div>
-            <div class="conv-bottom">
-              <span class="badge" [class.badge-ok]="item.participantType === 'Student'" [class.badge-warn]="item.participantType === 'Parent'">
-                {{ (item.participantType === 'Student' ? 'chat.student' : 'chat.parent') | t }}
+          <button
+            class="conv"
+            [class.selected]="selected()?.id === item.id"
+            [class.unread]="item.unreadCount > 0"
+            (click)="select(item)"
+          >
+            <span class="avatar" [style.--h]="hue(item.participantUserId)">{{ initial(item) }}</span>
+            <span class="conv-main">
+              <span class="line">
+                <span class="name">{{ i18n.name(item.participantName, item.participantNameAr) }}</span>
+                <span class="kind" [class.parent]="item.participantType === 'Parent'">
+                  {{ (item.participantType === 'Student' ? 'chat.student' : 'chat.parent') | t }}
+                </span>
+                <span class="stamp">{{ stamp(item.lastMessageAtUtc) }}</span>
               </span>
-              <span class="preview muted">{{ item.lastMessagePreview }}</span>
-              @if (item.unreadCount > 0) {
-                <span class="dot">{{ item.unreadCount > 9 ? '9+' : item.unreadCount }}</span>
-              }
-            </div>
+              <span class="line">
+                <span class="preview">{{ item.lastMessagePreview }}</span>
+                @if (item.unreadCount > 0) {
+                  <span class="dot">{{ item.unreadCount > 9 ? '9+' : item.unreadCount }}</span>
+                }
+              </span>
+            </span>
           </button>
         } @empty {
           <p class="muted empty">{{ (listLoaded() ? 'chat.empty' : 'common.loading') | t }}</p>
@@ -89,20 +97,26 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
       <div class="card thread-pane">
         @if (selected(); as conversation) {
           <div class="thread-head">
-            <button class="btn btn-outline btn-small back" (click)="selected.set(null)" [attr.aria-label]="'common.back' | t">‹</button>
-            <strong>{{ i18n.name(conversation.participantName, conversation.participantNameAr) }}</strong>
-            <span class="badge" [class.badge-ok]="conversation.participantType === 'Student'" [class.badge-warn]="conversation.participantType === 'Parent'">
-              {{ (conversation.participantType === 'Student' ? 'chat.student' : 'chat.parent') | t }}
+            <button class="back" (click)="selected.set(null)" [attr.aria-label]="'common.back' | t">‹</button>
+            <span class="avatar" [style.--h]="hue(conversation.participantUserId)">{{ initial(conversation) }}</span>
+            <span class="who">
+              <strong>{{ i18n.name(conversation.participantName, conversation.participantNameAr) }}</strong>
+              <small>{{ (conversation.participantType === 'Student' ? 'chat.student' : 'chat.parent') | t }}</small>
             </span>
           </div>
           <app-chat-thread [conversationId]="conversation.id" />
         } @else {
-          <p class="muted select-prompt">{{ 'chat.selectPrompt' | t }}</p>
+          <div class="select-prompt">
+            <span aria-hidden="true">💬</span>
+            <p>{{ 'chat.selectPrompt' | t }}</p>
+          </div>
         }
       </div>
     </div>
   `,
   styles: `
+    /* The inbox fills the page like a messenger; only the list and the thread scroll. */
+    :host { display: flex; flex-direction: column; height: 100%; min-height: 30rem; }
     .picker { margin-bottom: 1rem; padding: 0.8rem; }
     .picker-tabs { display: flex; gap: 0.5rem; margin-bottom: 0.6rem; flex-wrap: wrap; }
     .picker-search { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; background: var(--card); color: var(--ink); }
@@ -111,36 +125,55 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
       padding: 0.5rem 0.6rem; border-radius: 8px; cursor: pointer; color: var(--ink); font-size: 0.92rem;
     }
     .picker-row:hover { background: var(--bg); }
-    .split { display: grid; grid-template-columns: minmax(230px, 1fr) 2fr; gap: 1rem; align-items: stretch; }
-    .list-pane { padding: 0.5rem; overflow-y: auto; max-height: 70dvh; }
-    .thread-pane { display: flex; flex-direction: column; min-height: 60dvh; max-height: 70dvh; padding: 0.8rem 1rem; }
+    .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 1fr) 2.2fr; gap: 1rem; }
+    .list-pane { min-height: 0; overflow-y: auto; padding: 0.4rem; }
+    .thread-pane { min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
     .conv {
-      display: block; width: 100%; text-align: start; background: none; border: 0;
-      border-bottom: 1px solid var(--line); padding: 0.6rem 0.5rem; cursor: pointer; color: var(--ink);
+      display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.6rem;
+      background: none; border: 0; border-radius: 12px; cursor: pointer; color: var(--ink); text-align: start;
     }
-    .conv:last-of-type { border-bottom: 0; }
     .conv:hover { background: var(--bg); }
-    .conv.selected { background: var(--brand-soft); border-radius: 8px; }
-    .conv-top { display: flex; justify-content: space-between; gap: 0.5rem; }
-    .conv-name { font-weight: 650; font-size: 0.93rem; }
-    .conv-time { font-size: 0.72rem; }
-    .conv-bottom { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.2rem; }
-    .preview { flex: 1; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .dot {
-      background: var(--danger); color: var(--card); border-radius: 999px;
-      font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.4rem;
+    .conv.selected { background: var(--brand-soft); }
+    .avatar {
+      flex: none; width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center;
+      font-weight: 700; background: hsl(var(--h) 65% 92%); color: hsl(var(--h) 50% 32%);
     }
-    .thread-head { display: flex; align-items: center; gap: 0.6rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
-    .back { display: none; }
-    .select-prompt { margin: auto; text-align: center; }
+    :host-context(html[data-theme='dark']) .avatar { background: hsl(var(--h) 30% 24%); color: hsl(var(--h) 70% 82%); }
+    .conv-main { flex: 1; min-width: 0; display: grid; gap: 0.2rem; }
+    .line { display: flex; align-items: center; gap: 0.4rem; }
+    .name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kind { flex: none; font-size: 0.66rem; font-weight: 650; border-radius: 999px; padding: 0 0.45rem; background: var(--ok-bg); color: var(--ok); }
+    .kind.parent { background: var(--warn-bg); color: var(--warn); }
+    .stamp { margin-inline-start: auto; font-size: 0.72rem; color: var(--ink-faint); white-space: nowrap; }
+    .preview { flex: 1; min-width: 0; font-size: 0.84rem; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv.unread .stamp { color: var(--danger); font-weight: 700; }
+    .conv.unread .preview { color: var(--ink); font-weight: 600; }
+    .dot {
+      flex: none; min-width: 1.3rem; text-align: center; border-radius: 999px; padding: 0.05rem 0.35rem;
+      background: var(--danger); color: var(--on-danger); font-size: 0.68rem; font-weight: 700;
+    }
+    .thread-head { display: flex; align-items: center; gap: 0.7rem; padding: 0.65rem 1rem; border-bottom: 1px solid var(--line); }
+    .thread-head .avatar { width: 2.4rem; height: 2.4rem; }
+    .who { display: grid; line-height: 1.3; }
+    .who small { font-size: 0.76rem; color: var(--ink-faint); }
+    .back {
+      display: none; width: 2.2rem; height: 2.2rem; border: 0; border-radius: 50%; background: none;
+      color: var(--ink); font-size: 1.6rem; line-height: 1; cursor: pointer;
+    }
+    .back:hover { background: var(--bg); }
+    .select-prompt { margin: auto; text-align: center; color: var(--ink-faint); }
+    .select-prompt span { font-size: 2.6rem; }
     .empty { padding: 0.8rem; }
     @media (max-width: 900px) {
+      :host { min-height: 26rem; }
       .split { grid-template-columns: 1fr; }
-      .split.thread-open .list-pane { display: none; }
-      .split:not(.thread-open) .thread-pane { display: none; }
-      .back { display: inline-block; }
+      .split.thread-open .list-pane, .split:not(.thread-open) .thread-pane { display: none; }
+      .back { display: grid; place-items: center; }
+      /* An open thread gets the whole screen, like a phone's messenger. */
+      :host(.thread-open) .page-head, :host(.thread-open) .picker { display: none; }
     }
   `,
+  host: { '[class.thread-open]': 'selected() !== null' },
 })
 export class MessagesPage {
   private readonly api = inject(ChatApi);
@@ -179,6 +212,18 @@ export class MessagesPage {
       this.openedFromLink = id;
       untracked(() => this.select(item));
     });
+  }
+
+  protected stamp(iso: string): string {
+    return chatListStamp(iso, this.i18n);
+  }
+
+  protected initial(c: Conversation | ConversationListItem): string {
+    return initialOf(this.i18n.name(c.participantName, c.participantNameAr));
+  }
+
+  protected hue(key: string): number {
+    return hueOf(key);
   }
 
   protected select(item: ConversationListItem): void {

@@ -729,6 +729,8 @@ const EN: Record<string, string> = {
   'chat.send': 'Send',
   'chat.loadEarlier': 'Load earlier messages',
   'chat.noMessages': 'No messages yet — say hello!',
+  'chat.today': 'Today',
+  'chat.yesterday': 'Yesterday',
   'chat.portalTitle': 'Messages with the teacher',
 
   // lesson comments
@@ -2248,6 +2250,8 @@ const AR: Record<string, string> = {
   'chat.send': 'إرسال',
   'chat.loadEarlier': 'عرض الرسائل الأقدم',
   'chat.noMessages': 'لا توجد رسائل بعد — ابدأ بالتحية!',
+  'chat.today': 'اليوم',
+  'chat.yesterday': 'أمس',
   'chat.portalTitle': 'الرسائل مع المعلم',
 
   // lesson comments
