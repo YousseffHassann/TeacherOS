@@ -624,6 +624,9 @@ const EN: Record<string, string> = {
   'exams.saveScore': 'Save score',
   'exams.total': 'Total',
   'exams.frozen': 'Questions are locked because students have already started this exam.',
+  'exams.extending':
+    'You are extending this exam. Students who started it but never submitted can resume it with a fresh timer.',
+  'exams.grantRetakes': 'Also let students who already submitted take it once more (their best score counts)',
   'exams.imageUploadFailed': 'The exam was saved but an image failed to upload.',
   'exams.modelAnswer': 'Model answer (marking guide)',
   'exams.modelAnswerHint':
@@ -729,6 +732,8 @@ const EN: Record<string, string> = {
   'chat.send': 'Send',
   'chat.loadEarlier': 'Load earlier messages',
   'chat.noMessages': 'No messages yet — say hello!',
+  'chat.today': 'Today',
+  'chat.yesterday': 'Yesterday',
   'chat.portalTitle': 'Messages with the teacher',
 
   // lesson comments
@@ -747,6 +752,8 @@ const EN: Record<string, string> = {
   'comments.reopen': 'Reopen comments',
   'comments.closedNotice': 'Comments are closed on this lesson.',
   'comments.closedStaffHint': 'Students can read the thread but cannot post. You can still reply.',
+  'comments.whoReacted': 'Who reacted',
+  'comments.you': 'You',
 
   'notif.title': 'Notifications',
   'notif.empty': 'No notifications.',
@@ -1102,6 +1109,7 @@ const EN: Record<string, string> = {
   'sportal.status.Graded': 'Graded',
   'sportal.status.NotStarted': 'Not started',
   'sportal.status.InProgress': 'In progress',
+  'sportal.status.TimedOut': 'Time ran out',
   'sportal.yourAnswer': 'Your answer',
   'sportal.writeAnswer': 'Write your answer…',
   'sportal.submit': 'Submit',
@@ -2143,6 +2151,9 @@ const AR: Record<string, string> = {
   'exams.saveScore': 'حفظ الدرجة',
   'exams.total': 'الإجمالي',
   'exams.frozen': 'الأسئلة مقفلة لأن طلابًا بدأوا هذا الامتحان بالفعل.',
+  'exams.extending':
+    'أنت تمدّد موعد هذا الامتحان. الطلاب الذين بدأوه ولم يسلّموه يمكنهم استئنافه بوقت جديد كامل.',
+  'exams.grantRetakes': 'السماح أيضًا للطلاب الذين سلّموا بأداء الامتحان مرة أخرى (تُحتسب أعلى درجة)',
   'exams.imageUploadFailed': 'تم حفظ الامتحان لكن تعذّر رفع صورة.',
   'exams.modelAnswer': 'الإجابة النموذجية (دليل التصحيح)',
   'exams.modelAnswerHint':
@@ -2248,6 +2259,8 @@ const AR: Record<string, string> = {
   'chat.send': 'إرسال',
   'chat.loadEarlier': 'عرض الرسائل الأقدم',
   'chat.noMessages': 'لا توجد رسائل بعد — ابدأ بالتحية!',
+  'chat.today': 'اليوم',
+  'chat.yesterday': 'أمس',
   'chat.portalTitle': 'الرسائل مع المعلم',
 
   // lesson comments
@@ -2266,6 +2279,8 @@ const AR: Record<string, string> = {
   'comments.reopen': 'إعادة فتح التعليقات',
   'comments.closedNotice': 'التعليقات مغلقة على هذا الدرس.',
   'comments.closedStaffHint': 'يمكن للطلاب قراءة التعليقات لكن لا يمكنهم النشر. ما زال بإمكانك الرد.',
+  'comments.whoReacted': 'من تفاعل',
+  'comments.you': 'أنت',
 
   'notif.title': 'الإشعارات',
   'notif.empty': 'لا توجد إشعارات.',
@@ -2620,6 +2635,7 @@ const AR: Record<string, string> = {
   'sportal.status.Graded': 'تم التصحيح',
   'sportal.status.NotStarted': 'لم يبدأ',
   'sportal.status.InProgress': 'جارٍ الحل',
+  'sportal.status.TimedOut': 'انتهى الوقت',
   'sportal.yourAnswer': 'إجابتك',
   'sportal.writeAnswer': 'اكتب إجابتك…',
   'sportal.submit': 'تسليم',

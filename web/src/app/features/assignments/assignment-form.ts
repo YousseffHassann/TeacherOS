@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AssignmentsApi, CoursesApi, GroupsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
+import { toLocalInput } from '../../core/local-time';
 import { ApiProblem, Course, Group } from '../../core/models';
 
 @Component({
@@ -130,7 +131,7 @@ export class AssignmentFormPage {
           courseId: a.courseId,
           groupId: a.groupId,
           title: a.title,
-          due: a.dueDateUtc?.slice(0, 16) ?? null,
+          due: toLocalInput(a.dueDateUtc),
           maxScore: a.maxScore,
           status: a.status,
           instructions: a.instructions,

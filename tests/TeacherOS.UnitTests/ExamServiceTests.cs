@@ -14,6 +14,7 @@ public class ExamServiceTests : IDisposable
     private readonly TestDb _db;
     private readonly ExamService _service;
     private readonly FakeFileStorage _storage = new();
+    private readonly FakeClock _clock = new();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Subject _subject;
     private readonly Course _course;
@@ -34,7 +35,7 @@ public class ExamServiceTests : IDisposable
             new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), _storage),
             _storage, new FakeStreamTokenService(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },
-            new ExamPayloadValidator(), Options.Create(new AppOptions()));
+            new ExamPayloadValidator(), _clock, Options.Create(new AppOptions()));
     }
 
     private ExamPayload Payload(params ExamQuestionPayload[] questions) => new(

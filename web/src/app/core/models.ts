@@ -968,7 +968,7 @@ export interface MyAssignment {
   myPhotos: AnswerPhoto[];
 }
 
-export type MyExamStatus = 'NotStarted' | 'InProgress' | 'Submitted' | 'Graded';
+export type MyExamStatus = 'NotStarted' | 'InProgress' | 'TimedOut' | 'Submitted' | 'Graded';
 
 export interface MyExam {
   id: string;
@@ -1223,7 +1223,10 @@ export type NotificationKind =
   | 'System'
   | 'PaymentReceipt'
   | 'StudentSignup'
-  | 'LiveLesson';
+  | 'ArenaResult'
+  | 'LiveLesson'
+  | 'LessonComment'
+  | 'LessonCommentReaction';
 
 export interface MyNotification {
   id: string;
@@ -1232,6 +1235,8 @@ export interface MyNotification {
   message: string;
   createdAtUtc: string;
   isRead: boolean;
+  /** What it points at: the lesson, for a live-lesson or discussion alert. */
+  relatedEntityId: string | null;
 }
 
 export interface GroupReport {
@@ -1458,10 +1463,17 @@ export interface ChatMessage {
 
 // --- Lesson comments ---
 
+export interface LessonCommentReactor {
+  userId: string;
+  name: string;
+  nameAr: string | null;
+}
+
 export interface LessonCommentReactionSummary {
   emoji: string;
   count: number;
   reactedByMe: boolean;
+  reactedBy: LessonCommentReactor[];
 }
 
 export interface LessonComment {

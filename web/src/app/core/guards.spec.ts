@@ -33,7 +33,11 @@ describe('inboxGuard', () => {
           { path: 'notifications', children: [] },
           { path: 'portal/notifications', children: [] },
           { path: 'portal/lessons/:id', children: [] },
+          { path: 'lessons/:id', children: [] },
           { path: 'family/notifications', children: [] },
+          { path: 'messages', children: [] },
+          { path: 'portal/messages', children: [] },
+          { path: 'family/messages', children: [] },
         ]),
         provideHttpClient(),
         provideHttpClientTesting(),
@@ -57,6 +61,42 @@ describe('inboxGuard', () => {
     signInAs('Parent');
 
     expect(await landingOf('/inbox?lesson=7c1f')).toBe('/family/notifications');
+  });
+
+  it('opens the discussion a comment alert is about on the student’s lesson page', async () => {
+    signInAs('Student');
+
+    expect(await landingOf('/inbox?comments=7c1f')).toBe('/portal/lessons/7c1f#comments');
+  });
+
+  it('opens the same discussion on the staff lesson page for a teacher', async () => {
+    signInAs('Teacher');
+
+    expect(await landingOf('/inbox?comments=7c1f')).toBe('/lessons/7c1f#comments');
+  });
+
+  it('keeps a parent in their inbox for a comment alert — they have no lesson page', async () => {
+    signInAs('Parent');
+
+    expect(await landingOf('/inbox?comments=7c1f')).toBe('/family/notifications');
+  });
+
+  it('opens the very thread a chat alert is about in the staff’s shared inbox', async () => {
+    signInAs('Teacher');
+
+    expect(await landingOf('/inbox?chat=c42')).toBe('/messages?conversation=c42');
+  });
+
+  it('opens a student’s own chat for a chat alert — it is their only thread', async () => {
+    signInAs('Student');
+
+    expect(await landingOf('/inbox?chat=c42')).toBe('/portal/messages');
+  });
+
+  it('opens a parent’s own chat for a chat alert', async () => {
+    signInAs('Parent');
+
+    expect(await landingOf('/inbox?chat=c42')).toBe('/family/messages');
   });
 
   it('remembers the lesson across the sign-in of someone who was signed out', async () => {

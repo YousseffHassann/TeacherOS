@@ -263,8 +263,33 @@ the subscribe endpoint only accepts the browser vendors' push hosts, because the
 POSTs to whatever is stored; `push/unsubscribe` is anonymous by design, the unguessable
 endpoint being the credential, so it still works once the session is dead; and the payload
 is the JSON shape Angular's service worker displays on its own (`notification` +
-`data.onActionClick`), so there is no custom worker code. Off until `WebPush` holds a VAPID
-key pair.
+`data.onActionClick`). Off until `WebPush` holds a VAPID key pair.
+
+Chat messages ride the same delivery through `IChatPushNotifier` (`WebPushChatNotifier`):
+`ChatService` picks the other side — the participant for a staff reply, the tenant's active
+Teacher/CenterAdmin users for a portal message — and the push is tagged per conversation so a
+thread keeps one alert (`renotify` buzzes again). Taps go to `/inbox?chat=<id>`, which the SPA
+forwards to the account's own chat page (staff: that thread of the shared inbox).
+
+**Lesson discussion alerts.** `LessonCommentService` raises `LessonComment` (a reply → the
+replied-to author; a student's post → the tenant's active Teacher/CenterAdmin users; never the
+author) and `LessonCommentReaction` (a *first* reaction → the comment's author; switching emoji
+does not alert again). Both relate to the lesson and are in-app only
+(`NotificationTypes.IsInAppOnly`): the composite dispatcher stops after Web Push, so no email,
+Telegram or WhatsApp message per comment. Reactions under one lesson share a push tag, so a
+well-liked comment updates one alert silently instead of buzzing per like. Taps go to
+`/inbox?comments=<lessonId>`, and the inbox page opens the same link. Sending is best-effort:
+a failure is logged and never fails the post. The thread DTO names who reacted with each emoji
+(`ReactedBy`).
+
+**App-icon badge.** Every payload also carries a top-level `appBadge`: the recipient's unread
+notifications plus unread chat messages (`AppBadgeCounter`, sharing `ChatUnreadQueries` with
+the nav badge). Delivery therefore builds one payload per recipient and runs under an
+`IExecutionContextOverride` for the recipients' tenant, since chat threads are tenant-filtered.
+The registered worker is `web/public/sw.js`, which `importScripts` Angular's `ngsw-worker.js`
+and adds one `push` listener calling `navigator.setAppBadge` — the only custom worker code.
+While the app is open, `core/app-badge.ts` mirrors the shell's two counters onto the icon
+and clears it at sign-out.
 
 ### AI tools
 
@@ -383,7 +408,9 @@ Interactive docs: `/swagger` (Development only).
   account) and `AppUpdate` (finds a newer build and switches to it at the next page change,
   never mid-page). `/inbox` is the tap target of every push and redirects to the role's own
   notifications page; a live-lesson push adds `?lesson=<id>`, which sends a student straight
-  to that lesson instead.
+  to that lesson instead, and a comment or reaction push adds `?comments=<id>`, which opens
+  that lesson's discussion (`/portal/lessons/:id#comments` or `/lessons/:id#comments`; the
+  comments block scrolls itself into view).
 - **Service-worker gotcha:** the worker answers page navigations with `index.html` before
   they reach the server. Anything the *server* must answer when opened as a page (an API
   redirect such as the Paymob return, `/hubs`, `/health`) is excluded under `navigationUrls`

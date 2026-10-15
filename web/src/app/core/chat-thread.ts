@@ -1,11 +1,11 @@
-import { DatePipe } from '@angular/common';
-import { Component, ElementRef, effect, inject, input, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { fromEvent } from 'rxjs';
 import { ChatApi } from './api.services';
 import { AuthService } from './auth.service';
+import { chatDay, chatTime, sameDay } from './chat-format';
 import { ChatHub } from './chat-hub';
 import { ChatUnread } from './chat-unread';
 import { I18n, TPipe } from './i18n';
@@ -13,6 +13,20 @@ import { ApiProblem, ChatMessage } from './models';
 import { TokenStore } from './token-store';
 
 const PAGE = 50;
+/** Messages one person sends within this long of each other read as one block. */
+const RUN_MS = 5 * 60_000;
+
+/** A message as the thread lays it out. */
+interface Row {
+  message: ChatMessage;
+  mine: boolean;
+  /** Starts a block: a new day, another sender, or a pause. */
+  first: boolean;
+  /** Day separator shown above it, on a day's first message. */
+  day: string | null;
+  sender: string | null;
+  time: string;
+}
 
 /**
  * One message thread: history, live pushes, composer. Shared by the teacher inbox and the
@@ -21,73 +35,109 @@ const PAGE = 50;
  */
 @Component({
   selector: 'app-chat-thread',
-  imports: [DatePipe, FormsModule, TPipe],
+  imports: [FormsModule, TPipe],
   template: `
-    <div class="thread">
-      <div class="scroll" #scroller>
-        @if (hasMore()) {
-          <button class="btn btn-outline btn-small earlier" (click)="loadEarlier()" [disabled]="loadingOlder()">
-            {{ 'chat.loadEarlier' | t }}
-          </button>
-        }
-        @for (message of messages(); track message.id) {
-          <div class="bubble-row" [class.mine]="isMine(message)">
-            <div class="bubble">
-              @if (!isOwn(message)) {
-                <div class="sender muted">{{ i18n.name(message.senderName, message.senderNameAr) }}</div>
-              }
-              <div class="body" dir="auto">{{ message.body }}</div>
-              <div class="time muted">{{ message.sentAtUtc | date: 'short' }}</div>
-            </div>
-          </div>
-        } @empty {
-          <p class="muted empty">{{ (loading() ? 'common.loading' : 'chat.noMessages') | t }}</p>
-        }
-      </div>
-
-      @if (error()) {
-        <div class="alert alert-danger">{{ error() }}</div>
-      }
-
-      <form class="composer no-print" (ngSubmit)="send()">
-        <textarea
-          [placeholder]="'chat.typeMessage' | t"
-          [(ngModel)]="draft"
-          name="draft"
-          rows="1"
-          dir="auto"
-          (keydown.enter)="onEnter($event)"
-        ></textarea>
-        <button class="btn btn-primary" type="submit" [disabled]="sending() || !draft.trim()">
-          {{ 'chat.send' | t }}
+    <div class="scroll" #scroller>
+      @if (hasMore()) {
+        <button class="btn btn-outline btn-small earlier" (click)="loadEarlier()" [disabled]="loadingOlder()">
+          {{ 'chat.loadEarlier' | t }}
         </button>
-      </form>
+      }
+      @for (row of rows(); track row.message.id) {
+        @if (row.day) {
+          <div class="day"><span>{{ row.day }}</span></div>
+        }
+        <div class="row" [class.mine]="row.mine" [class.first]="row.first">
+          <div class="bubble">
+            @if (row.sender) {
+              <div class="sender">{{ row.sender }}</div>
+            }
+            <div class="text" dir="auto">{{ row.message.body }}</div>
+            <span class="time">{{ row.time }}</span>
+          </div>
+        </div>
+      } @empty {
+        <p class="muted empty">{{ (loading() ? 'common.loading' : 'chat.noMessages') | t }}</p>
+      }
     </div>
+
+    @if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    }
+
+    <form class="composer no-print" (ngSubmit)="send()">
+      <textarea
+        #box
+        [placeholder]="'chat.typeMessage' | t"
+        [(ngModel)]="draft"
+        name="draft"
+        rows="1"
+        dir="auto"
+        (input)="fitToText()"
+        (keydown.enter)="onEnter($event)"
+      ></textarea>
+      <button
+        class="send"
+        type="submit"
+        [disabled]="sending() || !draft.trim()"
+        [attr.aria-label]="'chat.send' | t"
+        [title]="'chat.send' | t"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6v6.5L16 12 3.4 13.9z" /></svg>
+      </button>
+    </form>
   `,
   styles: `
-    .thread { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-    .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; padding: 0.8rem 0.4rem; min-height: 12rem; }
-    .earlier { align-self: center; margin-bottom: 0.4rem; }
-    .empty { text-align: center; margin: auto; }
-    .bubble-row { display: flex; }
-    .bubble-row.mine { justify-content: flex-end; }
+    /* Fills whatever card holds it: messages scroll, the composer stays in view. */
+    :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .scroll {
+      flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      display: flex; flex-direction: column; padding: 0.6rem clamp(0.6rem, 3%, 1.4rem) 0.9rem;
+      background: var(--bg);
+    }
+    .earlier { align-self: center; margin-top: 0.4rem; }
+    .empty { margin: auto; text-align: center; }
+    .day { align-self: center; margin: 0.9rem 0 0.2rem; }
+    .day span {
+      display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+      padding: 0.15rem 0.8rem; font-size: 0.74rem; font-weight: 600; color: var(--ink-soft);
+    }
+    .row { display: flex; margin-top: 3px; }
+    .row.first { margin-top: 0.6rem; }
+    .row.mine { justify-content: flex-end; }
+    /* Short texts keep their time on the same line; long ones push it under, at the end. */
     .bubble {
-      max-width: min(75%, 34rem); background: var(--bg); border: 1px solid var(--line);
-      border-radius: 14px; border-start-start-radius: 4px; padding: 0.45rem 0.7rem;
+      max-width: min(80%, 36rem); display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 0.65rem;
+      padding: 0.4rem 0.75rem 0.3rem; border-radius: 16px; background: var(--card); color: var(--ink);
+      border: 1px solid var(--line); box-shadow: 0 1px 1px rgba(16, 24, 40, 0.04);
     }
-    .bubble-row.mine .bubble {
-      background: var(--brand-soft); border-color: transparent;
-      border-start-start-radius: 14px; border-start-end-radius: 4px;
+    .row.first .bubble { border-start-start-radius: 5px; }
+    .row.mine .bubble { background: var(--brand); color: var(--on-brand); border-color: transparent; }
+    .row.mine.first .bubble { border-start-start-radius: 16px; border-start-end-radius: 5px; }
+    .sender { flex-basis: 100%; font-size: 0.74rem; font-weight: 700; color: var(--brand); }
+    .row.mine .sender { color: inherit; opacity: 0.85; }
+    .text { min-width: 0; white-space: pre-wrap; word-break: break-word; font-size: 0.94rem; line-height: 1.55; }
+    .time { margin-inline-start: auto; font-size: 0.68rem; line-height: 1.9; color: var(--ink-faint); white-space: nowrap; }
+    .row.mine .time { color: inherit; opacity: 0.75; }
+    .alert { margin: 0.5rem 0.75rem 0; }
+    .composer {
+      display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.6rem 0.75rem;
+      border-top: 1px solid var(--line); background: var(--card);
     }
-    .sender { font-size: 0.72rem; font-weight: 700; margin-bottom: 0.1rem; }
-    .body { white-space: pre-wrap; word-break: break-word; font-size: 0.92rem; }
-    .time { font-size: 0.68rem; margin-top: 0.15rem; text-align: end; }
-    .composer { display: flex; gap: 0.5rem; align-items: flex-end; padding-top: 0.6rem; border-top: 1px solid var(--line); }
     .composer textarea {
-      flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px;
-      padding: 0.55rem 0.75rem; font: inherit; background: var(--card); color: var(--ink);
-      max-height: 8rem;
+      flex: 1; resize: none; min-height: 2.75rem; max-height: 8rem; overflow-y: auto;
+      border: 1px solid var(--line); border-radius: 1.4rem; padding: 0.6rem 1rem;
+      font: inherit; font-size: 0.94rem; line-height: 1.4; background: var(--bg); color: var(--ink);
     }
+    .composer textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+    .send {
+      flex: none; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; display: grid; place-items: center;
+      background: var(--brand); color: var(--on-brand); cursor: pointer; transition: background 0.15s, opacity 0.15s;
+    }
+    .send:hover:not(:disabled) { background: var(--brand-strong); }
+    .send:disabled { opacity: 0.4; cursor: default; }
+    .send svg { width: 1.2rem; height: 1.2rem; fill: currentColor; }
+    :host-context(html[dir='rtl']) .send svg { transform: scaleX(-1); }
   `,
 })
 export class ChatThread {
@@ -100,8 +150,27 @@ export class ChatThread {
   private readonly tokens = inject(TokenStore);
   protected readonly i18n = inject(I18n);
   private readonly scroller = viewChild.required<ElementRef<HTMLDivElement>>('scroller');
+  private readonly box = viewChild.required<ElementRef<HTMLTextAreaElement>>('box');
 
   protected readonly messages = signal<ChatMessage[]>([]);
+  protected readonly rows = computed<Row[]>(() => {
+    const messages = this.messages();
+    return messages.map((message, i) => {
+      const previous = messages[i - 1];
+      const newDay = !previous || !sameDay(previous.sentAtUtc, message.sentAtUtc);
+      const first = newDay || !sameRun(previous, message);
+      return {
+        message,
+        mine: this.isMine(message),
+        first,
+        day: newDay ? chatDay(message.sentAtUtc, this.i18n) : null,
+        sender: first && this.namesSender(message)
+          ? this.i18n.name(message.senderName, message.senderNameAr)
+          : null,
+        time: chatTime(message.sentAtUtc, this.i18n),
+      };
+    });
+  });
   protected readonly loading = signal(true);
   protected readonly hasMore = signal(false);
   protected readonly loadingOlder = signal(false);
@@ -137,9 +206,21 @@ export class ChatThread {
     return message.sentByStaff === this.iAmStaff;
   }
 
-  /** Written by this very user (vs. a colleague on the same side of a shared inbox). */
-  protected isOwn(message: ChatMessage): boolean {
-    return message.senderUserId === this.tokens.user?.id;
+  /**
+   * Staff messages carry their writer's name — a colleague in the shared inbox, or whichever
+   * teacher answered a student/parent. A participant is alone on their side and the thread's
+   * header already names them, and nobody needs their own name.
+   */
+  private namesSender(message: ChatMessage): boolean {
+    return message.sentByStaff && message.senderUserId !== this.tokens.user?.id;
+  }
+
+  /** The composer grows with what is typed, up to its max height (then it scrolls). */
+  protected fitToText(): void {
+    const box = this.box().nativeElement;
+    const borders = box.offsetHeight - box.clientHeight;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + borders}px`;
   }
 
   protected onEnter(event: Event): void {
@@ -157,6 +238,7 @@ export class ChatThread {
     this.api.send(this.conversationId(), body).subscribe({
       next: (message) => {
         this.draft = '';
+        this.box().nativeElement.style.height = '';
         this.sending.set(false);
         this.append(message, { autoScrollOnlyNearBottom: false });
       },
@@ -230,4 +312,9 @@ export class ChatThread {
       el.scrollTop = el.scrollHeight;
     });
   }
+}
+
+function sameRun(earlier: ChatMessage, later: ChatMessage): boolean {
+  return earlier.senderUserId === later.senderUserId &&
+    Date.parse(later.sentAtUtc) - Date.parse(earlier.sentAtUtc) < RUN_MS;
 }

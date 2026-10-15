@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
 using TeacherOS.Application.Payments;
@@ -36,8 +37,10 @@ public class LessonCommentServiceTests : IDisposable
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
     private readonly FakePaymentGate _payments = new();
+    private readonly FakeNotificationService _notifications = new();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly User _teacherUser;
+    private readonly User _adminUser;
     private readonly User _studentUser;
     private readonly User _outsiderUser;
     private readonly Student _student;
@@ -55,13 +58,23 @@ public class LessonCommentServiceTests : IDisposable
         var course = new Course { TenantId = _tenantId, SubjectId = subject.Id, Title = "Algebra" };
         var group = new Group { TenantId = _tenantId, CourseId = course.Id, Name = "Group A" };
         _teacherUser = new User { TenantId = _tenantId, FirstName = "Mona", LastName = "Teacher", Email = "t@x.local", PasswordHash = "x" };
-        _studentUser = new User { TenantId = _tenantId, FirstName = "Ali", LastName = "Ahmed", Email = "s@x.local", PasswordHash = "x" };
+        _adminUser = new User { TenantId = _tenantId, FirstName = "Sami", LastName = "Admin", Email = "a@x.local", PasswordHash = "x" };
+        var formerTeacher = new User { TenantId = _tenantId, FirstName = "Old", LastName = "Teacher", Email = "f@x.local", PasswordHash = "x", IsActive = false };
+        _studentUser = new User { TenantId = _tenantId, FirstName = "Ali", LastName = "Ahmed", FirstNameAr = "علي", LastNameAr = "أحمد", Email = "s@x.local", PasswordHash = "x" };
         _outsiderUser = new User { TenantId = _tenantId, FirstName = "Omar", LastName = "Out", Email = "o@x.local", PasswordHash = "x" };
         _student = new Student { TenantId = _tenantId, UserId = _studentUser.Id, FirstName = "Ali", LastName = "Ahmed", EnrollmentDateUtc = _clock.UtcNow };
         _outsider = new Student { TenantId = _tenantId, UserId = _outsiderUser.Id, FirstName = "Omar", LastName = "Out", EnrollmentDateUtc = _clock.UtcNow };
         _lesson = new Lesson { TenantId = _tenantId, CourseId = course.Id, GroupId = group.Id, Title = "Fractions", IsPublished = true };
 
-        _db.Context.AddRange(subject, course, group, _teacherUser, _studentUser, _outsiderUser, _student, _outsider, _lesson);
+        var teacherRole = new Role { Name = RoleNames.Teacher };
+        var adminRole = new Role { Name = RoleNames.CenterAdmin };
+        var studentRole = new Role { Name = RoleNames.Student };
+        _db.Context.AddRange(subject, course, group, _teacherUser, _adminUser, formerTeacher, _studentUser, _outsiderUser,
+            _student, _outsider, _lesson, teacherRole, adminRole, studentRole,
+            new UserRole { UserId = _teacherUser.Id, RoleId = teacherRole.Id },
+            new UserRole { UserId = _adminUser.Id, RoleId = adminRole.Id },
+            new UserRole { UserId = formerTeacher.Id, RoleId = teacherRole.Id },
+            new UserRole { UserId = _studentUser.Id, RoleId = studentRole.Id });
         _db.Context.GroupStudents.Add(new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow });
         _db.Context.SaveChanges();
 
@@ -72,12 +85,13 @@ public class LessonCommentServiceTests : IDisposable
 
     private LessonCommentService Create(FakeCurrentUser user) => new(
         _db.Repo<Lesson>(), _db.Repo<LessonComment>(), _db.Repo<LessonCommentReaction>(),
-        _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.Repo<User>(),
+        _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.Repo<User>(), _db.Repo<UserRole>(),
         _payments,
         new LessonGateService(_db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<TeacherOS.Domain.Assessments.Exam>(), _db.Repo<TeacherOS.Domain.Assessments.ExamAttempt>(), _clock),
-        _db.UnitOfWork, user, _clock,
-        new AddLessonCommentRequestValidator(), new SetReactionRequestValidator());
+        _notifications, _db.UnitOfWork, user, _clock,
+        new AddLessonCommentRequestValidator(), new SetReactionRequestValidator(),
+        NullLogger<LessonCommentService>.Instance);
 
     [Fact]
     public async Task EnrolledStudent_CanComment_TeacherFlagged()
@@ -222,6 +236,90 @@ public class LessonCommentServiceTests : IDisposable
         var comment = await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("hm", null));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             _studentService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("🖕")));
+    }
+
+    [Fact]
+    public async Task Reactions_SayWhoPickedWhichEmoji()
+    {
+        var comment = await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("My answer", null));
+        await _teacherService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("❤️"));
+        await _studentService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("👍"));
+
+        var reactions = Assert.Single((await _studentService.GetForLessonAsync(_lesson.Id)).Comments).Reactions;
+
+        var heart = Assert.Single(Assert.Single(reactions, r => r.Emoji == "❤️").ReactedBy);
+        Assert.Equal(_teacherUser.Id, heart.UserId);
+        Assert.Equal("Mona Teacher", heart.Name);
+        Assert.Null(heart.NameAr);
+        var like = Assert.Single(Assert.Single(reactions, r => r.Emoji == "👍").ReactedBy);
+        Assert.Equal(_studentUser.Id, like.UserId);
+        Assert.Equal("علي أحمد", like.NameAr);
+    }
+
+    [Fact]
+    public async Task StudentComment_AlertsTheActiveStaff()
+    {
+        await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("What is a numerator?", null));
+
+        var alert = Assert.Single(_notifications.CommentAlerts);
+        Assert.Equal(_lesson.Id, alert.LessonId);
+        Assert.Equal("Ali Ahmed", alert.AuthorName);
+        Assert.Equal("What is a numerator?", alert.Body);
+        Assert.Null(alert.RepliedToUserId);
+        // Teachers and admins alike; a deactivated teacher is left out.
+        Assert.Equal(new[] { _teacherUser.Id, _adminUser.Id }.Order(), alert.StaffUserIds.Order());
+    }
+
+    [Fact]
+    public async Task Reply_AlertsTheRepliedToAuthor_AndTheStaffOnlyWhenAStudentPosted()
+    {
+        var question = await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Question", null));
+        var note = await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Note", null));
+        _notifications.CommentAlerts.Clear();
+
+        await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Answer", question.Id));
+        var answer = Assert.Single(_notifications.CommentAlerts);
+        Assert.Equal(_studentUser.Id, answer.RepliedToUserId);
+        Assert.Empty(answer.StaffUserIds);
+
+        _notifications.CommentAlerts.Clear();
+        await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Thanks", note.Id));
+        var thanks = Assert.Single(_notifications.CommentAlerts);
+        Assert.Equal(_teacherUser.Id, thanks.RepliedToUserId);
+        Assert.Contains(_adminUser.Id, thanks.StaffUserIds);
+    }
+
+    [Fact]
+    public async Task StaffNote_AndAReplyToOneself_AlertNobody()
+    {
+        var note = await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Read chapter 3", null));
+        await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("…and 4", note.Id));
+
+        Assert.Empty(_notifications.CommentAlerts);
+    }
+
+    [Fact]
+    public async Task FirstReaction_AlertsTheAuthor_SwitchingEmojiOrReactingToOneselfDoesNot()
+    {
+        var comment = await _teacherService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Well done all", null));
+
+        await _studentService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("👍"));
+        await _studentService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("❤️"));
+        await _teacherService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("🎉"));
+
+        Assert.Equal((_lesson.Id, "Ali Ahmed", "👍", _teacherUser.Id), Assert.Single(_notifications.ReactionAlerts));
+    }
+
+    [Fact]
+    public async Task ABrokenAlertChannel_NeverFailsTheCommentOrTheReaction()
+    {
+        _notifications.FailCommentAlerts = true;
+
+        var comment = await _studentService.AddAsync(_lesson.Id, new AddLessonCommentRequest("Still posted", null));
+        var reacted = await _teacherService.SetReactionAsync(_lesson.Id, comment.Id, new SetReactionRequest("👍"));
+
+        Assert.Equal("Still posted", comment.Body);
+        Assert.Equal(1, Assert.Single(reacted.Reactions).Count);
     }
 
     public void Dispose() => _db.Dispose();

@@ -41,7 +41,8 @@ public sealed class TelegramNotificationDispatcher(
     }
 }
 
-/// <summary>Fans dispatch out to every configured channel; each leg is independent.</summary>
+/// <summary>Fans dispatch out to every configured channel; each leg is independent. In-app-only
+/// types (<see cref="NotificationTypes.IsInAppOnly"/>) stop after the device alert.</summary>
 public sealed class CompositeNotificationDispatcher(
     SmtpNotificationDispatcher smtp,
     TelegramNotificationDispatcher telegram,
@@ -54,6 +55,7 @@ public sealed class CompositeNotificationDispatcher(
         // Push first: it only hands off to a background task, so the device alert is not
         // queued behind an SMTP round-trip and a Telegram message per recipient.
         await webPush.DispatchAsync(notification, userIds, ct);
+        if (notification.Type.IsInAppOnly()) return;
         await smtp.DispatchAsync(notification, userIds, ct);
         await telegram.DispatchAsync(notification, userIds, ct);
         await whatsApp.DispatchAsync(notification, userIds, ct);

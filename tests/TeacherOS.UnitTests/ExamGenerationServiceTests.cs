@@ -33,7 +33,7 @@ public class ExamGenerationServiceTests : IDisposable
             _db.Repo<Question>(),
             new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), storage),
             storage, new FakeStreamTokenService(),
-            _db.UnitOfWork, currentUser, new ExamPayloadValidator(), Options.Create(new AppOptions()));
+            _db.UnitOfWork, currentUser, new ExamPayloadValidator(), new FakeClock(), Options.Create(new AppOptions()));
         _service = new ExamGenerationService(_db.Repo<Question>(), examService, new GenerateExamRequestValidator());
     }
 

@@ -2,6 +2,7 @@ import { Component, ElementRef, effect, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
+import { AppBadge } from '../core/app-badge';
 import { AuthService } from '../core/auth.service';
 import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
@@ -94,6 +95,7 @@ export class FamilyShell {
     effect(() => this.identity.applyTo(this.host.nativeElement, this.identity.tokens()));
     this.chatUnread.init();
     this.notifUnread.init();
+    inject(AppBadge).start();
   }
 }
 

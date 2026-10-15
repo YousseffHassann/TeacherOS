@@ -16,7 +16,23 @@ public enum NotificationType
     /// <summary>How a student placed in a live Arena game; sent to the parents.</summary>
     ArenaResult = 9,
     /// <summary>A lesson went live; sent to the lesson's students and their parents.</summary>
-    LiveLesson = 10
+    LiveLesson = 10,
+    /// <summary>A new comment or reply in a lesson's discussion; sent to the replied-to author
+    /// and, when a student posted, to the center's staff.</summary>
+    LessonComment = 11,
+    /// <summary>Someone reacted to a comment in a lesson's discussion; sent to its author.</summary>
+    LessonCommentReaction = 12
+}
+
+public static class NotificationTypes
+{
+    /// <summary>
+    /// A lesson discussion is conversation, not news: the inbox and the device alert carry it,
+    /// and a WhatsApp, Telegram or email message per comment or reaction would be noise (and
+    /// WhatsApp volume puts the center's number at risk).
+    /// </summary>
+    public static bool IsInAppOnly(this NotificationType type) =>
+        type is NotificationType.LessonComment or NotificationType.LessonCommentReaction;
 }
 
 public class Notification : BaseEntity, ITenantOwned

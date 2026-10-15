@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { Router } from '@angular/router';
 import { NotificationsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { MyNotification, PagedResult } from '../../core/models';
@@ -30,7 +31,7 @@ const PAGE_SIZE = 20;
       @if (result(); as r) {
         <div class="list">
           @for (item of r.items; track item.id) {
-            <button type="button" class="item" [class.unread]="!item.isRead" (click)="read(item)">
+            <button type="button" class="item" [class.unread]="!item.isRead" [class.opens]="!!linkOf(item)" (click)="open(item)">
               <span class="item-head">
                 <span class="item-title">{{ item.title }}</span>
                 @if (!item.isRead) {
@@ -59,7 +60,7 @@ const PAGE_SIZE = 20;
   `,
   styles: `
     .list { display: grid; gap: 0.35rem; }
-    /* A <button> so rows are keyboard-reachable; clicking a read row is a no-op. */
+    /* A <button> so rows are keyboard-reachable; clicking a read row is a no-op unless it opens something. */
     .item {
       display: block; width: 100%; text-align: start; font: inherit; color: var(--ink);
       background: none; border: 0; border-radius: var(--radius-sm);
@@ -68,6 +69,8 @@ const PAGE_SIZE = 20;
     }
     .item.unread { background: var(--brand-soft); cursor: pointer; }
     .item.unread:hover { background: var(--bg); }
+    .item.opens { cursor: pointer; }
+    .item.opens:not(.unread):hover { background: var(--bg); }
     .item-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
     .item-title { font-weight: 650; }
     .chip {
@@ -82,6 +85,7 @@ const PAGE_SIZE = 20;
 })
 export class NotificationsPage {
   private readonly api = inject(NotificationsApi);
+  private readonly router = inject(Router);
   protected readonly unread = inject(NotificationUnread);
 
   protected readonly result = signal<PagedResult<MyNotification> | null>(null);
@@ -92,6 +96,19 @@ export class NotificationsPage {
 
   load(page: number): void {
     this.api.my(page, PAGE_SIZE).subscribe((r) => this.result.set(r));
+  }
+
+  /** A comment or reaction opens that lesson's discussion through `/inbox`, the same route a
+   *  tapped push takes, so the role-specific lesson page is decided in one place. */
+  protected linkOf(item: MyNotification): string | null {
+    const discussion = item.type === 'LessonComment' || item.type === 'LessonCommentReaction';
+    return discussion && item.relatedEntityId ? `/inbox?comments=${item.relatedEntityId}` : null;
+  }
+
+  protected open(item: MyNotification): void {
+    this.read(item);
+    const link = this.linkOf(item);
+    if (link) void this.router.navigateByUrl(link);
   }
 
   read(item: MyNotification): void {
