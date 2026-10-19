@@ -160,6 +160,61 @@ public class StudentRegistrationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SignUp_SavesParentContactAndRelationship()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup() with
+        {
+            ParentEmail = " Parent@Example.com ",
+            ParentRelationship = TeacherOS.Domain.Parents.RelationshipType.Father
+        });
+
+        GoTeacher();
+        var parent = await _db.Context.Parents.SingleAsync();
+        Assert.Equal("parent@example.com", parent.Email);
+        Assert.Equal("01000000001", parent.PhoneNumber);
+        Assert.Equal(_tenantId, parent.TenantId);
+        var parentLink = await _db.Context.StudentParents.SingleAsync();
+        Assert.Equal(parent.Id, parentLink.ParentId);
+        Assert.Equal(TeacherOS.Domain.Parents.RelationshipType.Father, parentLink.RelationshipType);
+        Assert.True(parentLink.IsPrimaryContact);
+    }
+
+    [Fact]
+    public async Task SignUp_WithoutParentDetails_DoesNotCreateParent()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup(parentName: null) with { ParentPhoneNumber = null });
+        GoTeacher();
+        Assert.Empty(_db.Context.Parents);
+        Assert.Empty(_db.Context.StudentParents);
+    }
+
+    [Theory]
+    [InlineData(null, "01000000001", null, 3)]
+    [InlineData(" ", null, "parent@example.com", 3)]
+    [InlineData("Parent", null, "invalid-email", 3)]
+    [InlineData("Parent", null, null, 99)]
+    public async Task SignUp_InvalidParentDetails_RejectsBeforeCreatingStudent(
+        string? name, string? phone, string? email, int relationship)
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SignUpAsync(Token(link), Signup() with
+        {
+            ParentName = name,
+            ParentPhoneNumber = phone,
+            ParentEmail = email,
+            ParentRelationship = (TeacherOS.Domain.Parents.RelationshipType)relationship
+        }));
+        GoTeacher();
+        Assert.Empty(_db.Context.Students);
+        Assert.Empty(_db.Context.Parents);
+    }
+
+    [Fact]
     public async Task SignUp_AutoApproveLink_ActivatesAndEnrollsImmediately()
     {
         var link = await CreateLinkAsync(groupId: _group.Id, autoApprove: true);

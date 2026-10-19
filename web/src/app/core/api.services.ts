@@ -257,6 +257,8 @@ export interface StudentSignupPayload {
   phoneNumber: string;
   parentName: string | null;
   parentPhoneNumber: string | null;
+  parentEmail?: string | null;
+  parentRelationship?: RelationshipType;
   password: string;
 }
 

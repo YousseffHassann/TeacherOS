@@ -414,7 +414,10 @@ public sealed class StudentRegistrationService(
             LastName = parts.Length > 1 ? parts[1] : parts[0],
             PhoneNumber = string.IsNullOrWhiteSpace(request.ParentPhoneNumber)
                 ? null
-                : request.ParentPhoneNumber.Trim()
+                : request.ParentPhoneNumber.Trim(),
+            Email = string.IsNullOrWhiteSpace(request.ParentEmail)
+                ? null
+                : request.ParentEmail.Trim().ToLowerInvariant()
         };
         await parents.AddAsync(parent, ct);
         await parentLinks.AddAsync(new StudentParent
@@ -422,7 +425,7 @@ public sealed class StudentRegistrationService(
             TenantId = tenantId,
             StudentId = student.Id,
             ParentId = parent.Id,
-            RelationshipType = RelationshipType.Guardian,
+            RelationshipType = request.ParentRelationship,
             IsPrimaryContact = true
         }, ct);
     }

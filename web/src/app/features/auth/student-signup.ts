@@ -1,12 +1,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { RegistrationApi } from '../../core/api.services';
 import { GRADE_STAGES } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, RegistrationLinkInfo, SignupResult } from '../../core/models';
+import { ApiProblem, RegistrationLinkInfo, RelationshipType, SignupResult } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
+
+const parentDetailsValidator: ValidatorFn = (form) => {
+  const name = form.get('parentName')?.value?.trim();
+  const phone = form.get('parentPhoneNumber')?.value?.trim();
+  const email = form.get('parentEmail')?.value?.trim();
+  return !name && (phone || email) ? { parentNameRequired: true } : null;
+};
 
 /** Public student signup behind a teacher's registration link (/join/:token). The account
  *  is created locked; the student sees their auto-generated login email and waits for the
@@ -104,16 +111,38 @@ import { PasswordField } from '../../core/password-field';
             <label for="phoneNumber">{{ 'reg.phone' | t }}</label>
             <input id="phoneNumber" formControlName="phoneNumber" type="tel" dir="ltr" />
           </div>
-          <div class="name-row">
-            <div class="field">
-              <label for="parentName">{{ 'reg.parentName' | t }}</label>
-              <input id="parentName" formControlName="parentName" />
+          <fieldset class="parent-details">
+            <legend>{{ 'reg.parentDetails' | t }}</legend>
+            <div class="name-row">
+              <div class="field">
+                <label for="parentName">{{ 'reg.parentName' | t }}</label>
+                <input id="parentName" formControlName="parentName" maxlength="200" autocomplete="section-parent name" />
+                @if (form.hasError('parentNameRequired') && (form.controls.parentName.touched || form.controls.parentPhoneNumber.touched || form.controls.parentEmail.touched)) {
+                  <span class="field-error">{{ 'reg.parentNameRequired' | t }}</span>
+                }
+              </div>
+              <div class="field">
+                <label for="parentPhoneNumber">{{ 'reg.parentPhone' | t }}</label>
+                <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" maxlength="30" autocomplete="section-parent tel" />
+              </div>
             </div>
             <div class="field">
-              <label for="parentPhoneNumber">{{ 'reg.parentPhone' | t }}</label>
-              <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" />
+              <label for="parentEmail">{{ 'reg.parentEmail' | t }}</label>
+              <input id="parentEmail" formControlName="parentEmail" type="email" dir="ltr" maxlength="256" autocomplete="section-parent email" />
+              @if (form.controls.parentEmail.touched && form.controls.parentEmail.hasError('email')) {
+                <span class="field-error">{{ 'reg.parentEmailInvalid' | t }}</span>
+              }
             </div>
-          </div>
+            <div class="field">
+              <label for="parentRelationship">{{ 'students.relationship' | t }}</label>
+              <select id="parentRelationship" formControlName="parentRelationship">
+                <option value="Father">{{ 'rel.Father' | t }}</option>
+                <option value="Mother">{{ 'rel.Mother' | t }}</option>
+                <option value="Guardian">{{ 'rel.Guardian' | t }}</option>
+                <option value="Other">{{ 'rel.Other' | t }}</option>
+              </select>
+            </div>
+          </fieldset>
 
           <div class="field">
             <label for="password">{{ 'auth.password' | t }}</label>
@@ -149,6 +178,9 @@ import { PasswordField } from '../../core/password-field';
     .name-row { display: flex; gap: 0.8rem; }
     .name-row .field { flex: 1; min-width: 0; }
     .name-row input { width: 100%; }
+    .parent-details { min-width: 0; margin: 0 0 1rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+    .parent-details legend { padding-inline: 0.35rem; font-weight: 600; }
+    @media (max-width: 480px) { .parent-details .name-row { flex-direction: column; gap: 0; } }
     .preset { margin-top: -0.4rem; }
     .online-note {
       border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.55rem 0.8rem;
@@ -200,11 +232,13 @@ export class StudentSignupPage {
     lastNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     gradeLevel: [''],
     phoneNumber: ['', Validators.required],
-    parentName: [''],
-    parentPhoneNumber: [''],
+    parentName: ['', Validators.maxLength(200)],
+    parentPhoneNumber: ['', Validators.maxLength(30)],
+    parentEmail: ['', [Validators.email, Validators.maxLength(256)]],
+    parentRelationship: this.fb.nonNullable.control<RelationshipType>('Guardian'),
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required],
-  });
+  }, { validators: parentDetailsValidator });
 
   constructor() {
     this.api.linkInfo(this.token).subscribe({
@@ -252,6 +286,8 @@ export class StudentSignupPage {
         phoneNumber: value.phoneNumber.trim(),
         parentName: value.parentName.trim() || null,
         parentPhoneNumber: value.parentPhoneNumber.trim() || null,
+        parentEmail: value.parentEmail.trim() || null,
+        parentRelationship: value.parentRelationship,
         password: value.password,
       })
       .subscribe({
