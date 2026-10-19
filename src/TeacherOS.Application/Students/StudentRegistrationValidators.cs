@@ -41,7 +41,14 @@ public sealed class StudentSignupRequestValidator : AbstractValidator<StudentSig
             .WithMessage(_ => ValidationMessages.L(
                 "Enter a valid phone number.", "أدخل رقم هاتف صحيحًا."));
         RuleFor(x => x.ParentName).MaximumLength(200);
+        RuleFor(x => x.ParentName).NotEmpty()
+            .When(x => !string.IsNullOrWhiteSpace(x.ParentPhoneNumber) || !string.IsNullOrWhiteSpace(x.ParentEmail))
+            .WithMessage(_ => ValidationMessages.L(
+                "Enter the parent's name with their contact details.", "أدخل اسم ولي الأمر مع بيانات التواصل الخاصة به."));
         RuleFor(x => x.ParentPhoneNumber).MaximumLength(30);
+        RuleFor(x => x.ParentEmail).MaximumLength(256).EmailAddress()
+            .When(x => !string.IsNullOrWhiteSpace(x.ParentEmail));
+        RuleFor(x => x.ParentRelationship).IsInEnum();
         RuleFor(x => x.Password).StrongPassword();
     }
 }

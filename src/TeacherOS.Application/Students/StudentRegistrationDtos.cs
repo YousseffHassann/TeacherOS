@@ -1,3 +1,5 @@
+using TeacherOS.Domain.Parents;
+
 namespace TeacherOS.Application.Students;
 
 public sealed record CreateRegistrationLinkRequest(
@@ -48,7 +50,9 @@ public sealed record StudentSignupRequest(
     string PhoneNumber,
     string? ParentName,
     string? ParentPhoneNumber,
-    string Password);
+    string Password,
+    string? ParentEmail = null,
+    RelationshipType ParentRelationship = RelationshipType.Guardian);
 
 /// <summary>The signup outcome the student must save: the auto-generated login email.
 /// AutoApproved signups can sign in right away; the rest stay locked until the teacher

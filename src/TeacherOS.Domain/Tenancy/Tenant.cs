@@ -36,7 +36,7 @@ public class Tenant : AuditableEntity
     public required string Slug { get; set; }
     public TenantType Type { get; set; } = TenantType.SoloTeacher;
     public bool IsActive { get; set; } = true;
-    public int MaxStudents { get; set; } = 200;
+    public int MaxStudents { get; set; } = 10000;
     public int MaxTeachers { get; set; } = 5;
 
     /// <summary>Self-registered centers start Pending; a platform admin approves them.</summary>
