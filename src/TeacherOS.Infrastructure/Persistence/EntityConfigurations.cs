@@ -183,6 +183,19 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
     }
 }
 
+public class StudentCodeSequenceConfiguration : IEntityTypeConfiguration<StudentCodeSequence>
+{
+    public void Configure(EntityTypeBuilder<StudentCodeSequence> b)
+    {
+        // The key is the tenant id itself; never let the database generate it.
+        b.Property(x => x.Id).ValueGeneratedNever();
+        // Concurrency token: two concurrent approvals race on LastValue -> LastValue + 1, and
+        // the loser gets a conflict, re-reads the counter and takes the next number.
+        b.Property(x => x.LastValue).IsConcurrencyToken();
+        b.HasIndex(x => x.TenantId).IsUnique();
+    }
+}
+
 public class ParentConfiguration : IEntityTypeConfiguration<Parent>
 {
     public void Configure(EntityTypeBuilder<Parent> b)

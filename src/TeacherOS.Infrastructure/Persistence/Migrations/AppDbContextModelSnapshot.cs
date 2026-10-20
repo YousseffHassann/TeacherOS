@@ -3339,6 +3339,26 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.ToTable("Students");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Students.StudentCodeSequence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LastValue")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("StudentCodeSequences");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Students.StudentImportBatch", b =>
                 {
                     b.Property<Guid>("Id")

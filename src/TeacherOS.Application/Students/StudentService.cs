@@ -359,7 +359,9 @@ public sealed class StudentService(
         IRepository<User> users, string localBase, string domain, CancellationToken ct)
     {
         var suffix = $"@{domain}";
-        var taken = await users.Query()
+        // Soft-deleted logins (e.g. a rejected signup) still hold their email in the global
+        // unique index, so they must count as taken or every retry would pick the same number.
+        var taken = await users.Query().IgnoreQueryFilters()
             .Where(u => u.Email != null && u.Email.StartsWith(localBase) && u.Email.EndsWith(suffix))
             .Select(u => u.Email!)
             .ToListAsync(ct);
@@ -376,7 +378,7 @@ public sealed class StudentService(
         return $"{localBase}{highest + 1}{suffix}";
     }
 
-    private static string GenerateTempPassword()
+    internal static string GenerateTempPassword()
     {
         const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I/O
         const string lower = "abcdefghijkmnpqrstuvwxyz"; // no l

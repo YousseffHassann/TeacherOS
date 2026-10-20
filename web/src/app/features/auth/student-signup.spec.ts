@@ -36,6 +36,7 @@ describe('Student signup parent details', () => {
     set('firstNameAr', 'علي'); set('lastNameAr', 'حسن');
     set('phoneNumber', '01012345678');
     set('password', 'StrongPass123'); set('confirmPassword', 'StrongPass123');
+    set('parentName', 'Mohamed Hassan'); set('parentPhoneNumber', '01000000001');
     return { fixture, http, set };
   }
 
@@ -43,35 +44,79 @@ describe('Student signup parent details', () => {
     const { fixture, http, set } = render();
     set('parentName', ' Mohamed Hassan ');
     set('parentPhoneNumber', ' 01000000001 ');
-    set('parentEmail', 'parent@example.com');
     set('parentRelationship', 'Father');
     fixture.componentInstance.submit();
     const request = http.expectOne((r) => r.method === 'POST');
     expect(request.request.body).toMatchObject({
       parentName: 'Mohamed Hassan', parentPhoneNumber: '01000000001',
-      parentEmail: 'parent@example.com', parentRelationship: 'Father',
+      parentRelationship: 'Father',
     });
+    expect(request.request.body).not.toHaveProperty('parentEmail');
+    expect(fixture.nativeElement.querySelector('#parentEmail')).toBeNull();
     request.flush({ loginEmail: 'ali@academy.app', centerName: 'Academy' });
   });
 
-  it('keeps parent details optional', () => {
-    const { fixture, http } = render();
-    fixture.componentInstance.submit();
-    const request = http.expectOne((r) => r.method === 'POST');
-    expect(request.request.body).toMatchObject({ parentName: null, parentPhoneNumber: null, parentEmail: null });
-    request.flush({ loginEmail: 'ali@academy.app', centerName: 'Academy' });
-  });
-
-  it('requires a name when contact details are filled and rejects invalid email', () => {
+  it('requires parent details before submitting', () => {
     const { fixture, http, set } = render();
+    set('parentName', ''); set('parentPhoneNumber', '');
+    fixture.componentInstance.submit();
+    http.expectNone((r) => r.method === 'POST');
+  });
+
+  it('requires a name when contact details are filled', () => {
+    const { fixture, http, set } = render();
+    set('parentName', '');
     set('parentPhoneNumber', '01000000001');
     fixture.componentInstance.submit();
     http.expectNone((r) => r.method === 'POST');
     expect(fixture.nativeElement.textContent).toContain("Enter the parent's name");
-    set('parentName', 'Mohamed Hassan');
-    set('parentEmail', 'invalid-email');
+  });
+
+  it('rejects invalid student and parent mobile numbers', () => {
+    const { fixture, http, set } = render();
+    set('phoneNumber', '1234');
     fixture.componentInstance.submit();
     http.expectNone((r) => r.method === 'POST');
-    expect(fixture.nativeElement.textContent).toContain('Enter a valid email address.');
+    set('phoneNumber', '٠١٠١٢٣٤٥٦٧٨');
+    set('parentPhoneNumber', 'invalid');
+    fixture.componentInstance.submit();
+    http.expectNone((r) => r.method === 'POST');
+    set('parentPhoneNumber', '12345678');
+    fixture.componentInstance.submit();
+    http.expectNone((r) => r.method === 'POST');
+    // The Arabic hint itself puts a bidi mark before "+966"; copying it must still work.
+    set('parentPhoneNumber', '‎+966 50 123 4567');
+    fixture.componentInstance.submit();
+    const request = http.expectOne((r) => r.method === 'POST');
+    expect(request.request.body.parentPhoneNumber).toBe('‎+966 50 123 4567');
+    request.flush({
+      loginEmail: 'ali@academy.app', centerName: 'Academy', autoApproved: true,
+      parentCredentialsSentWhatsApp: true,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('login details were sent');
+  });
+
+  it('tells a pending signup the parent login comes with approval', () => {
+    const { fixture, http } = render();
+    fixture.componentInstance.submit();
+    http.expectOne((r) => r.method === 'POST').flush({
+      loginEmail: 'ali@academy.app', centerName: 'Academy', autoApproved: false,
+      parentCredentialsSentWhatsApp: false,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('once your teacher approves');
+    expect(fixture.nativeElement.textContent).not.toContain('could not be sent on WhatsApp');
+  });
+
+  it('reports WhatsApp failure after an auto-approved registration', () => {
+    const { fixture, http } = render();
+    fixture.componentInstance.submit();
+    http.expectOne((r) => r.method === 'POST').flush({
+      loginEmail: 'ali@academy.app', centerName: 'Academy', autoApproved: true,
+      parentCredentialsSentWhatsApp: false,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('could not be sent on WhatsApp');
   });
 });

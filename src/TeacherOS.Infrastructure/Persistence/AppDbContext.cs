@@ -44,6 +44,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<StudentParent> StudentParents => Set<StudentParent>();
     public DbSet<StudentQrCode> StudentQrCodes => Set<StudentQrCode>();
     public DbSet<StudentRegistrationLink> StudentRegistrationLinks => Set<StudentRegistrationLink>();
+    public DbSet<StudentCodeSequence> StudentCodeSequences => Set<StudentCodeSequence>();
     public DbSet<StudentImportBatch> StudentImportBatches => Set<StudentImportBatch>();
     public DbSet<StudentImportRow> StudentImportRows => Set<StudentImportRow>();
     public DbSet<Subject> Subjects => Set<Subject>();
