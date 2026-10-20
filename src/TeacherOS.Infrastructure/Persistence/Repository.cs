@@ -31,4 +31,7 @@ public sealed class UnitOfWork(AppDbContext context) : IUnitOfWork
         context.SaveChangesAsync(ct);
 
     public void DiscardChanges() => context.ChangeTracker.Clear();
+
+    public Task ReloadAsync(BaseEntity entity, CancellationToken ct = default) =>
+        context.Entry(entity).ReloadAsync(ct);
 }

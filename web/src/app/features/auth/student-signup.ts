@@ -7,12 +7,11 @@ import { GRADE_STAGES } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, RegistrationLinkInfo, RelationshipType, SignupResult } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
+import { isRegistrationPhone } from '../../core/registration-phone';
 
 const parentDetailsValidator: ValidatorFn = (form) => {
   const name = form.get('parentName')?.value?.trim();
-  const phone = form.get('parentPhoneNumber')?.value?.trim();
-  const email = form.get('parentEmail')?.value?.trim();
-  return !name && (phone || email) ? { parentNameRequired: true } : null;
+  return !name ? { parentNameRequired: true } : null;
 };
 
 /** Public student signup behind a teacher's registration link (/join/:token). The account
@@ -42,6 +41,13 @@ const parentDetailsValidator: ValidatorFn = (form) => {
             <div class="state-icon" aria-hidden="true">✅</div>
             <h1>{{ (result.autoApproved ? 'reg.successTitleAuto' : 'reg.successTitle') | t }}</h1>
             <p class="muted">{{ (result.autoApproved ? 'reg.successBodyAuto' : 'reg.successBody') | t }}</p>
+            @if (!result.autoApproved) {
+              <p class="muted">{{ 'reg.parentCredentialsOnApproval' | t }}</p>
+            } @else {
+              <p [class.field-error]="!result.parentCredentialsSentWhatsApp">
+                {{ (result.parentCredentialsSentWhatsApp ? 'reg.parentCredentialsSent' : 'reg.parentCredentialsFailed') | t }}
+              </p>
+            }
             <div class="email-box" dir="ltr">
               <code>{{ result.loginEmail }}</code>
               <button type="button" class="btn btn-outline copy-btn" (click)="copyEmail()">
@@ -110,28 +116,29 @@ const parentDetailsValidator: ValidatorFn = (form) => {
           <div class="field">
             <label for="phoneNumber">{{ 'reg.phone' | t }}</label>
             <input id="phoneNumber" formControlName="phoneNumber" type="tel" dir="ltr" />
+            <small class="muted">{{ 'reg.phoneHint' | t }}</small>
+            @if (form.controls.phoneNumber.touched && form.controls.phoneNumber.invalid) {
+              <span class="field-error">{{ 'reg.phoneInvalid' | t }}</span>
+            }
           </div>
           <fieldset class="parent-details">
             <legend>{{ 'reg.parentDetails' | t }}</legend>
             <div class="name-row">
               <div class="field">
                 <label for="parentName">{{ 'reg.parentName' | t }}</label>
-                <input id="parentName" formControlName="parentName" maxlength="200" autocomplete="section-parent name" />
-                @if (form.hasError('parentNameRequired') && (form.controls.parentName.touched || form.controls.parentPhoneNumber.touched || form.controls.parentEmail.touched)) {
+                <input id="parentName" formControlName="parentName" maxlength="100" required autocomplete="section-parent name" />
+                @if (form.hasError('parentNameRequired') && (form.controls.parentName.touched || form.controls.parentPhoneNumber.touched)) {
                   <span class="field-error">{{ 'reg.parentNameRequired' | t }}</span>
                 }
               </div>
               <div class="field">
                 <label for="parentPhoneNumber">{{ 'reg.parentPhone' | t }}</label>
-                <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" maxlength="30" autocomplete="section-parent tel" />
+                <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" maxlength="30" required autocomplete="section-parent tel" />
+                <small class="muted">{{ 'reg.phoneHint' | t }}</small>
+                @if (form.controls.parentPhoneNumber.touched && form.controls.parentPhoneNumber.invalid) {
+                  <span class="field-error">{{ 'reg.phoneInvalid' | t }}</span>
+                }
               </div>
-            </div>
-            <div class="field">
-              <label for="parentEmail">{{ 'reg.parentEmail' | t }}</label>
-              <input id="parentEmail" formControlName="parentEmail" type="email" dir="ltr" maxlength="256" autocomplete="section-parent email" />
-              @if (form.controls.parentEmail.touched && form.controls.parentEmail.hasError('email')) {
-                <span class="field-error">{{ 'reg.parentEmailInvalid' | t }}</span>
-              }
             </div>
             <div class="field">
               <label for="parentRelationship">{{ 'students.relationship' | t }}</label>
@@ -224,6 +231,8 @@ export class StudentSignupPage {
   protected readonly error = signal<string | null>(null);
   protected readonly done = signal<SignupResult | null>(null);
   protected readonly copied = signal(false);
+  private readonly phoneValidator: ValidatorFn = (control) =>
+    isRegistrationPhone(control.value ?? '', this.info()?.defaultPhoneCountryCode ?? '20') ? null : { phone: true };
 
   protected readonly form = this.fb.nonNullable.group({
     firstName: ['', Validators.required],
@@ -231,10 +240,9 @@ export class StudentSignupPage {
     firstNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     lastNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     gradeLevel: [''],
-    phoneNumber: ['', Validators.required],
-    parentName: ['', Validators.maxLength(200)],
-    parentPhoneNumber: ['', Validators.maxLength(30)],
-    parentEmail: ['', [Validators.email, Validators.maxLength(256)]],
+    phoneNumber: ['', [Validators.required, Validators.maxLength(30), this.phoneValidator]],
+    parentName: ['', [Validators.required, Validators.maxLength(100)]],
+    parentPhoneNumber: ['', [Validators.required, Validators.maxLength(30), this.phoneValidator]],
     parentRelationship: this.fb.nonNullable.control<RelationshipType>('Guardian'),
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required],
@@ -244,6 +252,8 @@ export class StudentSignupPage {
     this.api.linkInfo(this.token).subscribe({
       next: (info) => {
         this.info.set(info);
+        this.form.controls.phoneNumber.updateValueAndValidity();
+        this.form.controls.parentPhoneNumber.updateValueAndValidity();
         // A link without a preset grade asks the student to pick one.
         if (!info.gradeLevel) {
           this.form.controls.gradeLevel.addValidators(Validators.required);
@@ -286,7 +296,6 @@ export class StudentSignupPage {
         phoneNumber: value.phoneNumber.trim(),
         parentName: value.parentName.trim() || null,
         parentPhoneNumber: value.parentPhoneNumber.trim() || null,
-        parentEmail: value.parentEmail.trim() || null,
         parentRelationship: value.parentRelationship,
         password: value.password,
       })

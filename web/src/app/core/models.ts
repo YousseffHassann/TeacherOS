@@ -114,6 +114,7 @@ export interface RegistrationLink {
 
 /** What the public join page needs to render: the center's name and the link's presets. */
 export interface RegistrationLinkInfo {
+  defaultPhoneCountryCode?: string;
   centerName: string;
   centerNameAr: string | null;
   gradeLevel: string | null;
@@ -138,6 +139,7 @@ export interface PendingSignup {
 /** The one thing a signed-up student must save: the auto-generated login email.
  *  `autoApproved` means the account is live and they can sign in right away. */
 export interface SignupResult {
+  parentCredentialsSentWhatsApp?: boolean;
   loginEmail: string;
   centerName: string;
   centerNameAr: string | null;
@@ -148,6 +150,11 @@ export interface ApproveSignupResult {
   student: Student;
   enrolledInGroup: boolean;
   subscribedToPlan: boolean;
+  /** The signup's parent login, unlocked by this approval. The temporary password appears
+   *  only in this response, so the teacher can hand it over when the WhatsApp did not land. */
+  parentLoginEmail: string | null;
+  parentTemporaryPassword: string | null;
+  parentCredentialsSentWhatsApp: boolean;
 }
 
 /** Cheap identity facts for the portal chrome — notably whether the student is
