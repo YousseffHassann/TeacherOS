@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
 using TeacherOS.Application.Auth;
 using TeacherOS.Application.Common;
 
@@ -27,7 +28,7 @@ public sealed class CreateRegistrationLinkRequestValidator : AbstractValidator<C
 
 public sealed class StudentSignupRequestValidator : AbstractValidator<StudentSignupRequest>
 {
-    public StudentSignupRequestValidator()
+    public StudentSignupRequestValidator(IOptions<AppOptions>? options = null)
     {
         RuleFor(x => x.FirstName).EnglishName();
         RuleFor(x => x.LastName).EnglishName();
@@ -35,13 +36,31 @@ public sealed class StudentSignupRequestValidator : AbstractValidator<StudentSig
         RuleFor(x => x.LastNameAr).ArabicName();
         RuleFor(x => x.GradeLevel).MaximumLength(50);
         // The phone is the teacher's only way to reach a pending signup, so unlike the
-        // teacher-facing create form it is required here.
-        RuleFor(x => x.PhoneNumber).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(30)
-            .Must(p => p!.Select(WhatsAppLink.FoldDigit).Count(char.IsAsciiDigit) >= 8)
-            .WithMessage(_ => ValidationMessages.L(
-                "Enter a valid phone number.", "أدخل رقم هاتف صحيحًا."));
-        RuleFor(x => x.ParentName).MaximumLength(200);
-        RuleFor(x => x.ParentPhoneNumber).MaximumLength(30);
+        // teacher-facing create form it is required here. WithMessage binds to the one rule
+        // before it, so each step repeats it — otherwise an empty field falls back to
+        // FluentValidation's half-English default text.
+        var countryCode = options?.Value.DefaultPhoneCountryCode ?? "20";
+        RuleFor(x => x.PhoneNumber).Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(_ => InvalidPhone)
+            .MaximumLength(30).WithMessage(_ => InvalidPhone)
+            .Must(p => RegistrationPhoneNumber.TryNormalize(p, countryCode) is not null).WithMessage(_ => InvalidPhone);
+        RuleFor(x => x.ParentName).Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(_ => ParentNameRequired)
+            .MaximumLength(100).WithMessage(_ => ParentNameRequired);
+        RuleFor(x => x.ParentPhoneNumber).Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage(_ => InvalidParentPhone)
+            .MaximumLength(30).WithMessage(_ => InvalidParentPhone)
+            .Must(p => RegistrationPhoneNumber.TryNormalize(p, countryCode) is not null).WithMessage(_ => InvalidParentPhone);
+        RuleFor(x => x.ParentRelationship).IsInEnum();
         RuleFor(x => x.Password).StrongPassword();
     }
+
+    private static string InvalidPhone => ValidationMessages.L(
+        "Enter a valid mobile number.", "أدخل رقم هاتف محمول صحيحًا.");
+
+    private static string ParentNameRequired => ValidationMessages.L(
+        "Enter the parent's name (up to 100 characters).", "أدخل اسم ولي الأمر (حتى ١٠٠ حرف).");
+
+    private static string InvalidParentPhone => ValidationMessages.L(
+        "Enter a valid parent mobile number.", "أدخل رقم هاتف محمول صحيحًا لولي الأمر.");
 }

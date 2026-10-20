@@ -25,4 +25,9 @@ public interface IUnitOfWork
     /// after a failed save so a subsequent save (e.g. writing a failure status) doesn't
     /// re-flush the entities from the batch that threw.</summary>
     void DiscardChanges();
+
+    /// <summary>Overwrites one tracked entity with its current database values (pending changes
+    /// to it are lost; an Added entity whose row now exists becomes that row). Used to retry
+    /// after a concurrency conflict without discarding the rest of the unit of work.</summary>
+    Task ReloadAsync(BaseEntity entity, CancellationToken ct = default);
 }

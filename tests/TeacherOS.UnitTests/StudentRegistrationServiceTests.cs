@@ -67,7 +67,8 @@ public class StudentRegistrationServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         _service = new StudentRegistrationService(
-            _db.Repo<StudentRegistrationLink>(), _db.Repo<Student>(), _db.Repo<User>(),
+            _db.Repo<StudentRegistrationLink>(), _db.Repo<Student>(), _db.Repo<StudentCodeSequence>(),
+            _db.Repo<User>(),
             _db.Repo<Role>(), _db.Repo<UserRole>(), _db.Repo<TeacherOS.Domain.Parents.Parent>(),
             _db.Repo<TeacherOS.Domain.Parents.StudentParent>(), _db.Repo<Group>(),
             _db.Repo<GroupStudent>(), _db.Repo<PaymentPlan>(), _db.Repo<StudentSubscription>(),
@@ -147,16 +148,209 @@ public class StudentRegistrationServiceTests : IDisposable
         Assert.False(user.IsActive);           // locked until approval
         Assert.False(user.MustChangePassword); // the student chose this password
 
-        // The guardian typed on the form became a linked primary contact.
+        // The guardian typed on the form became a linked primary contact, whose login is
+        // locked just like the student's: nothing anonymous goes live before approval.
         var parent = await _db.Context.Parents.SingleAsync();
         Assert.Equal("Mohamed", parent.FirstName);
         Assert.Equal("Hassan", parent.LastName);
         Assert.Single(_db.Context.StudentParents.Where(l => l.StudentId == student.Id));
+        Assert.False((await _db.Context.Users.SingleAsync(u => u.Id == parent.UserId)).IsActive);
+        Assert.False(result.ParentCredentialsSentWhatsApp);
+        Assert.Empty(_whatsApp.Sent);
+        Assert.Null(student.ExternalCode); // codes go to approved students only
 
         // The link counted the use and the staff got an in-app notification.
         Assert.Equal(1, (await _db.Context.StudentRegistrationLinks.SingleAsync()).UsesCount);
         var dispatched = Assert.Single(_dispatcher.Dispatched);
         Assert.Contains(_teacher.Id, dispatched.UserIds);
+    }
+
+    [Fact]
+    public async Task SignUp_SavesParentContactAndRelationship()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup() with
+        {
+            ParentRelationship = TeacherOS.Domain.Parents.RelationshipType.Father
+        });
+
+        GoTeacher();
+        var parent = await _db.Context.Parents.SingleAsync();
+        Assert.Equal("alihassan1.parent@physics.app", parent.Email);
+        Assert.Equal(parent.Email, (await _db.Context.Users.SingleAsync(u => u.Id == parent.UserId)).Email);
+        Assert.Equal("01000000001", parent.PhoneNumber);
+        Assert.Equal(_tenantId, parent.TenantId);
+        var parentLink = await _db.Context.StudentParents.SingleAsync();
+        Assert.Equal(parent.Id, parentLink.ParentId);
+        Assert.Equal(TeacherOS.Domain.Parents.RelationshipType.Father, parentLink.RelationshipType);
+        Assert.True(parentLink.IsPrimaryContact);
+    }
+
+    [Fact]
+    public async Task Approve_UnlocksParentLogin_AndSendsItsCredentialsToTheParent()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        var result = await _service.ApproveAsync(Assert.Single(await _service.GetPendingAsync()).StudentId);
+
+        var parent = await _db.Context.Parents.SingleAsync();
+        var account = await _db.Context.Users.SingleAsync(u => u.Id == parent.UserId);
+        Assert.True(account.IsActive);
+        Assert.True(account.MustChangePassword);
+        Assert.Equal(_tenantId, account.TenantId);
+        var role = await _db.Context.Roles.SingleAsync(r => r.Name == RoleNames.Parent);
+        Assert.Contains(_db.Context.UserRoles, r => r.UserId == account.Id && r.RoleId == role.Id);
+        var message = Assert.Single(_whatsApp.Sent, m => m.Digits == "201000000001");
+        Assert.Contains(account.Email!, message.Text);
+        Assert.Contains("https://app.test/login", message.Text);
+        var password = message.Text.Split("Password / كلمة المرور: ")[1].Split('\n')[0];
+        Assert.True(new PasswordHasherService().Verify(account.PasswordHash, password));
+        Assert.NotEqual("StrongPass123", password);
+        // The teacher gets the same credentials, to hand over if the WhatsApp never lands.
+        Assert.True(result.ParentCredentialsSentWhatsApp);
+        Assert.Equal(account.Email, result.ParentLoginEmail);
+        Assert.Equal(password, result.ParentTemporaryPassword);
+    }
+
+    [Fact]
+    public async Task Approve_ParentLoginAlreadyLive_KeepsItsPassword()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        var account = await _db.Context.Users.SingleAsync(u => u.Email == "alihassan1.parent@physics.app");
+        account.IsActive = true; // e.g. the teacher already set the parent up by hand
+        var hash = account.PasswordHash;
+        await _db.Context.SaveChangesAsync();
+
+        var result = await _service.ApproveAsync(Assert.Single(await _service.GetPendingAsync()).StudentId);
+
+        Assert.Equal(hash, account.PasswordHash);
+        Assert.Null(result.ParentTemporaryPassword);
+        Assert.DoesNotContain(_whatsApp.Sent, m => m.Digits == "201000000001");
+    }
+
+    [Fact]
+    public async Task SignUp_LoginSequence_SkipsSoftDeletedAccounts()
+    {
+        // A rejected signup's login keeps its email in the global unique index.
+        _db.Context.Users.Add(new User
+        {
+            TenantId = _tenantId, FirstName = "Ali", LastName = "Hassan",
+            Email = "alihassan1@physics.app", PasswordHash = "irrelevant", IsDeleted = true
+        });
+        await _db.Context.SaveChangesAsync();
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        var result = await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        Assert.Equal("alihassan2@physics.app", result.LoginEmail);
+        Assert.Equal("alihassan2.parent@physics.app", (await _db.Context.Parents.SingleAsync()).Email);
+    }
+
+    [Fact]
+    public async Task SignUp_AutoApprove_SaudiNumbers_SendsCredentialsWithInternationalDigits()
+    {
+        var link = await CreateLinkAsync(autoApprove: true);
+        GoAnonymous();
+        var result = await _service.SignUpAsync(Token(link), Signup(phone: "+966501234567") with
+        {
+            ParentPhoneNumber = "‎+966 055 123 4567" // bidi mark + kept trunk zero
+        });
+        Assert.True(result.ParentCredentialsSentWhatsApp);
+        Assert.Equal(new[] { "966551234567", "966501234567" }, _whatsApp.Sent.Select(m => m.Digits));
+    }
+
+    [Fact]
+    public async Task SignUp_AutoApprove_WhatsAppUnavailable_PreservesAccountsAndReportsFailure()
+    {
+        _whatsApp.IsConfigured = false;
+        var link = await CreateLinkAsync(autoApprove: true);
+        GoAnonymous();
+        var result = await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        Assert.False(result.ParentCredentialsSentWhatsApp);
+        var parent = await _db.Context.Parents.SingleAsync();
+        Assert.True((await _db.Context.Users.SingleAsync(u => u.Id == parent.UserId)).IsActive);
+        Assert.Single(_db.Context.Students);
+        Assert.Empty(_whatsApp.Sent);
+    }
+
+    [Fact]
+    public async Task SignUp_SharedParentContact_DoesNotGrantAccessToAnotherChild()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        await _service.SignUpAsync(Token(link), Signup(phone: "01112345678", first: "Omar"));
+        GoTeacher();
+        var parents = await _db.Context.Parents.ToListAsync();
+        Assert.Equal(2, parents.Count);
+        Assert.Equal(2, parents.Select(p => p.UserId).Distinct().Count());
+        Assert.Equal(new[] { "alihassan1.parent@physics.app", "omarhassan1.parent@physics.app" },
+            parents.Select(p => p.Email).OrderBy(e => e).ToArray());
+        foreach (var parent in parents)
+            Assert.Single(_db.Context.StudentParents.Where(l => l.ParentId == parent.Id));
+    }
+
+    [Theory]
+    [InlineData("1234", "01000000001")]
+    [InlineData("01012345678", "invalid")]
+    [InlineData("01012345678abc", "01000000001")]
+    [InlineData("12345678", "01000000001")]           // 8 digits: not an Egyptian mobile
+    [InlineData("020 101 234 5678", "01000000001")]   // trunk zero before the country code
+    [InlineData("01012345678", "0223456789")]         // Cairo landline: no WhatsApp
+    public async Task SignUp_InvalidPhone_RejectsBeforeCreatingAccounts(string phone, string parentPhone)
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SignUpAsync(Token(link),
+            Signup(phone: phone) with { ParentPhoneNumber = parentPhone }));
+        GoTeacher();
+        Assert.Empty(_db.Context.Students);
+        Assert.Empty(_db.Context.Parents);
+        Assert.Empty(_whatsApp.Sent);
+    }
+
+    [Fact]
+    public async Task SignUp_WithoutParentDetails_RejectsBeforeCreatingAccounts()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => _service.SignUpAsync(Token(link),
+            Signup(parentName: null) with { ParentPhoneNumber = null }));
+        // Empty fields carry the form's own messages, not FluentValidation's defaults.
+        Assert.Contains(ex.Errors, e => e.ErrorMessage == "Enter the parent's name (up to 100 characters).");
+        Assert.Contains(ex.Errors, e => e.ErrorMessage == "Enter a valid parent mobile number.");
+        GoTeacher();
+        Assert.Empty(_db.Context.Students);
+        Assert.Empty(_db.Context.Parents);
+        Assert.Empty(_db.Context.StudentParents);
+    }
+
+    [Theory]
+    [InlineData(null, "01000000001", 3)]
+    [InlineData(" ", "01000000001", 3)]
+    [InlineData("Parent", null, 3)]
+    [InlineData("Parent", "01000000001", 99)]
+    public async Task SignUp_InvalidParentDetails_RejectsBeforeCreatingStudent(
+        string? name, string? phone, int relationship)
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SignUpAsync(Token(link), Signup() with
+        {
+            ParentName = name,
+            ParentPhoneNumber = phone,
+            ParentRelationship = (TeacherOS.Domain.Parents.RelationshipType)relationship
+        }));
+        GoTeacher();
+        Assert.Empty(_db.Context.Students);
+        Assert.Empty(_db.Context.Parents);
     }
 
     [Fact]
@@ -172,13 +366,17 @@ public class StudentRegistrationServiceTests : IDisposable
         GoTeacher();
         var student = await _db.Context.Students.SingleAsync();
         Assert.Equal(StudentRegistrationStatus.Approved, student.RegistrationStatus);
+        Assert.Equal("1", student.ExternalCode);
         Assert.True((await _db.Context.Users.SingleAsync(u => u.Email == result.LoginEmail)).IsActive);
+        Assert.True((await _db.Context.Users.SingleAsync(u => u.Email == "alihassan1.parent@physics.app")).IsActive);
         var enrollment = Assert.Single(_db.Context.GroupStudents);
         Assert.Equal(_group.Id, enrollment.GroupId);
         Assert.Empty(await _service.GetPendingAsync());
-        // Staff still get notified, and the student gets the "you can sign in now" WhatsApp.
+        // Staff still get notified; the parent gets their login and the student gets the
+        // "you can sign in now" WhatsApp.
         Assert.Single(_dispatcher.Dispatched);
-        Assert.Single(_whatsApp.Sent);
+        Assert.True(result.ParentCredentialsSentWhatsApp);
+        Assert.Equal(2, _whatsApp.Sent.Count);
     }
 
     [Fact]
@@ -236,16 +434,20 @@ public class StudentRegistrationServiceTests : IDisposable
             () => _service.SignUpAsync(Token(link), Signup(phone: "01098765432", first: "Omar")));
     }
 
-    [Fact]
-    public async Task SignUp_SamePhoneAlreadyPending_Conflicts_AcrossFormats()
+    [Theory]
+    [InlineData("+20 101 234 5678")]
+    [InlineData("+20 0101 234 5678")] // trunk zero kept after the country code
+    [InlineData("1012345678")]        // national number that lost its leading zero
+    [InlineData("‎0101 234 5678")]
+    public async Task SignUp_SamePhoneAlreadyPending_Conflicts_AcrossFormats(string samePhone)
     {
         var link = await CreateLinkAsync();
         GoAnonymous();
 
         await _service.SignUpAsync(Token(link), Signup(phone: "01012345678"));
-        // Same number in international format must be recognized as the same student.
+        // Every spelling the validator accepts must be recognized as the same student.
         await Assert.ThrowsAsync<ConflictException>(
-            () => _service.SignUpAsync(Token(link), Signup(phone: "+20 101 234 5678", first: "Omar")));
+            () => _service.SignUpAsync(Token(link), Signup(phone: samePhone, first: "Omar")));
     }
 
     [Fact]
@@ -275,13 +477,88 @@ public class StudentRegistrationServiceTests : IDisposable
         var result = await _service.ApproveAsync(row.StudentId);
 
         Assert.True(result.EnrolledInGroup);
-        Assert.Equal(StudentRegistrationStatus.Approved, (await _db.Context.Students.SingleAsync()).RegistrationStatus);
+        var student = await _db.Context.Students.SingleAsync();
+        Assert.Equal(StudentRegistrationStatus.Approved, student.RegistrationStatus);
+        Assert.Equal("1", student.ExternalCode);
+        Assert.Equal("1", result.Student.ExternalCode);
         Assert.True((await _db.Context.Users.SingleAsync(u => u.Email == signup.LoginEmail)).IsActive);
         var enrollment = Assert.Single(_db.Context.GroupStudents);
         Assert.Equal(_group.Id, enrollment.GroupId);
-        // Best-effort "you can sign in now" WhatsApp to the student's phone.
-        Assert.Single(_whatsApp.Sent);
+        // Best-effort WhatsApps: the parent's new login, and "you can sign in now" to the student.
+        Assert.Equal(new[] { "201000000001", "201012345678" }, _whatsApp.Sent.Select(m => m.Digits));
         Assert.Empty(await _service.GetPendingAsync());
+    }
+
+    [Fact]
+    public async Task Approve_AssignsRunningCodes_ContinuingAfterTheCentersOwnNumbers()
+    {
+        // The teacher already numbers students; IDs and non-numeric codes are not running numbers.
+        foreach (var code in new[] { "41", "٧", "STU-900", "29901011234567" })
+            _db.Context.Students.Add(new Student
+            {
+                TenantId = _tenantId, FirstName = "Existing", LastName = code,
+                EnrollmentDateUtc = _clock.UtcNow, ExternalCode = code
+            });
+        await _db.Context.SaveChangesAsync();
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        await _service.SignUpAsync(Token(link), Signup(phone: "01112345678", first: "Omar"));
+        GoTeacher();
+
+        var ali = await _db.Context.Students.SingleAsync(s => s.FirstName == "Ali");
+        var omar = await _db.Context.Students.SingleAsync(s => s.FirstName == "Omar");
+        Assert.Equal("42", (await _service.ApproveAsync(ali.Id)).Student.ExternalCode);
+        Assert.Equal("43", (await _service.ApproveAsync(omar.Id)).Student.ExternalCode);
+        Assert.Equal(43, (await _db.Context.StudentCodeSequences.SingleAsync()).LastValue);
+    }
+
+    [Fact]
+    public async Task Approve_CodeTheTeacherAlreadyTyped_IsKept()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        var student = await _db.Context.Students.SingleAsync();
+        student.ExternalCode = "A-7";
+        await _db.Context.SaveChangesAsync();
+
+        await _service.ApproveAsync(student.Id);
+
+        Assert.Equal("A-7", student.ExternalCode);
+        Assert.Empty(_db.Context.StudentCodeSequences);
+    }
+
+    [Fact]
+    public async Task Approve_LosesCodeRaceToAConcurrentApproval_TakesTheNextNumber()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        _db.Context.StudentCodeSequences.Add(new StudentCodeSequence { Id = _tenantId, TenantId = _tenantId, LastValue = 4 });
+        await _db.Context.SaveChangesAsync();
+        // This approval reads 4 and picks 5; another one commits 5 just before it writes.
+        _db.BeforeNextSave = () => SetCounterConcurrentlyAsync(5);
+
+        var result = await _service.ApproveAsync((await _db.Context.Students.SingleAsync()).Id);
+
+        // Without the concurrency token both approvals would hold code 5.
+        Assert.Equal("6", result.Student.ExternalCode);
+        await using var verify = _db.OpenConcurrentContext();
+        Assert.Equal(6, (await verify.StudentCodeSequences.SingleAsync()).LastValue);
+    }
+
+    // The auto-approve signup shares this retry, but can't be raced here: the in-memory
+    // provider has no transactions, so a conflicted save keeps the rows it inserted before
+    // the counter failed and the retry re-inserts them. SQL Server rolls the whole save back.
+
+    private async Task SetCounterConcurrentlyAsync(int value)
+    {
+        await using var concurrent = _db.OpenConcurrentContext();
+        (await concurrent.StudentCodeSequences.IgnoreQueryFilters().SingleAsync()).LastValue = value;
+        await concurrent.SaveChangesAsync();
     }
 
     [Fact]
@@ -427,10 +704,37 @@ public class StudentRegistrationServiceTests : IDisposable
         await _service.RejectAsync(row.StudentId);
 
         // In production the interceptor converts these removals to soft deletes; either way
-        // the student and the login are gone from every query.
+        // the student, the parent and both logins are gone from every query.
         Assert.Empty(_db.Context.Students);
         Assert.Empty(_db.Context.Users.Where(u => u.Email == signup.LoginEmail));
+        Assert.Empty(_db.Context.Parents);
+        Assert.Empty(_db.Context.Users.Where(u => u.Email == "alihassan1.parent@physics.app"));
         Assert.Empty(await _service.GetPendingAsync());
+    }
+
+    [Fact]
+    public async Task Reject_KeepsAParentTheTeacherLinkedToAnotherStudent()
+    {
+        var link = await CreateLinkAsync();
+        GoAnonymous();
+        await _service.SignUpAsync(Token(link), Signup());
+        GoTeacher();
+        var parent = await _db.Context.Parents.SingleAsync();
+        var sibling = new Student
+        {
+            TenantId = _tenantId, FirstName = "Mona", LastName = "Hassan", EnrollmentDateUtc = _clock.UtcNow
+        };
+        _db.Context.Students.Add(sibling);
+        _db.Context.StudentParents.Add(new TeacherOS.Domain.Parents.StudentParent
+        {
+            TenantId = _tenantId, StudentId = sibling.Id, ParentId = parent.Id
+        });
+        await _db.Context.SaveChangesAsync();
+
+        await _service.RejectAsync(Assert.Single(await _service.GetPendingAsync()).StudentId);
+
+        Assert.Same(parent, await _db.Context.Parents.SingleAsync());
+        Assert.Single(_db.Context.Users.Where(u => u.Id == parent.UserId));
     }
 
     public void Dispose() => _db.Dispose();

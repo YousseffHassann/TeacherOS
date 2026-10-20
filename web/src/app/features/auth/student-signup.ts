@@ -1,12 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { RegistrationApi } from '../../core/api.services';
 import { GRADE_STAGES } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
-import { ApiProblem, RegistrationLinkInfo, SignupResult } from '../../core/models';
+import { ApiProblem, RegistrationLinkInfo, RelationshipType, SignupResult } from '../../core/models';
 import { PasswordField } from '../../core/password-field';
+import { isRegistrationPhone } from '../../core/registration-phone';
+
+const parentDetailsValidator: ValidatorFn = (form) => {
+  const name = form.get('parentName')?.value?.trim();
+  return !name ? { parentNameRequired: true } : null;
+};
 
 /** Public student signup behind a teacher's registration link (/join/:token). The account
  *  is created locked; the student sees their auto-generated login email and waits for the
@@ -35,6 +41,13 @@ import { PasswordField } from '../../core/password-field';
             <div class="state-icon" aria-hidden="true">✅</div>
             <h1>{{ (result.autoApproved ? 'reg.successTitleAuto' : 'reg.successTitle') | t }}</h1>
             <p class="muted">{{ (result.autoApproved ? 'reg.successBodyAuto' : 'reg.successBody') | t }}</p>
+            @if (!result.autoApproved) {
+              <p class="muted">{{ 'reg.parentCredentialsOnApproval' | t }}</p>
+            } @else {
+              <p [class.field-error]="!result.parentCredentialsSentWhatsApp">
+                {{ (result.parentCredentialsSentWhatsApp ? 'reg.parentCredentialsSent' : 'reg.parentCredentialsFailed') | t }}
+              </p>
+            }
             <div class="email-box" dir="ltr">
               <code>{{ result.loginEmail }}</code>
               <button type="button" class="btn btn-outline copy-btn" (click)="copyEmail()">
@@ -103,17 +116,40 @@ import { PasswordField } from '../../core/password-field';
           <div class="field">
             <label for="phoneNumber">{{ 'reg.phone' | t }}</label>
             <input id="phoneNumber" formControlName="phoneNumber" type="tel" dir="ltr" />
+            <small class="muted">{{ 'reg.phoneHint' | t }}</small>
+            @if (form.controls.phoneNumber.touched && form.controls.phoneNumber.invalid) {
+              <span class="field-error">{{ 'reg.phoneInvalid' | t }}</span>
+            }
           </div>
-          <div class="name-row">
-            <div class="field">
-              <label for="parentName">{{ 'reg.parentName' | t }}</label>
-              <input id="parentName" formControlName="parentName" />
+          <fieldset class="parent-details">
+            <legend>{{ 'reg.parentDetails' | t }}</legend>
+            <div class="name-row">
+              <div class="field">
+                <label for="parentName">{{ 'reg.parentName' | t }}</label>
+                <input id="parentName" formControlName="parentName" maxlength="100" required autocomplete="section-parent name" />
+                @if (form.hasError('parentNameRequired') && (form.controls.parentName.touched || form.controls.parentPhoneNumber.touched)) {
+                  <span class="field-error">{{ 'reg.parentNameRequired' | t }}</span>
+                }
+              </div>
+              <div class="field">
+                <label for="parentPhoneNumber">{{ 'reg.parentPhone' | t }}</label>
+                <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" maxlength="30" required autocomplete="section-parent tel" />
+                <small class="muted">{{ 'reg.phoneHint' | t }}</small>
+                @if (form.controls.parentPhoneNumber.touched && form.controls.parentPhoneNumber.invalid) {
+                  <span class="field-error">{{ 'reg.phoneInvalid' | t }}</span>
+                }
+              </div>
             </div>
             <div class="field">
-              <label for="parentPhoneNumber">{{ 'reg.parentPhone' | t }}</label>
-              <input id="parentPhoneNumber" formControlName="parentPhoneNumber" type="tel" dir="ltr" />
+              <label for="parentRelationship">{{ 'students.relationship' | t }}</label>
+              <select id="parentRelationship" formControlName="parentRelationship">
+                <option value="Father">{{ 'rel.Father' | t }}</option>
+                <option value="Mother">{{ 'rel.Mother' | t }}</option>
+                <option value="Guardian">{{ 'rel.Guardian' | t }}</option>
+                <option value="Other">{{ 'rel.Other' | t }}</option>
+              </select>
             </div>
-          </div>
+          </fieldset>
 
           <div class="field">
             <label for="password">{{ 'auth.password' | t }}</label>
@@ -149,6 +185,9 @@ import { PasswordField } from '../../core/password-field';
     .name-row { display: flex; gap: 0.8rem; }
     .name-row .field { flex: 1; min-width: 0; }
     .name-row input { width: 100%; }
+    .parent-details { min-width: 0; margin: 0 0 1rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+    .parent-details legend { padding-inline: 0.35rem; font-weight: 600; }
+    @media (max-width: 480px) { .parent-details .name-row { flex-direction: column; gap: 0; } }
     .preset { margin-top: -0.4rem; }
     .online-note {
       border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.55rem 0.8rem;
@@ -192,6 +231,8 @@ export class StudentSignupPage {
   protected readonly error = signal<string | null>(null);
   protected readonly done = signal<SignupResult | null>(null);
   protected readonly copied = signal(false);
+  private readonly phoneValidator: ValidatorFn = (control) =>
+    isRegistrationPhone(control.value ?? '', this.info()?.defaultPhoneCountryCode ?? '20') ? null : { phone: true };
 
   protected readonly form = this.fb.nonNullable.group({
     firstName: ['', Validators.required],
@@ -199,17 +240,20 @@ export class StudentSignupPage {
     firstNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     lastNameAr: ['', [Validators.required, Validators.pattern(/[؀-ۿ]/)]],
     gradeLevel: [''],
-    phoneNumber: ['', Validators.required],
-    parentName: [''],
-    parentPhoneNumber: [''],
+    phoneNumber: ['', [Validators.required, Validators.maxLength(30), this.phoneValidator]],
+    parentName: ['', [Validators.required, Validators.maxLength(100)]],
+    parentPhoneNumber: ['', [Validators.required, Validators.maxLength(30), this.phoneValidator]],
+    parentRelationship: this.fb.nonNullable.control<RelationshipType>('Guardian'),
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required],
-  });
+  }, { validators: parentDetailsValidator });
 
   constructor() {
     this.api.linkInfo(this.token).subscribe({
       next: (info) => {
         this.info.set(info);
+        this.form.controls.phoneNumber.updateValueAndValidity();
+        this.form.controls.parentPhoneNumber.updateValueAndValidity();
         // A link without a preset grade asks the student to pick one.
         if (!info.gradeLevel) {
           this.form.controls.gradeLevel.addValidators(Validators.required);
@@ -252,6 +296,7 @@ export class StudentSignupPage {
         phoneNumber: value.phoneNumber.trim(),
         parentName: value.parentName.trim() || null,
         parentPhoneNumber: value.parentPhoneNumber.trim() || null,
+        parentRelationship: value.parentRelationship,
         password: value.password,
       })
       .subscribe({

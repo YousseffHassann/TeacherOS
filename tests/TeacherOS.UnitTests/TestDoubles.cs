@@ -353,16 +353,42 @@ public static class TestImageUrls
 
 public sealed class TestDb : IDisposable
 {
+    private readonly DbContextOptions<AppDbContext> _options;
     public AppDbContext Context { get; }
     public FakeTenantProvider TenantProvider { get; }
+
+    /// <summary>Runs once, inside the next SaveChanges, before it writes — the window where a
+    /// concurrent request's commit lands in a real race. Pair with <see cref="OpenConcurrentContext"/>.</summary>
+    public Func<Task>? BeforeNextSave { get; set; }
 
     public TestDb(FakeTenantProvider? tenantProvider = null)
     {
         TenantProvider = tenantProvider ?? new FakeTenantProvider();
-        var options = new DbContextOptionsBuilder<AppDbContext>()
+        _options = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase($"teacheros-tests-{Guid.NewGuid():N}")
+            .AddInterceptors(new BeforeSaveHook(this))
             .Options;
-        Context = new AppDbContext(options, TenantProvider);
+        Context = new AppDbContext(_options, TenantProvider);
+    }
+
+    /// <summary>Another context over the same database — a concurrent request, whose commits
+    /// the main <see cref="Context"/> does not see in the entities it already tracks.</summary>
+    public AppDbContext OpenConcurrentContext() => new(_options, TenantProvider);
+
+    private sealed class BeforeSaveHook(TestDb db) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (db.BeforeNextSave is { } hook)
+            {
+                db.BeforeNextSave = null; // cleared first: the hook's own save must not re-enter
+                await hook();
+            }
+            return result;
+        }
     }
 
     public IRepository<TEntity> Repo<TEntity>() where TEntity : BaseEntity => new Repository<TEntity>(Context);

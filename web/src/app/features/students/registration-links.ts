@@ -367,6 +367,10 @@ export class RegistrationLinksPage {
       const misses: string[] = [];
       if (row.groupName && !result.enrolledInGroup) misses.push(this.i18n.t('reg.approvedNoGroup'));
       if (row.planName && !result.subscribedToPlan) misses.push(this.i18n.t('reg.approvedNoPlan'));
+      // The password exists only in this response: when its WhatsApp did not land, the
+      // teacher is the parent's only way in.
+      if (result.parentTemporaryPassword && !result.parentCredentialsSentWhatsApp)
+        misses.push(`${this.i18n.t('reg.approvedParentNotSent')} ${result.parentLoginEmail} · ${result.parentTemporaryPassword}`);
       return misses.length > 0
         ? misses.join(' ')
         : `${this.i18n.t('reg.approvedMsg')} — ${this.i18n.name(row.fullName, row.fullNameAr)}`;
