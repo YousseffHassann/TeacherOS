@@ -7,6 +7,7 @@ import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppShareList } from '../notifications/whatsapp-share';
 import { AttendanceStatus, SessionDetail, SessionRosterEntry, WhatsAppContact } from '../../core/models';
+import { QrCameraScanner } from './qr-camera';
 
 interface RosterRow {
   studentId: string;
@@ -18,10 +19,10 @@ interface RosterRow {
   method: string | null;
 }
 
-/** Fast-entry attendance grid: one tap per student, QR quick-scan, one save for the class. */
+/** Fast-entry attendance grid: one tap per student, QR quick-scan (camera or USB scanner), one save for the class. */
 @Component({
   selector: 'app-session-take',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe],
+  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe, QrCameraScanner],
   template: `
     @if (detail(); as d) {
       <div class="page-head">
@@ -44,6 +45,7 @@ interface RosterRow {
 
       <div class="card scan-card no-print">
         <p class="muted">{{ 'attendance.scanHint' | t }}</p>
+        <app-qr-camera [paused]="checking()" (scanned)="onCameraScan($event)" />
         <form class="scan-row" (ngSubmit)="scan()">
           <input dir="ltr" [placeholder]="'attendance.scanPlaceholder' | t" [(ngModel)]="scanToken" name="scanToken" autocomplete="off" />
           <button class="btn" type="submit" [disabled]="!scanToken.trim()">{{ 'attendance.mark' | t }}</button>
@@ -133,6 +135,8 @@ export class SessionTakePage {
   protected readonly detail = signal<SessionDetail | null>(null);
   protected readonly rows = signal<RosterRow[]>([]);
   protected readonly busy = signal(false);
+  /** A QR check-in is in flight — the camera holds off decoding until it lands. */
+  protected readonly checking = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly isError = signal(false);
   protected readonly whatsAppContacts = signal<WhatsAppContact[]>([]);
@@ -166,17 +170,24 @@ export class SessionTakePage {
       });
   }
 
+  onCameraScan(value: string): void {
+    this.scanToken = value;
+    this.scan();
+  }
+
   scan(): void {
     const token = this.scanToken.trim();
     if (!token) return;
+    this.checking.set(true);
     this.api.qrSessionCheckin(this.id(), token).subscribe({
       next: (result) => {
         this.scanToken = '';
+        this.checking.set(false);
         // A refused scan (overdue payment, wrong group, expired pass) still comes
         // back as HTTP 200 — success feedback must follow isValid, not the status.
         if (result.isValid) {
           this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
-          this.reload(this.id());
+          this.markCheckedIn(result.studentId, 'Qr');
         } else {
           const name = this.i18n.name(result.studentName, result.studentNameAr);
           this.notifyRaw(`✗ ${result.reason ?? ''}${name ? ' — ' + name : ''}`, true);
@@ -184,6 +195,7 @@ export class SessionTakePage {
       },
       error: (response) => {
         this.scanToken = '';
+        this.checking.set(false);
         this.notifyRaw(response.error?.reason ?? 'Check-in failed.', true);
       },
     });
@@ -197,7 +209,7 @@ export class SessionTakePage {
         this.externalCode = '';
         if (result.isValid) {
           this.notifyRaw(`✓ ${this.i18n.name(result.studentName, result.studentNameAr)}`, false);
-          this.reload(this.id());
+          this.markCheckedIn(result.studentId, 'ExternalCode');
         } else {
           this.notifyRaw(`✗ ${result.reason ?? ''}`, true);
         }
@@ -207,6 +219,20 @@ export class SessionTakePage {
         this.notifyRaw(response.error?.reason ?? this.i18n.t('checkin.failed'), true);
       },
     });
+  }
+
+  /**
+   * The server just recorded this student Present — patch their row in place
+   * rather than reloading, so unsaved taps on other rows survive a run of scans.
+   */
+  private markCheckedIn(studentId: string | null, method: string): void {
+    if (!this.rows().some((r) => r.studentId === studentId)) {
+      this.reload(this.id());
+      return;
+    }
+    this.rows.update((rows) =>
+      rows.map((r): RosterRow => (r.studentId === studentId ? { ...r, status: 'Present', method } : r)),
+    );
   }
 
   private reload(sessionId: string): void {
