@@ -170,56 +170,52 @@ jobs:
         shell: pwsh
 
       # Step 3: Deploy the full application (excluding app_offline.htm)
-      # The host sometimes drops this second connection outright ("Server sent FIN
-      # packet unexpectedly") right after step 1 succeeded, which left the site stuck
-      # behind app_offline.htm. So allow one failure here, back off, and retry once;
-      # if the retry also fails the run fails and step 4 is skipped (site stays offline
-      # rather than serving a half-uploaded app).
-      - name: Deploy app via FTP
-        id: deploy_app
-        continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
-          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
-          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
-          local-dir: ./publish/
-          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
-          # handshake fails on your host.
-          protocol: ftps
-          port: 21
-          exclude: |
-            **/.git*
-            **/.github*
-            app_offline.htm
-
-      - name: Wait before retrying the app deploy
-        if: steps.deploy_app.outcome == 'failure'
-        run: Start-Sleep -Seconds 60
+      # The host's FTPS server drops long sessions part-way through (ECONNRESET /
+      # "wrong version number" on the data socket, a different file each time), and
+      # FTP-Deploy-Action restarts from the first file on every attempt, so it never
+      # finished. WinSCP reconnects on its own and resumes the same session, and a
+      # repeated `synchronize remote` skips files the server already has, so every
+      # attempt makes progress.
+      # No -delete: the server keeps files the build doesn't have (uploaded lesson
+      # files under storage/, logs), and those must never be touched.
+      - name: Install WinSCP
+        run: choco install winscp -y --no-progress
         shell: pwsh
 
-      - name: Deploy app via FTP (retry)
-        if: steps.deploy_app.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          # MonsterASP/SmartASP expose the IIS site as /wwwroot under the FTP root.
-          # Override with a repo/environment variable FTP_SERVER_DIR if yours differs.
-          server-dir: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
-          local-dir: ./publish/
-          # MonsterASP supports FTPS (explicit TLS); fall back to `ftp` if the
-          # handshake fails on your host.
-          protocol: ftps
-          port: 21
-          exclude: |
-            **/.git*
-            **/.github*
-            app_offline.htm
+      - name: Deploy app via FTPS (WinSCP, resumable)
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR || '/wwwroot/' }}
+        run: |
+          $winscp = Get-ChildItem 'C:\Program Files*\WinSCP\WinSCP.com' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $winscp) { Write-Error 'WinSCP.com not found after install.'; exit 1 }
+          $user = [uri]::EscapeDataString($env:FTP_USERNAME)
+          $pass = [uri]::EscapeDataString($env:FTP_PASSWORD)
+          $local = (Resolve-Path ./publish).Path
+          # -certificate=*: same trust level as the curl --insecure step below (the host's
+          # chain isn't trusted by Windows); the transfer is still TLS-encrypted.
+          $script = @"
+          option batch abort
+          option confirm off
+          option reconnecttime 300
+          open ftpes://${user}:${pass}@$($env:FTP_SERVER)/ -certificate=* -passive=on -timeout=60
+          synchronize remote -transfer=binary -criteria=time -filemask="|app_offline.htm" "$local" "$($env:FTP_SERVER_DIR)"
+          exit
+          "@
+          Set-Content -Path ./winscp-deploy.txt -Value $script -Encoding UTF8
+
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            Write-Host "Upload attempt $attempt of 5"
+            & $winscp.FullName /ini=nul /log=./winscp.log /loglevel=0 /script=./winscp-deploy.txt
+            if ($LASTEXITCODE -eq 0) { Write-Host 'Upload complete.'; exit 0 }
+            Write-Warning "Attempt $attempt failed (exit $LASTEXITCODE); retrying in 30s, already-uploaded files will be skipped."
+            Start-Sleep -Seconds 30
+          }
+          Write-Error 'Upload failed after 5 attempts. The site stays behind app_offline.htm; re-run this workflow.'
+          exit 1
+        shell: pwsh
 
       # Step 4: Remove app_offline.htm so IIS restarts the app.
       # curl instead of FtpWebRequest: the latter's FTPS support is flaky
