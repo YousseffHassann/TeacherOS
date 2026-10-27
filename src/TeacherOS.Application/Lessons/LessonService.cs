@@ -126,11 +126,7 @@ public sealed class LessonService(
         lesson.IsPublished = request.IsPublished;
 
         if (request.Sessions is not null)
-        {
-            var existingSessions = await lessonSessions.Query().Where(s => s.LessonId == id).ToListAsync(ct);
-            foreach (var session in existingSessions) lessonSessions.Remove(session);
-            AddSessions(lesson, request.Sessions, null, null);
-        }
+            await SyncSessions(lesson, request.Sessions, ct);
 
         await unitOfWork.SaveChangesAsync(ct);
         return await GetByIdAsync(id, ct);
@@ -159,6 +155,36 @@ public sealed class LessonService(
             throw new ValidationException("Each group can only be scheduled once for a lesson.");
         foreach (var session in sessions)
             await EnsureGroupBelongsToCourse(session.GroupId, courseId, ct);
+    }
+
+    // Updates sessions in place: a group already scheduled keeps its row (only the date changes),
+    // dropped groups are removed and new groups are inserted. New rows go through AddAsync because
+    // their Guid key is pre-set, so EF would otherwise treat them as existing rows and UPDATE them.
+    private async Task SyncSessions(Lesson lesson, IReadOnlyList<LessonSessionRequest> requested, CancellationToken ct)
+    {
+        var existing = await lessonSessions.Query().Where(s => s.LessonId == lesson.Id).ToListAsync(ct);
+        var requestedByGroup = requested.ToDictionary(s => s.GroupId);
+
+        foreach (var session in existing)
+        {
+            if (requestedByGroup.TryGetValue(session.GroupId, out var match))
+                session.SessionDateUtc = match.SessionDateUtc;
+            else
+                lessonSessions.Remove(session);
+        }
+
+        foreach (var request in requested.Where(r => existing.All(s => s.GroupId != r.GroupId)))
+        {
+            var session = new LessonSession
+            {
+                TenantId = lesson.TenantId,
+                LessonId = lesson.Id,
+                GroupId = request.GroupId,
+                SessionDateUtc = request.SessionDateUtc
+            };
+            lesson.Sessions.Add(session);
+            await lessonSessions.AddAsync(session, ct);
+        }
     }
 
     private void AddSessions(Lesson lesson, IReadOnlyList<LessonSessionRequest>? sessions, Guid? legacyGroupId, DateTime? legacyDate)
