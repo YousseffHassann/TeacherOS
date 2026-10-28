@@ -1,13 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { PaymentsApi, StudentsApi } from '../../core/api.services';
+import { forkJoin } from 'rxjs';
+import { GroupsApi, PaymentsApi, StudentsApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
 import {
   ApiProblem,
+  Group,
   PagedResult,
   PaymentPlan,
   PaymentTransactionInfo,
@@ -74,16 +76,25 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
         <h3>{{ 'pay.record' | t }}</h3>
         <div class="field">
           <label>{{ 'pay.student' | t }}</label>
+          <input
+            type="search"
+            class="student-search"
+            [placeholder]="'pay.searchStudents' | t"
+            [ngModel]="studentSearch()"
+            (ngModelChange)="studentSearch.set($event)"
+          />
           <label class="pick-all">
             <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
             {{ 'pay.selectAllStudents' | t }}
           </label>
           <div class="student-picker">
-            @for (student of students(); track student.id) {
+            @for (student of filteredStudents(); track student.id) {
               <label class="pick-row">
                 <input type="checkbox" [checked]="selected().has(student.id)" (change)="toggle(student.id)" />
                 {{ i18n.name(student.fullName, student.fullNameAr) }}
               </label>
+            } @empty {
+              <span class="muted">{{ 'pay.noStudentsMatch' | t }}</span>
             }
           </div>
         </div>
@@ -132,6 +143,35 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             {{ 'common.add' | t }}
           </button>
         </div>
+
+        <h4 class="assign-title">{{ 'pay.assignPlan' | t }}</h4>
+        <div class="row plan-add">
+          <select [(ngModel)]="assignPlanId">
+            <option value="">{{ 'pay.choosePlan' | t }}</option>
+            @for (plan of plans(); track plan.id) {
+              <option [value]="plan.id">{{ plan.name }}</option>
+            }
+          </select>
+          <select [(ngModel)]="assignTarget">
+            <option value="all">{{ 'pay.target.all' | t }}</option>
+            <option value="group">{{ 'pay.target.group' | t }}</option>
+            <option value="students">{{ 'pay.target.students' | t }} ({{ selected().size }})</option>
+          </select>
+          @if (assignTarget === 'group') {
+            <select [(ngModel)]="assignGroupId">
+              <option value="">{{ 'pay.chooseGroup' | t }}</option>
+              @for (group of groups(); track group.id) {
+                <option [value]="group.id">{{ group.name }} · {{ group.courseTitle }} ({{ group.activeStudentCount }})</option>
+              }
+            </select>
+          }
+          <button class="btn btn-outline" [disabled]="!canAssign() || busy()" (click)="assign()">
+            {{ 'pay.assign' | t }}
+          </button>
+        </div>
+        @if (assignTarget === 'students') {
+          <p class="muted hint">{{ 'pay.target.studentsHint' | t }}</p>
+        }
       </div>
     </div>
 
@@ -168,10 +208,13 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     }
     .pick-row, .pick-all { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; cursor: pointer; }
     .pick-all { margin-bottom: 0.35rem; color: var(--ink-soft); }
+    .student-search { margin-bottom: 0.45rem; }
     .plan-row { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
     .assign-btn { padding: 0.25rem 0.7rem; font-size: 0.8rem; min-height: 0; }
     .plan-add { margin-top: 0.7rem; align-items: center; }
     .plan-add input, .plan-add select { flex: 1; min-width: 100px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; }
+    .assign-title { margin: 1.1rem 0 0; }
+    .hint { font-size: 0.82rem; margin: 0.35rem 0 0; }
     .transactions { margin-top: 1rem; }
   `,
 })
@@ -179,6 +222,7 @@ export class PaymentsPage {
   private readonly api = inject(PaymentsApi);
   private readonly dialog = inject(DialogService);
   private readonly studentsApi = inject(StudentsApi);
+  private readonly groupsApi = inject(GroupsApi);
   protected readonly i18n = inject(I18n);
 
   protected readonly overdue = signal<StudentPaymentStatus[] | null>(null);
@@ -191,12 +235,24 @@ export class PaymentsPage {
   protected readonly isError = signal(false);
 
   protected readonly selected = signal<Set<string>>(new Set());
+  protected readonly studentSearch = signal('');
+  protected readonly filteredStudents = computed(() => {
+    const query = normalizeSearch(this.studentSearch());
+    if (!query) return this.students();
+    return this.students().filter((s) =>
+      [s.fullName, s.fullNameAr, s.phoneNumber].some((v) => v && normalizeSearch(v).includes(query)),
+    );
+  });
   protected recordAmount: number | null = null;
   protected recordMethod = 'Cash';
   protected recordReference = '';
   protected planName = '';
   protected planAmount: number | null = null;
   protected planCycle = 'Monthly';
+  protected readonly groups = signal<Group[]>([]);
+  protected assignPlanId = '';
+  protected assignTarget: 'all' | 'group' | 'students' = 'all';
+  protected assignGroupId = '';
 
   /** Unpaid attended sessions across this student's per-session plans (0 when none),
    *  so the overdue list distinguishes per-session dues from time-based overdue. */
@@ -207,8 +263,23 @@ export class PaymentsPage {
   }
 
   constructor() {
-    this.studentsApi.list(1, 100).subscribe((r) => this.students.set(r.items));
+    this.loadAllStudents();
+    this.groupsApi.list(1, 100).subscribe((r) => this.groups.set(r.items));
     this.reload();
+  }
+
+  /** The API caps a page at 100, so fetch every page; otherwise students past
+   *  the first 100 would be missing from the picker and its search. */
+  private loadAllStudents(): void {
+    const pageSize = 100;
+    this.studentsApi.list(1, pageSize).subscribe((first) => {
+      this.students.set(first.items);
+      if (first.totalPages <= 1) return;
+      const rest = Array.from({ length: first.totalPages - 1 }, (_, i) => this.studentsApi.list(i + 2, pageSize));
+      forkJoin(rest).subscribe((pages) =>
+        this.students.set([...first.items, ...pages.flatMap((p) => p.items)]),
+      );
+    });
   }
 
   record(): void {
@@ -236,12 +307,23 @@ export class PaymentsPage {
     });
   }
 
+  /** "Select all" acts on the students currently visible, so a search can narrow it. */
   allSelected(): boolean {
-    return this.students().length > 0 && this.selected().size === this.students().length;
+    const visible = this.filteredStudents();
+    const selected = this.selected();
+    return visible.length > 0 && visible.every((s) => selected.has(s.id));
   }
 
   toggleAll(): void {
-    this.selected.set(this.allSelected() ? new Set() : new Set(this.students().map((s) => s.id)));
+    const visibleIds = this.filteredStudents().map((s) => s.id);
+    const deselect = this.allSelected();
+    this.selected.update((set) => {
+      const next = new Set(set);
+      for (const id of visibleIds) {
+        if (deselect) next.delete(id); else next.add(id);
+      }
+      return next;
+    });
   }
 
   addPlan(): void {
@@ -268,6 +350,49 @@ export class PaymentsPage {
       next: (result) => {
         this.notify(
           `${this.i18n.t('pay.assignedTo')} ${result.subscribedCount} · ${this.i18n.t('pay.assignSkipped')} ${result.skippedCount}`,
+          false,
+        );
+        this.reload();
+      },
+      error: (response: HttpErrorResponse) => this.fail(response),
+    });
+  }
+
+  canAssign(): boolean {
+    if (!this.assignPlanId) return false;
+    if (this.assignTarget === 'group') return !!this.assignGroupId;
+    if (this.assignTarget === 'students') return this.selected().size > 0;
+    return true;
+  }
+
+  /** "All" reuses the existing assign-to-all flow; group/students go through the bulk endpoint. */
+  async assign(): Promise<void> {
+    const plan = this.plans().find((p) => p.id === this.assignPlanId);
+    if (!plan || !this.canAssign()) return;
+    if (this.assignTarget === 'all') {
+      await this.assignAll(plan);
+      return;
+    }
+
+    const group = this.groups().find((g) => g.id === this.assignGroupId);
+    const targetLabel = this.assignTarget === 'group'
+      ? (group?.name ?? '')
+      : `${this.selected().size} ${this.i18n.t('pay.studentsCount')}`;
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('pay.assignPlan'),
+      message: this.i18n.t('pay.assignConfirm').replace('{plan}', plan.name).replace('{target}', targetLabel),
+      confirmText: this.i18n.t('pay.assign'),
+    });
+    if (!confirmed) return;
+
+    const target = this.assignTarget === 'group'
+      ? { groupId: this.assignGroupId }
+      : { studentIds: [...this.selected()] };
+    this.busy.set(true);
+    this.api.subscribeBulk(plan.id, target).subscribe({
+      next: (result) => {
+        this.notify(
+          `${this.i18n.t('pay.assignedTo')} ${result.subscribedCount} · ${this.i18n.t('pay.assignSkippedSamePlan')} ${result.skippedCount}`,
           false,
         );
         this.reload();
@@ -305,4 +430,15 @@ export class PaymentsPage {
     const fieldError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : null;
     this.notify(fieldError ?? problem?.detail ?? this.i18n.t('common.error'), true);
   }
+}
+
+/** Lower-cases and folds common Arabic spelling variants so "احمد" matches "أحمد". */
+function normalizeSearch(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[ً-ْ]/g, '');
 }

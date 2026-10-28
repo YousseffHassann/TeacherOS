@@ -16,6 +16,10 @@ public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc
 
 public sealed record BulkSubscribeResultDto(int SubscribedCount, int SkippedCount);
 
+/// <summary>Targets one group's actively enrolled students, or an explicit student list.
+/// Exactly one of the two must be given.</summary>
+public sealed record BulkSubscribeRequest(Guid? GroupId, IReadOnlyList<Guid>? StudentIds);
+
 public sealed record RecordBulkPaymentRequest(
     IReadOnlyList<Guid> StudentIds, decimal Amount,
     string? PaymentMethod, string? ReferenceNumber, string? Notes);
@@ -54,6 +58,9 @@ public interface IPaymentService
     Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default);
     /// <summary>Puts every active student without an active subscription onto the plan.</summary>
     Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default);
+    /// <summary>Puts a group's active students, or the listed students, onto the plan.
+    /// Students already on this same plan are skipped.</summary>
+    Task<BulkSubscribeResultDto> SubscribeBulkAsync(Guid planId, BulkSubscribeRequest request, CancellationToken ct = default);
     Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default);
     Task<PaymentTransactionDto> RecordAsync(RecordPaymentRequest request, CancellationToken ct = default);
     /// <summary>Records the same payment amount for each listed student in one save.</summary>
@@ -367,6 +374,73 @@ public sealed class PaymentService(
 
         var activeStudents = await students.Query().CountAsync(s => s.IsActive, ct);
         return new BulkSubscribeResultDto(targets.Count, activeStudents - targets.Count);
+    }
+
+    public async Task<BulkSubscribeResultDto> SubscribeBulkAsync(
+        Guid planId, BulkSubscribeRequest request, CancellationToken ct = default)
+    {
+        var hasStudents = request.StudentIds is { Count: > 0 };
+        if (request.GroupId is null == !hasStudents)
+            throw new ConflictException(ValidationMessages.L(
+                "Choose either a group or at least one student.",
+                "اختر مجموعة أو طالبًا واحدًا على الأقل."));
+
+        _ = await plans.GetByIdAsync(planId, ct)
+            ?? throw new NotFoundException(nameof(PaymentPlan), planId);
+        var tenantId = currentUser.TenantId
+            ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر."));
+
+        List<Guid> candidates;
+        if (request.GroupId is { } groupId)
+        {
+            // The tenant query filter also makes another center's group a 404.
+            if (await groups.GetByIdAsync(groupId, ct) is null)
+                throw new NotFoundException(nameof(Group), groupId);
+            candidates = await groups.Query()
+                .Where(g => g.Id == groupId)
+                .SelectMany(g => g.Enrollments)
+                .Where(e => e.Status == GroupStudentStatus.Active && e.Student!.IsActive)
+                .Select(e => e.StudentId)
+                .Distinct()
+                .ToListAsync(ct);
+        }
+        else
+        {
+            var ids = request.StudentIds!.Distinct().ToList();
+            candidates = await students.Query()
+                .Where(s => ids.Contains(s.Id))
+                .Select(s => s.Id)
+                .ToListAsync(ct);
+            var missing = ids.Except(candidates).ToList();
+            if (missing.Count > 0)
+                throw new NotFoundException(nameof(Student), missing[0]);
+        }
+
+        // Same rule as single-student subscribe: never a second active copy of this plan.
+        // Other plans are fine here, since a student in two groups can carry two plans.
+        var alreadyOnPlan = await subscriptions.Query()
+            .Where(s => s.PaymentPlanId == planId && s.Status == SubscriptionStatus.Active
+                        && candidates.Contains(s.StudentId))
+            .Select(s => s.StudentId)
+            .Distinct()
+            .ToListAsync(ct);
+        var targets = candidates.Except(alreadyOnPlan).ToList();
+
+        foreach (var studentId in targets)
+        {
+            await subscriptions.AddAsync(new StudentSubscription
+            {
+                TenantId = tenantId,
+                StudentId = studentId,
+                PaymentPlanId = planId,
+                // Scopes a per-session plan to this group's sessions; ignored by time-based cycles.
+                GroupId = request.GroupId,
+                StartDateUtc = clock.UtcNow
+            }, ct);
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+
+        return new BulkSubscribeResultDto(targets.Count, candidates.Count - targets.Count);
     }
 
     public async Task EndSubscriptionAsync(Guid subscriptionId, CancellationToken ct = default)
