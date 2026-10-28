@@ -46,10 +46,12 @@ public sealed record StudentPaymentStatusDto(
     IReadOnlyList<SubscriptionStatusDto> Subscriptions);
 
 /// <summary>PeriodsElapsed counts billing periods — for per-session plans it is the
-/// number of attended sessions, since that's what accrues the charge.</summary>
+/// number of attended sessions, since that's what accrues the charge. Ended plans stay
+/// listed (their accrued charge still counts) with Status = Ended and their EndDateUtc.</summary>
 public sealed record SubscriptionStatusDto(
     Guid SubscriptionId, string PlanName, decimal PlanAmount, BillingCycle BillingCycle,
-    DateTime StartDateUtc, int PeriodsElapsed, decimal Expected, decimal Paid, decimal Balance);
+    DateTime StartDateUtc, int PeriodsElapsed, decimal Expected, decimal Paid, decimal Balance,
+    SubscriptionStatus Status, DateTime? EndDateUtc);
 
 public interface IPaymentService
 {
@@ -582,7 +584,8 @@ public sealed class PaymentService(
             .Select(r => new SubscriptionStatusDto(
                 r.Subscription.Id, r.Subscription.Plan!.Name, r.Subscription.Plan.Amount,
                 r.Subscription.Plan.BillingCycle, r.Subscription.StartDateUtc,
-                r.Periods, r.Expected, r.Paid, r.Balance))
+                r.Periods, r.Expected, r.Paid, r.Balance,
+                r.Subscription.Status, r.Subscription.EndDateUtc))
             .ToList();
 
         var expectedTotal = details.Sum(d => d.Expected);

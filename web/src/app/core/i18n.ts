@@ -727,6 +727,7 @@ const EN: Record<string, string> = {
   'pay.scopeHint': 'Optional: bill only one group’s sessions. Leave on all groups to charge every session the student attends.',
   'pay.endSub': 'End',
   'pay.endBlocked': 'Settle the outstanding balance before removing this plan.',
+  'pay.subEnded': 'Ended',
   'pay.perSessionDue': 'Per-session due',
   // notifications
   // chat
@@ -2275,6 +2276,7 @@ const AR: Record<string, string> = {
   'pay.scopeHint': 'اختياري: احتساب حصص مجموعة واحدة فقط. اتركها على كل المجموعات لاحتساب كل حصة يحضرها الطالب.',
   'pay.endSub': 'إنهاء',
   'pay.endBlocked': 'يجب تسوية الرصيد المستحق قبل إزالة هذه الخطة.',
+  'pay.subEnded': 'منتهية',
   'pay.perSessionDue': 'مستحق بالحصة',
   // notifications
   // chat

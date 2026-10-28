@@ -1196,6 +1196,8 @@ export interface SubscriptionStatusInfo {
   expected: number;
   paid: number;
   balance: number;
+  status: 'Active' | 'Paused' | 'Ended';
+  endDateUtc: string | null;
 }
 
 export interface StudentPaymentStatus {

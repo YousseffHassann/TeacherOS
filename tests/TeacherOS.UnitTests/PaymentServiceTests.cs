@@ -106,6 +106,11 @@ public class PaymentServiceTests : IDisposable
 
         var status = await _service.GetStudentStatusAsync(_student.Id);
         Assert.Equal(2400, status.ExpectedTotal);
+
+        // The row still lists the ended plan, flagged so the page can show it as ended.
+        var row = Assert.Single(status.Subscriptions);
+        Assert.Equal(SubscriptionStatus.Ended, row.Status);
+        Assert.Equal(subscription.EndDateUtc, row.EndDateUtc);
     }
 
     [Fact]
