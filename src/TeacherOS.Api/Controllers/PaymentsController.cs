@@ -26,6 +26,12 @@ public sealed class PaymentsController(
     public async Task<ActionResult<BulkSubscribeResultDto>> SubscribeAll(Guid planId, CancellationToken ct) =>
         Ok(await paymentService.SubscribeAllAsync(planId, ct));
 
+    /// <summary>Assigns the plan to one group's active students or to an explicit student list.</summary>
+    [HttpPost("plans/{planId:guid}/subscribe-bulk")]
+    public async Task<ActionResult<BulkSubscribeResultDto>> SubscribeBulk(
+        Guid planId, BulkSubscribeRequest request, CancellationToken ct) =>
+        Ok(await paymentService.SubscribeBulkAsync(planId, request, ct));
+
     [HttpPost("record-bulk")]
     public async Task<ActionResult<BulkRecordResultDto>> RecordBulk(RecordBulkPaymentRequest request, CancellationToken ct) =>
         Ok(await paymentService.RecordBulkAsync(request, ct));
