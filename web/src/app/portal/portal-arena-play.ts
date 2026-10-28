@@ -4,6 +4,7 @@ import { ArenaApi } from '../core/arena.api';
 import { ArenaHub } from '../core/arena-hub';
 import { ArenaFinal, ArenaLiveQuestion, ArenaPlayer, ArenaReveal, ArenaState, ArenaStatus, OPTION_STYLES } from '../core/arena.models';
 import { I18n, TPipe } from '../core/i18n';
+import { MathText } from '../features/science/math-text';
 
 /**
  * The phone screen. Four big tiles, one tap, then wait for the projector: correctness is
@@ -12,7 +13,7 @@ import { I18n, TPipe } from '../core/i18n';
  */
 @Component({
   selector: 'app-portal-arena-play',
-  imports: [RouterLink, TPipe],
+  imports: [RouterLink, TPipe, MathText],
   template: `
     @if (state(); as s) {
       <div class="play">
@@ -40,7 +41,7 @@ import { I18n, TPipe } from '../core/i18n';
                   <span class="timer" [class.urgent]="secondsLeft() <= 5">{{ secondsLeft() }}</span>
                 </div>
                 <div class="timebar"><div class="fill" [style.width.%]="timePercent()"></div></div>
-                <p class="q-text">{{ q.text }}</p>
+                <p class="q-text"><app-math-text [text]="q.text" /></p>
                 @if (answered()) {
                   <div class="locked">
                     <div class="lock">🔒</div>
@@ -54,7 +55,7 @@ import { I18n, TPipe } from '../core/i18n';
                     @for (o of q.options; track o.id; let i = $index) {
                       <button class="tile" [style.--opt]="styles[i].color" (click)="answer(o.id)" [disabled]="sending()">
                         <span class="shape">{{ styles[i].shape }}</span>
-                        <span class="txt">{{ o.text }}</span>
+                        <app-math-text class="txt" [text]="o.text" />
                       </button>
                     }
                   </div>
