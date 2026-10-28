@@ -68,7 +68,14 @@ import { PayerPayments } from '../core/models';
               <tbody>
                 @for (sub of d.subscriptions; track sub.subscriptionId) {
                   <tr>
-                    <td>{{ sub.planName }}</td>
+                    <td>
+                      {{ sub.planName }}
+                      @if (sub.status === 'Ended') {
+                        <span class="badge badge-off">
+                          {{ 'pay.subEnded' | t }}@if (sub.endDateUtc) { · {{ sub.endDateUtc | date: 'mediumDate' }}}
+                        </span>
+                      }
+                    </td>
                     <td>{{ 'pay.cycle.' + sub.billingCycle | t }}</td>
                     <td>{{ sub.expected | number: '1.0-2' }}</td>
                     <td>{{ sub.paid | number: '1.0-2' }}</td>
