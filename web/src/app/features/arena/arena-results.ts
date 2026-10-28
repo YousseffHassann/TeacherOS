@@ -4,11 +4,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ArenaApi } from '../../core/arena.api';
 import { ArenaResults, OPTION_STYLES } from '../../core/arena.models';
 import { I18n, TPipe } from '../../core/i18n';
+import { MathText } from '../science/math-text';
 
 /** What the class did and did not get: per-question accuracy, the hardest question, and the final board. */
 @Component({
   selector: 'app-arena-results',
-  imports: [RouterLink, DatePipe, TPipe],
+  imports: [RouterLink, DatePipe, TPipe, MathText],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -27,7 +28,7 @@ import { I18n, TPipe } from '../../core/i18n';
         <div class="card stat"><div class="v">{{ r.questions.length }}</div><div class="muted">{{ 'exams.questions' | t }}</div></div>
         <div class="card stat"><div class="v" [class.ok]="(r.classAccuracyPercent ?? 0) >= 70" [class.warn]="(r.classAccuracyPercent ?? 0) < 50">{{ r.classAccuracyPercent !== null ? r.classAccuracyPercent + '%' : '—' }}</div><div class="muted">{{ 'arena.classAccuracy' | t }}</div></div>
         @if (hardest(); as h) {
-          <div class="card stat wide"><div class="v small">⚠️ {{ h.text }}</div><div class="muted">{{ 'arena.hardest' | t }} · {{ h.accuracyPercent }}%</div></div>
+          <div class="card stat wide"><div class="v small">⚠️ <app-math-text [text]="h.text" /></div><div class="muted">{{ 'arena.hardest' | t }} · {{ h.accuracyPercent }}%</div></div>
         }
       </div>
 
@@ -38,14 +39,14 @@ import { I18n, TPipe } from '../../core/i18n';
             <div class="q">
               <div class="q-head">
                 <span class="num">{{ q.sortOrder + 1 }}</span>
-                <span class="text">{{ q.text }}</span>
+                <app-math-text class="text" [text]="q.text" />
                 <span class="acc" [class.ok]="q.accuracyPercent >= 70" [class.warn]="q.accuracyPercent < 50">{{ q.accuracyPercent }}%</span>
               </div>
               <div class="bars">
                 @for (d of q.distribution; track d.optionId; let i = $index) {
                   <div class="bar-row" [class.correct]="d.isCorrect">
                     <span class="shape" [style.background]="styles[i].color">{{ styles[i].shape }}</span>
-                    <span class="label">{{ d.text }}</span>
+                    <app-math-text class="label" [text]="d.text" />
                     <div class="bar"><div class="fill" [style.width.%]="pct(d.count, r.playerCount)" [style.background]="d.isCorrect ? 'var(--ok)' : styles[i].color"></div></div>
                     <span class="n">{{ d.count }}</span>
                   </div>

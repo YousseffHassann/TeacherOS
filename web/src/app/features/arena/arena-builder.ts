@@ -7,6 +7,7 @@ import { ArenaApi } from '../../core/arena.api';
 import { Arena, ArenaQuestionPayload, ArenaQuestionType, OPTION_STYLES } from '../../core/arena.models';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
+import { MathText } from '../science/math-text';
 import { ExamListItem, Group, QuestionSummary } from '../../core/models';
 
 interface DraftOption {
@@ -32,7 +33,7 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
  */
 @Component({
   selector: 'app-arena-builder',
-  imports: [RouterLink, FormsModule, TPipe],
+  imports: [RouterLink, FormsModule, TPipe, MathText],
   template: `
     @if (arena(); as a) {
       <div class="page-head">
@@ -139,7 +140,7 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
                   <li>
                     <label class="pick">
                       <input type="checkbox" [checked]="selectedBank().has(q.id)" (change)="toggleBank(q.id)" />
-                      <span>{{ q.questionText }} <span class="muted">· {{ q.subjectName }}{{ q.topicName ? ' · ' + q.topicName : '' }}</span></span>
+                      <span><app-math-text [text]="q.questionText" /> <span class="muted">· {{ q.subjectName }}{{ q.topicName ? ' · ' + q.topicName : '' }}</span></span>
                     </label>
                   </li>
                 } @empty {

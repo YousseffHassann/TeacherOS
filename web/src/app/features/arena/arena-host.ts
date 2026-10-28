@@ -4,6 +4,7 @@ import { ArenaApi } from '../../core/arena.api';
 import { ArenaHub } from '../../core/arena-hub';
 import { ArenaFinal, ArenaLiveQuestion, ArenaPlayer, ArenaReveal, ArenaState, ArenaStatus, OPTION_STYLES } from '../../core/arena.models';
 import { I18n, TPipe } from '../../core/i18n';
+import { MathText } from '../science/math-text';
 
 /**
  * The projector screen. One host drives the room with a single big button (Start → Reveal →
@@ -14,7 +15,7 @@ import { I18n, TPipe } from '../../core/i18n';
  */
 @Component({
   selector: 'app-arena-host',
-  imports: [RouterLink, TPipe],
+  imports: [RouterLink, TPipe, MathText],
   template: `
     @if (state(); as s) {
       <div class="stage" [class.lobby]="s.status === 'Lobby'" [class.finished]="s.status === 'Finished'">
@@ -53,12 +54,12 @@ import { I18n, TPipe } from '../../core/i18n';
                   <span class="timer" [class.urgent]="secondsLeft() <= 5">{{ secondsLeft() }}</span>
                 </div>
                 <div class="timebar"><div class="fill" [style.width.%]="timePercent()" [class.urgent]="secondsLeft() <= 5"></div></div>
-                <h1 class="q-text">{{ q.text }}</h1>
+                <h1 class="q-text"><app-math-text [text]="q.text" /></h1>
                 <div class="tiles" [class.two]="q.options.length === 2">
                   @for (o of q.options; track o.id; let i = $index) {
                     <div class="tile" [style.--opt]="styles[i].color">
                       <span class="shape">{{ styles[i].shape }}</span>
-                      <span class="txt">{{ o.text }}</span>
+                      <app-math-text class="txt" [text]="o.text" />
                     </div>
                   }
                 </div>
@@ -74,12 +75,12 @@ import { I18n, TPipe } from '../../core/i18n';
                   <span class="q-index">{{ r.index + 1 }} / {{ r.total }}</span>
                   <span class="answered">{{ revealAnswered() }} / {{ players().length }} {{ 'arena.answered' | t }}</span>
                 </div>
-                <h1 class="q-text">{{ r.text }}</h1>
+                <h1 class="q-text"><app-math-text [text]="r.text" /></h1>
                 <div class="tiles reveal" [class.two]="r.distribution.length === 2">
                   @for (d of r.distribution; track d.optionId; let i = $index) {
                     <div class="tile" [style.--opt]="styles[i].color" [class.correct]="d.isCorrect" [class.dim]="!d.isCorrect">
                       <span class="shape">{{ styles[i].shape }}</span>
-                      <span class="txt">{{ d.text }}</span>
+                      <app-math-text class="txt" [text]="d.text" />
                       <span class="count">{{ d.count }}</span>
                       <div class="dist" [style.width.%]="distPercent(d.count)"></div>
                       @if (d.isCorrect) { <span class="check">✓</span> }
