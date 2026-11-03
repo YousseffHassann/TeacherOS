@@ -1017,6 +1017,16 @@ export class PaymentsApi {
       `${this.base}/plans/${planId}/subscribe-all`, {});
   }
 
+  /** Assigns a plan to one group's active students, or to the listed students. */
+  subscribeBulk(
+    planId: string,
+    target: { groupId: string } | { studentIds: string[] },
+  ): Observable<{ subscribedCount: number; skippedCount: number }> {
+    return this.http.post<{ subscribedCount: number; skippedCount: number }>(
+      `${this.base}/plans/${planId}/subscribe-bulk`,
+      { groupId: null, studentIds: null, ...target });
+  }
+
   subscribe(studentId: string, paymentPlanId: string, groupId: string | null = null): Observable<void> {
     return this.http.post<void>(`${environment.apiUrl}/students/${studentId}/subscriptions`, {
       paymentPlanId,

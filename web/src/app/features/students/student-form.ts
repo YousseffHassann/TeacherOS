@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, signal, effect } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -39,7 +40,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
 
 @Component({
   selector: 'app-student-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, DatePipe, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'students.edit' : 'students.new') | t }}</h1>
@@ -310,12 +311,18 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
               <span>{{ sub.planName }} <span class="muted">({{ sub.periodsElapsed }} {{ (sub.billingCycle === 'PerSession' ? 'pay.sessions' : 'pay.periods') | t }})</span></span>
               <span>
                 {{ sub.paid }} / {{ sub.expected }}
-                <button class="btn btn-outline btn-small"
-                        [disabled]="sub.balance > 0"
-                        [title]="sub.balance > 0 ? ('pay.endBlocked' | t) : ''"
-                        (click)="endSubscription(sub.subscriptionId)">
-                  {{ 'pay.endSub' | t }}
-                </button>
+                @if (sub.status === 'Ended') {
+                  <span class="badge badge-off">
+                    {{ 'pay.subEnded' | t }}@if (sub.endDateUtc) { · {{ sub.endDateUtc | date: 'mediumDate' }}}
+                  </span>
+                } @else {
+                  <button class="btn btn-outline btn-small"
+                          [disabled]="sub.balance > 0"
+                          [title]="sub.balance > 0 ? ('pay.endBlocked' | t) : ''"
+                          (click)="endSubscription(sub.subscriptionId)">
+                    {{ 'pay.endSub' | t }}
+                  </button>
+                }
               </span>
             </div>
           }

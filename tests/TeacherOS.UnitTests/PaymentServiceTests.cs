@@ -106,6 +106,11 @@ public class PaymentServiceTests : IDisposable
 
         var status = await _service.GetStudentStatusAsync(_student.Id);
         Assert.Equal(2400, status.ExpectedTotal);
+
+        // The row still lists the ended plan, flagged so the page can show it as ended.
+        var row = Assert.Single(status.Subscriptions);
+        Assert.Equal(SubscriptionStatus.Ended, row.Status);
+        Assert.Equal(subscription.EndDateUtc, row.EndDateUtc);
     }
 
     [Fact]
@@ -378,6 +383,68 @@ public class PaymentServiceTests : IDisposable
         // Idempotent: running again subscribes nobody new.
         var again = await _service.SubscribeAllAsync(_plan.Id);
         Assert.Equal(0, again.SubscribedCount);
+    }
+
+    [Fact]
+    public async Task SubscribeBulk_Group_CoversActiveEnrollments_ScopedToGroup_SkipsSamePlan()
+    {
+        var group = new Group { TenantId = _tenantId, CourseId = Guid.NewGuid(), Name = "G" };
+        var onPlan = new Student { TenantId = _tenantId, FirstName = "On", LastName = "Plan", EnrollmentDateUtc = _clock.UtcNow };
+        var dropped = new Student { TenantId = _tenantId, FirstName = "Dr", LastName = "Opped", EnrollmentDateUtc = _clock.UtcNow };
+        var otherPlanOnly = new Student { TenantId = _tenantId, FirstName = "Other", LastName = "Plan", EnrollmentDateUtc = _clock.UtcNow };
+        var otherPlan = new PaymentPlan { TenantId = _tenantId, Name = "Other", Amount = 50, BillingCycle = BillingCycle.PerSession };
+        _db.Context.AddRange(group, onPlan, dropped, otherPlanOnly, otherPlan);
+        _db.Context.GroupStudents.AddRange(
+            new GroupStudent { GroupId = group.Id, StudentId = _student.Id, EnrolledAtUtc = _clock.UtcNow },
+            new GroupStudent { GroupId = group.Id, StudentId = onPlan.Id, EnrolledAtUtc = _clock.UtcNow },
+            new GroupStudent { GroupId = group.Id, StudentId = otherPlanOnly.Id, EnrolledAtUtc = _clock.UtcNow },
+            new GroupStudent { GroupId = group.Id, StudentId = dropped.Id, EnrolledAtUtc = _clock.UtcNow, Status = GroupStudentStatus.Dropped });
+        _db.Context.StudentSubscriptions.AddRange(
+            new StudentSubscription { TenantId = _tenantId, StudentId = onPlan.Id, PaymentPlanId = _plan.Id, StartDateUtc = _clock.UtcNow },
+            new StudentSubscription { TenantId = _tenantId, StudentId = otherPlanOnly.Id, PaymentPlanId = otherPlan.Id, StartDateUtc = _clock.UtcNow });
+        _db.Context.SaveChanges();
+
+        var result = await _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(group.Id, null));
+
+        // _student and otherPlanOnly are added (a different plan doesn't block); onPlan is
+        // skipped; the dropped enrollment isn't a candidate at all.
+        Assert.Equal(2, result.SubscribedCount);
+        Assert.Equal(1, result.SkippedCount);
+        var added = _db.Context.StudentSubscriptions
+            .Where(s => s.PaymentPlanId == _plan.Id && s.GroupId == group.Id).Select(s => s.StudentId).ToList();
+        Assert.Equal(new[] { _student.Id, otherPlanOnly.Id }.OrderBy(x => x), added.OrderBy(x => x));
+        Assert.False(_db.Context.StudentSubscriptions.Any(s => s.StudentId == dropped.Id));
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.NotFoundException>(() =>
+            _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(Guid.NewGuid(), null)));
+    }
+
+    [Fact]
+    public async Task SubscribeBulk_Students_SubscribesListed_ValidatesInput()
+    {
+        var second = new Student { TenantId = _tenantId, FirstName = "Second", LastName = "S", EnrollmentDateUtc = _clock.UtcNow };
+        var untouched = new Student { TenantId = _tenantId, FirstName = "Not", LastName = "Picked", EnrollmentDateUtc = _clock.UtcNow };
+        _db.Context.AddRange(second, untouched);
+        _db.Context.SaveChanges();
+
+        var result = await _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(null, [_student.Id, second.Id]));
+
+        Assert.Equal(2, result.SubscribedCount);
+        Assert.Equal(0, result.SkippedCount);
+        Assert.False(_db.Context.StudentSubscriptions.Any(s => s.StudentId == untouched.Id));
+        Assert.True(_db.Context.StudentSubscriptions.Where(s => s.PaymentPlanId == _plan.Id).All(s => s.GroupId == null));
+
+        // Running again skips both instead of double-billing.
+        var again = await _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(null, [_student.Id, second.Id]));
+        Assert.Equal(0, again.SubscribedCount);
+        Assert.Equal(2, again.SkippedCount);
+
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.NotFoundException>(() =>
+            _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(null, [Guid.NewGuid()])));
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(() =>
+            _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(null, [])));
+        await Assert.ThrowsAsync<TeacherOS.Application.Common.ConflictException>(() =>
+            _service.SubscribeBulkAsync(_plan.Id, new BulkSubscribeRequest(Guid.NewGuid(), [_student.Id])));
     }
 
     [Fact]
