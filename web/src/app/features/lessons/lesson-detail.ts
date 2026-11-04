@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -14,7 +15,7 @@ import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor, LivePanel],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor, LivePanel],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -68,7 +69,7 @@ import { ProtectedPlayer } from './protected-player';
         @if (l.resources.length === 0) {
           <p class="muted">{{ 'lessons.noResources' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <tbody>
               @for (resource of l.resources; track resource.id) {
                 <tr>
@@ -135,7 +136,7 @@ import { ProtectedPlayer } from './protected-player';
             <p class="muted hint">{{ 'lessons.watchReportHint' | t }}</p>
             @for (res of rep.resources; track res.resourceId) {
               <h4 class="report-video">🎬 {{ res.fileName }}</h4>
-              <table class="table">
+              <table appResponsiveTable class="table">
                 <thead>
                   <tr>
                     <th>{{ 'lessons.student' | t }}</th>

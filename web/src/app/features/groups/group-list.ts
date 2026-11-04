@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GroupsApi } from '../../core/api.services';
@@ -6,7 +7,7 @@ import { TPipe } from '../../core/i18n';
 
 @Component({
   selector: 'app-group-list',
-  imports: [RouterLink, TPipe],
+  imports: [ResponsiveTable, RouterLink, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'groups.title' | t }}</h1>
@@ -15,7 +16,7 @@ import { TPipe } from '../../core/i18n';
 
     <div class="card">
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'groups.group' | t }}</th>

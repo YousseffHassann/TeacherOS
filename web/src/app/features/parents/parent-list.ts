@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -7,7 +8,7 @@ import { PagedResult, Parent } from '../../core/models';
 
 @Component({
   selector: 'app-parent-list',
-  imports: [RouterLink, FormsModule, TPipe],
+  imports: [ResponsiveTable, RouterLink, FormsModule, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'parents.title' | t }}</h1>
@@ -24,7 +25,7 @@ import { PagedResult, Parent } from '../../core/models';
       />
 
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'common.name' | t }}</th>

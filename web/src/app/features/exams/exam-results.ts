@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -17,7 +18,7 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
  */
 @Component({
   selector: 'app-exam-results',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer, AnswerPhotos],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer, AnswerPhotos],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -60,7 +61,7 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
 
       <div class="card section">
         <h3>{{ 'exams.attempts' | t }}</h3>
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'parents.student' | t }}</th>

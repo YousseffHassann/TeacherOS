@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { StudentPortalApi } from '../core/api.services';
@@ -6,7 +7,7 @@ import { StudentGradeSummary } from '../core/models';
 
 @Component({
   selector: 'app-portal-grades',
-  imports: [DatePipe, TPipe],
+  imports: [ResponsiveTable, DatePipe, TPipe],
   template: `
     <h1>{{ 'sportal.myGrades' | t }}</h1>
 
@@ -20,7 +21,7 @@ import { StudentGradeSummary } from '../core/models';
         @if (s.entries.length === 0) {
           <p class="muted">{{ 'sportal.noGrades' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr>
                 <th>{{ 'courses.titleField' | t }}</th>

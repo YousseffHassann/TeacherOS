@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -15,7 +16,7 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
  *  paying a plan — so the form makes both required instead of hiding them. */
 @Component({
   selector: 'app-registration-links',
-  imports: [ReactiveFormsModule, DatePipe, TPipe, GradeLevelPipe],
+  imports: [ResponsiveTable, ReactiveFormsModule, DatePipe, TPipe, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'reg.title' | t }}</h1>
@@ -33,7 +34,7 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
           <p class="muted">{{ 'reg.pendingEmpty' | t }}</p>
         } @else {
           <div class="table-scroll">
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'common.name' | t }}</th>
@@ -158,7 +159,7 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
           <p class="muted">{{ 'reg.linksEmpty' | t }}</p>
         } @else {
           <div class="table-scroll">
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'reg.linkName' | t }}</th>

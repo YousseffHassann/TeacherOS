@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
@@ -14,7 +15,7 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
  */
 @Component({
   selector: 'app-billing-page',
-  imports: [DatePipe, DecimalPipe, TPipe],
+  imports: [ResponsiveTable, DatePipe, DecimalPipe, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'billing.title' | t }}</h1>
@@ -63,7 +64,7 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
         @if (d.payments.length === 0) {
           <p class="muted">{{ 'billing.noPayments' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr>
                 <th>{{ 'billing.date' | t }}</th>

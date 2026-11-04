@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -9,7 +10,7 @@ import { MathText } from '../science/math-text';
 /** What the class did and did not get: per-question accuracy, the hardest question, and the final board. */
 @Component({
   selector: 'app-arena-results',
-  imports: [RouterLink, DatePipe, TPipe, MathText],
+  imports: [ResponsiveTable, RouterLink, DatePipe, TPipe, MathText],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -60,7 +61,7 @@ import { MathText } from '../science/math-text';
 
       <div class="card">
         <h2>🏆 {{ 'arena.leaderboard' | t }}</h2>
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead><tr><th>#</th><th>{{ 'common.name' | t }}</th><th>{{ 'arena.score' | t }}</th><th>{{ 'arena.correct' | t }}</th><th>{{ 'arena.bestStreak' | t }}</th><th>XP</th></tr></thead>
           <tbody>
             @for (p of r.leaderboard; track p.id) {

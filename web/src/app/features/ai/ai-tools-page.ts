@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -31,7 +32,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
  */
 @Component({
   selector: 'app-ai-tools',
-  imports: [FormsModule, DatePipe, TPipe, MathText],
+  imports: [ResponsiveTable, FormsModule, DatePipe, TPipe, MathText],
   template: `
     <div class="page-head">
       <h1>{{ 'ai.title' | t }} ✨</h1>
@@ -275,7 +276,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
           @if (items.length === 0) {
             <p class="muted">{{ 'ai.historyEmpty' | t }}</p>
           } @else {
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr><th>{{ 'ai.type' | t }}</th><th>{{ 'ai.date' | t }}</th><th>{{ 'ai.model' | t }}</th><th>{{ 'common.status' | t }}</th></tr>
               </thead>

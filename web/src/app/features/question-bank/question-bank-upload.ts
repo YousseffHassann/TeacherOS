@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -10,7 +11,7 @@ import { ApiProblem, DocumentProcessingUpdate, DocumentUpload, Subject } from '.
 
 @Component({
   selector: 'app-question-bank-upload',
-  imports: [FormsModule, RouterLink, TPipe],
+  imports: [ResponsiveTable, FormsModule, RouterLink, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'qbank.uploadTitle' | t }}</h1>
@@ -46,7 +47,7 @@ import { ApiProblem, DocumentProcessingUpdate, DocumentUpload, Subject } from '.
       @if (documents().length === 0) {
         <p class="muted">{{ 'qbank.queueEmpty' | t }}</p>
       } @else {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'qbank.fileName' | t }}</th>

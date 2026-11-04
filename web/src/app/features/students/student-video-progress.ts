@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -14,7 +15,7 @@ import { ApiProblem, StudentWatchReport } from '../../core/models';
  */
 @Component({
   selector: 'app-student-video-progress',
-  imports: [RouterLink, DatePipe, TPipe],
+  imports: [ResponsiveTable, RouterLink, DatePipe, TPipe],
   template: `
     <div class="page-head">
       <div>
@@ -69,7 +70,7 @@ import { ApiProblem, StudentWatchReport } from '../../core/models';
             </span>
           </div>
 
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr>
                 <th>{{ 'students.video' | t }}</th>
