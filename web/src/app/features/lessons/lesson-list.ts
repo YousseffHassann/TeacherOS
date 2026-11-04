@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -8,7 +9,7 @@ import { LessonCover } from './lesson-cover';
 
 @Component({
   selector: 'app-lesson-list',
-  imports: [RouterLink, DatePipe, TPipe, LessonCover],
+  imports: [ResponsiveTable, RouterLink, DatePipe, TPipe, LessonCover],
   template: `
     <div class="page-head">
       <h1>{{ 'lessons.title' | t }}</h1>
@@ -17,7 +18,7 @@ import { LessonCover } from './lesson-cover';
 
     <div class="card">
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th class="thumb-col"></th>

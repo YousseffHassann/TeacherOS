@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ReportsApi } from '../../core/api.services';
@@ -6,7 +7,7 @@ import { GroupReport } from '../../core/models';
 
 @Component({
   selector: 'app-reports-page',
-  imports: [RouterLink, TPipe],
+  imports: [ResponsiveTable, RouterLink, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'reports.title' | t }}</h1>
@@ -14,7 +15,7 @@ import { GroupReport } from '../../core/models';
 
     <div class="card">
       @if (reports(); as list) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'reports.group' | t }}</th>

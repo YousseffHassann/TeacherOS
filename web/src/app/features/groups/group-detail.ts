@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -10,7 +11,7 @@ import { I18n, TPipe } from '../../core/i18n';
 
 @Component({
   selector: 'app-group-detail',
-  imports: [RouterLink, FormsModule, DatePipe, TPipe, GradeLevelPipe],
+  imports: [ResponsiveTable, RouterLink, FormsModule, DatePipe, TPipe, GradeLevelPipe],
   template: `
     @if (group(); as g) {
       <div class="page-head">
@@ -67,7 +68,7 @@ import { I18n, TPipe } from '../../core/i18n';
       <div class="card">
         <h3>{{ 'groups.roster' | t }}</h3>
         @if (roster(); as students) {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr><th>{{ 'parents.student' | t }}</th><th>{{ 'common.grade' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'groups.enrolled' | t }}</th><th></th></tr>
             </thead>

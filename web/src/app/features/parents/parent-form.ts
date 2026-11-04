@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -10,7 +11,7 @@ import { PasswordField } from '../../core/password-field';
 
 @Component({
   selector: 'app-parent-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField, GradeLevelPipe],
+  imports: [ResponsiveTable, ReactiveFormsModule, FormsModule, RouterLink, TPipe, PasswordField, GradeLevelPipe],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'parents.edit' : 'parents.new') | t }}</h1>
@@ -67,7 +68,7 @@ import { PasswordField } from '../../core/password-field';
           @if (kids.length === 0) {
             <p class="muted">{{ 'parents.noChildren' | t }}</p>
           } @else {
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr><th>{{ 'parents.student' | t }}</th><th>{{ 'common.grade' | t }}</th><th>{{ 'parents.relationship' | t }}</th><th>{{ 'parents.primary' | t }}</th></tr>
               </thead>
@@ -115,7 +116,7 @@ import { PasswordField } from '../../core/password-field';
   `,
   styles: `
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
     .children-card, .portal-card { margin-top: 1rem; }
     .portal-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .portal-row input { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }

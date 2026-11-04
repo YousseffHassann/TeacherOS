@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -22,7 +23,7 @@ interface RosterRow {
 /** Fast-entry attendance grid: one tap per student, QR quick-scan (camera or USB scanner), one save for the class. */
 @Component({
   selector: 'app-session-take',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe, QrCameraScanner],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, GradeLevelPipe, QrCameraScanner],
   template: `
     @if (detail(); as d) {
       <div class="page-head">
@@ -58,7 +59,7 @@ interface RosterRow {
       </div>
 
       <div class="card">
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'parents.student' | t }}</th>

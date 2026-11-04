@@ -10,19 +10,23 @@ import { ThemeService } from '../core/theme';
 import { SubscriptionState } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
 import { Brand } from '../core/brand';
+import { A11yModule } from '@angular/cdk/a11y';
+import { NavIcon } from '../core/nav-icon';
+import { MobileNav } from './mobile-nav';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, Brand],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, Brand, NavIcon, MobileNav, A11yModule],
+  host: { '(document:keydown.escape)': 'closeMenu()', '(window:resize)': 'onResize()' },
   template: `
     <div class="shell">
       <header class="mobile-bar no-print">
-        <button class="icon-btn menu-btn" (click)="menuOpen.set(true)" aria-label="Menu">☰</button>
+        <button class="icon-btn menu-btn" (click)="openMenu()" [attr.aria-label]="'nav.menu' | t" [attr.aria-expanded]="menuOpen()" aria-controls="workspace-menu"><app-nav-icon name="menu" /></button>
         <a class="logo" routerLink="/dashboard" aria-label="Muthabr"><app-brand size="sm" /></a>
         <div class="mobile-actions">
           <!-- One-tap inbox access while the drawer (and its badged link) is closed. -->
           <a class="icon-btn bell" routerLink="/notifications" [attr.aria-label]="'notif.title' | t">
-            🔔
+            <app-nav-icon name="bell" />
             @if (notifUnread.count() > 0) {
               <span class="bell-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
             }
@@ -34,17 +38,20 @@ import { Brand } from '../core/brand';
       </header>
 
       @if (menuOpen()) {
-        <div class="backdrop no-print" (click)="menuOpen.set(false)"></div>
+        <div class="backdrop no-print" (click)="closeMenu()"></div>
       }
 
-      <aside class="sidebar no-print" [class.open]="menuOpen()">
+      <aside id="workspace-menu" class="sidebar no-print" [class.open]="menuOpen()" [cdkTrapFocus]="menuOpen()" [cdkTrapFocusAutoCapture]="menuOpen()" [attr.role]="menuOpen() ? 'dialog' : null" [attr.aria-modal]="menuOpen() ? true : null" [attr.aria-label]="'nav.menu' | t">
+        <button cdkFocusInitial class="icon-btn drawer-close" (click)="closeMenu()" [attr.aria-label]="'nav.closeMenu' | t"><app-nav-icon name="close" /></button>
         <a class="logo" routerLink="/dashboard" aria-label="Muthabr"><app-brand size="md" /></a>
-        <nav (click)="menuOpen.set(false)">
-          <a routerLink="/dashboard" routerLinkActive="active">{{ 'nav.dashboard' | t }}</a>
-          <a routerLink="/students" routerLinkActive="active">{{ 'nav.students' | t }}</a>
+        <nav (click)="closeMenu()">
+          <span class="nav-section">{{ 'nav.workspace' | t }}</span>
+          <a routerLink="/dashboard" routerLinkActive="active"><app-nav-icon name="home" />{{ 'nav.dashboard' | t }}</a>
+          <a routerLink="/students" routerLinkActive="active"><app-nav-icon name="students" />{{ 'nav.students' | t }}</a>
           <a routerLink="/registration" routerLinkActive="active">{{ 'reg.navTitle' | t }}</a>
           <a routerLink="/parents" routerLinkActive="active">{{ 'nav.parents' | t }}</a>
-          <a routerLink="/courses" routerLinkActive="active">{{ 'nav.courses' | t }}</a>
+          <span class="nav-section">{{ 'nav.teaching' | t }}</span>
+          <a routerLink="/courses" routerLinkActive="active"><app-nav-icon name="book" />{{ 'nav.courses' | t }}</a>
           <a routerLink="/groups" routerLinkActive="active">{{ 'nav.groups' | t }}</a>
           <a routerLink="/lessons" routerLinkActive="active">{{ 'nav.lessons' | t }}</a>
           <a routerLink="/assignments" routerLinkActive="active">{{ 'nav.assignments' | t }}</a>
@@ -52,6 +59,7 @@ import { Brand } from '../core/brand';
           <a routerLink="/arena" routerLinkActive="active">{{ 'nav.arena' | t }} 🏟️</a>
           <a routerLink="/attendance" routerLinkActive="active">{{ 'nav.attendance' | t }}</a>
           <a routerLink="/checkin" routerLinkActive="active">{{ 'nav.checkin' | t }}</a>
+          <span class="nav-section">{{ 'nav.management' | t }}</span>
           <a routerLink="/payments" routerLinkActive="active">{{ 'nav.payments' | t }}</a>
           @if (auth.hasRole('Teacher', 'CenterAdmin')) {
             <a routerLink="/settings/payments" routerLinkActive="active">{{ 'nav.onlinePayments' | t }}</a>
@@ -59,7 +67,9 @@ import { Brand } from '../core/brand';
           }
           <a routerLink="/reports" routerLinkActive="active">{{ 'nav.reports' | t }}</a>
           <a routerLink="/announce" routerLinkActive="active">{{ 'notif.announce' | t }}</a>
+          <span class="nav-section">{{ 'nav.connect' | t }}</span>
           <a routerLink="/messages" routerLinkActive="active">
+            <app-nav-icon name="messages" />
             {{ 'nav.messages' | t }}
             @if (chatUnread.count() > 0) {
               <span class="nav-dot">{{ chatUnread.count() > 9 ? '9+' : chatUnread.count() }}</span>
@@ -75,7 +85,7 @@ import { Brand } from '../core/brand';
           <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }}</a>
           <a routerLink="/knowledge" routerLinkActive="active">{{ 'nav.knowledge' | t }}</a>
           <a routerLink="/question-bank" routerLinkActive="active">{{ 'nav.questionBank' | t }}</a>
-          <a routerLink="/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
+          <a routerLink="/settings" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><app-nav-icon name="settings" />{{ 'nav.account' | t }}</a>
           @if (auth.hasRole('Teacher', 'CenterAdmin') && !auth.hasRole('Assistant')) {
             <a routerLink="/settings/assistants" routerLinkActive="active">{{ 'nav.assistants' | t }}</a>
           }
@@ -115,6 +125,11 @@ import { Brand } from '../core/brand';
         }
         <router-outlet />
       </main>
+      <app-mobile-nav [items]="[
+        { path: '/dashboard', label: 'nav.dashboard', icon: 'home' },
+        { path: '/students', label: 'nav.students', icon: 'students' },
+        { path: '/messages', label: 'nav.messages', icon: 'messages', count: chatUnread.count() }
+      ]" [hasMenu]="true" [menuOpen]="menuOpen()" (openMenu)="openMenu()" />
     </div>
   `,
   styles: `
@@ -123,14 +138,14 @@ import { Brand } from '../core/brand';
        direction (sidebar's inner edge, content's outer edge) with no doubled bar. */
     .shell { display: flex; height: 100dvh; }
     .sidebar {
-      width: 230px;
+      width: 252px;
       background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
       border-inline-end: 1px solid var(--side-line);
       color: var(--side-ink);
       display: flex;
       flex-direction: column;
       padding: 1.25rem 1rem;
-      gap: 1.5rem;
+      gap: 1.25rem;
       flex-shrink: 0;
       height: 100dvh;
       overflow-y: auto;
@@ -142,7 +157,10 @@ import { Brand } from '../core/brand';
     .sidebar:hover { scrollbar-color: var(--line-strong) transparent; }
     .logo { display: inline-flex; color: var(--side-ink-strong); padding: 0.1rem 0.25rem; }
     nav { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
+    .nav-section { padding: 1rem 0.75rem 0.25rem; color: var(--ink-soft); font-size: 0.7rem; font-weight: 600; }
+    .nav-section:first-child { padding-top: 0; }
     nav a {
+      display: flex; align-items: center; gap: 0.65rem;
       color: var(--side-ink);
       padding: 0.55rem 0.75rem;
       border-radius: var(--radius-sm);
@@ -150,10 +168,12 @@ import { Brand } from '../core/brand';
       transition: background-color 0.12s ease;
     }
     nav a:hover { background: var(--side-hover); }
+    nav a:not(:has(app-nav-icon)) { padding-inline-start: 2.75rem; }
     nav a.active {
       background: var(--brand-soft);
       color: var(--brand);
       font-weight: 650;
+      box-shadow: inset 3px 0 var(--brand);
     }
     .nav-dot {
       background: var(--danger); color: var(--on-danger); border-radius: 999px;
@@ -173,7 +193,8 @@ import { Brand } from '../core/brand';
     .user-name { font-weight: 650; color: var(--side-ink-strong); }
     .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
     .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
-    .content { flex: 1; min-width: 0; padding: 1.5rem 2rem; overflow-y: auto; overscroll-behavior: contain; }
+    .content { flex: 1; min-width: 0; padding: clamp(1.25rem, 3vw, 2.5rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+    .drawer-close { display: none; }
 
     /* Mobile: the sidebar becomes an off-canvas drawer behind a hamburger. */
     .mobile-bar { display: none; }
@@ -186,7 +207,8 @@ import { Brand } from '../core/brand';
       .mobile-bar {
         display: flex; align-items: center; gap: 0.7rem;
         position: sticky; top: 0; z-index: 40;
-        padding: 0.55rem 0.9rem;
+        padding: max(0.65rem, env(safe-area-inset-top)) max(0.9rem, env(safe-area-inset-right)) 0.65rem max(0.9rem, env(safe-area-inset-left));
+        flex: none;
         background: linear-gradient(180deg, var(--side-bg), var(--side-bg-2));
         border-bottom: 1px solid var(--side-line);
         color: var(--side-ink-strong);
@@ -204,15 +226,19 @@ import { Brand } from '../core/brand';
       .sidebar {
         position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 60;
         width: min(80vw, 300px);
+        padding-top: max(1.25rem, env(safe-area-inset-top));
+        padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+        visibility: hidden;
         transform: translateX(-105%);
         transition: transform 0.22s ease;
         overflow-y: auto;
         box-shadow: var(--shadow-2);
       }
       :host-context(html[dir='rtl']) .sidebar { transform: translateX(105%); }
-      .sidebar.open { transform: translateX(0) !important; }
+      .sidebar.open { transform: translateX(0) !important; visibility: visible; }
+      .drawer-close { display: inline-flex; position: absolute; top: max(1rem, env(safe-area-inset-top)); inset-inline-end: 0.75rem; }
       nav a { padding: 0.7rem 0.85rem; } /* comfortable tap targets */
-      .content { padding: 1rem 0.9rem; }
+      .content { min-height: 0; padding: 1.25rem max(0.9rem, env(safe-area-inset-right)) 1.5rem max(0.9rem, env(safe-area-inset-left)); scrollbar-gutter: auto; }
     }
 
     /* Print sheets need the document to flow, not a clipped 100dvh scroller. */
@@ -232,6 +258,22 @@ export class ShellLayout {
 
   protected readonly subscription = signal<SubscriptionState | null>(null);
   protected readonly menuOpen = signal(false);
+  private menuTrigger: HTMLElement | null = null;
+
+  protected openMenu(): void {
+    this.menuTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.menuOpen.set(true);
+  }
+
+  protected closeMenu(): void {
+    if (!this.menuOpen()) return;
+    this.menuOpen.set(false);
+    this.menuTrigger?.focus();
+  }
+
+  protected onResize(): void {
+    if (window.innerWidth > 900) this.closeMenu();
+  }
 
   constructor() {
     // The banner concerns the center's subscription; platform admins have no center.

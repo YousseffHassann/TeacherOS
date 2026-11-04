@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CoursesApi } from '../../core/api.services';
@@ -6,7 +7,7 @@ import { TPipe } from '../../core/i18n';
 
 @Component({
   selector: 'app-course-list',
-  imports: [RouterLink, TPipe],
+  imports: [ResponsiveTable, RouterLink, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'courses.title' | t }}</h1>
@@ -15,7 +16,7 @@ import { TPipe } from '../../core/i18n';
 
     <div class="card">
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'courses.titleField' | t }}</th>

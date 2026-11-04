@@ -100,8 +100,9 @@ import { PasswordField } from '../../core/password-field';
   `,
   styles: `
     .login-wrap { min-height: 100dvh; display: grid; place-items: center; }
-    .login-card { width: min(440px, 92vw); display: flex; flex-direction: column; padding: 2rem 2.2rem 1.8rem; }
+    .login-card { width: min(440px, calc(100vw - 2rem)); display: flex; flex-direction: column; padding: clamp(1.25rem, 5vw, 2.2rem); }
     .name-row { display: flex; gap: 0.8rem; }
+    @media (max-width: 480px) { .name-row { flex-direction: column; gap: 0; } }
     .name-row .field { flex: 1; min-width: 0; }
     .name-row input { width: 100%; }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }

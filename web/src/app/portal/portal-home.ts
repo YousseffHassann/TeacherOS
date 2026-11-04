@@ -28,7 +28,7 @@ import { LiveNowStrip } from './live-now';
           @if (tagline(); as line) {
             <p class="tagline">{{ line }}</p>
           }
-          <h1 class="welcome">{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} 👋</h1>
+          <h1 class="welcome">{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} <span class="welcome-wave" aria-hidden="true">👋</span></h1>
         </div>
         @if (d.continueLesson; as c) {
           <a class="continue" [routerLink]="['/portal/lessons', c.id]">
@@ -125,7 +125,7 @@ import { LiveNowStrip } from './live-now';
     :host-context(html[lang='ar']) .ribbon { letter-spacing: 0; text-transform: none; }
     .bar { position: absolute; inset-inline: 0; bottom: 0; height: 5px; background: rgba(255, 255, 255, 0.35); }
     .fill { display: block; height: 100%; background: var(--brand); }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1rem; margin-top: 1.2rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 1rem; margin-top: 1.2rem; }
     a.stat { color: inherit; display: block; }
     a.stat:hover { border-color: var(--brand); }
     .stat-value { font-size: 2rem; font-weight: 750; }

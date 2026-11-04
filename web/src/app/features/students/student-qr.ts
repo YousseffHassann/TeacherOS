@@ -41,8 +41,8 @@ import { StudentQrCode } from '../../core/models';
   `,
   styles: `
     .qr-card { max-width: 420px; text-align: center; }
-    .qr-img { width: 260px; height: 260px; image-rendering: pixelated; margin: 0.5rem auto; display: block; }
-    .actions { display: flex; gap: 0.6rem; justify-content: center; margin-top: 0.5rem; }
+    .qr-img { width: min(260px, 100%); height: auto; aspect-ratio: 1; image-rendering: pixelated; margin: 0.5rem auto; display: block; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; margin-top: 0.5rem; }
     .period { font-size: 0.85rem; }
     .hint { font-size: 0.8rem; margin-top: 0.8rem; }
   `,

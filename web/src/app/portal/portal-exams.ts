@@ -363,7 +363,7 @@ export class PortalExamReviewPage {
     .text-answer { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; width: 100%; font-family: inherit;
                    background: var(--card); color: var(--ink); }
     .small { font-size: 0.85rem; margin: 0; }
-    .pin-rows { display: grid; gap: 0.4rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .pin-rows { display: grid; gap: 0.4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
     .pin-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem; border-radius: 10px; border: 2px solid transparent; }
     .pin-row.active { border-color: var(--brand-ring); }
     .pin-no { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--brand); color: var(--on-brand);

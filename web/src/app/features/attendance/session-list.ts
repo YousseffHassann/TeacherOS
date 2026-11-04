@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -8,7 +9,7 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
 
 @Component({
   selector: 'app-session-list',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'attendance.title' | t }}</h1>
@@ -33,7 +34,7 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
     <div class="card">
       <h3>{{ 'attendance.sessions' | t }}</h3>
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'attendance.date' | t }}</th>

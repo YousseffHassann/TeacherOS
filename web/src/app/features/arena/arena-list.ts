@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -11,7 +12,7 @@ import { Course, Group } from '../../core/models';
 
 @Component({
   selector: 'app-arena-list',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe],
   template: `
     <div class="page-head">
       <div>
@@ -61,7 +62,7 @@ import { Course, Group } from '../../core/models';
 
     <div class="card">
       @if (arenas(); as list) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'arena.gameTitle' | t }}</th>

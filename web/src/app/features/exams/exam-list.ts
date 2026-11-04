@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -7,7 +8,7 @@ import { ExamListItem, PagedResult } from '../../core/models';
 
 @Component({
   selector: 'app-exam-list',
-  imports: [RouterLink, DatePipe, TPipe],
+  imports: [ResponsiveTable, RouterLink, DatePipe, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'exams.title' | t }}</h1>
@@ -16,7 +17,7 @@ import { ExamListItem, PagedResult } from '../../core/models';
 
     <div class="card">
       @if (result(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'courses.titleField' | t }}</th>

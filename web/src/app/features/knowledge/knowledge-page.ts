@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
@@ -12,7 +13,7 @@ const PROCESSING = new Set(['Uploaded', 'Parsing', 'Chunking', 'Embedding']);
 
 @Component({
   selector: 'app-knowledge-page',
-  imports: [DatePipe, FormsModule, TPipe],
+  imports: [ResponsiveTable, DatePipe, FormsModule, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'knowledge.title' | t }}</h1>
@@ -50,7 +51,7 @@ const PROCESSING = new Set(['Uploaded', 'Parsing', 'Chunking', 'Embedding']);
       }
 
       @if (courseId()) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'knowledge.file' | t }}</th>

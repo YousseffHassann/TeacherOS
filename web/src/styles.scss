@@ -18,7 +18,7 @@
   --on-brand: #ffffff;
 
   /* surfaces */
-  --bg: #f4f6fb;                  /* page - a whisper of blue, not white */
+  --bg: #f3f5fa;                  /* page - a whisper of blue, not white */
   --bg-accent: none;
   --card: #ffffff;
   --raised: #f1f4f9;              /* table heads, wells, disabled chips */
@@ -28,7 +28,7 @@
   /* ink */
   --ink: #1a2333;
   --ink-soft: #526075;
-  --ink-faint: #7d8a9e;
+  --ink-faint: #65748a;
 
   /* semantic */
   --danger: #c23535;  --danger-bg: #fbe9e9;  --on-danger: #ffffff;
@@ -53,10 +53,10 @@
   --side-accent: #2757c7;
 
   /* elevation & shape */
-  --shadow-1: 0 1px 2px rgba(20, 30, 60, 0.05), 0 2px 8px rgba(20, 30, 60, 0.05);
+  --shadow-1: 0 2px 3px rgba(20, 30, 60, 0.02), 0 5px 20px rgba(20, 30, 60, 0.035);
   --shadow-2: 0 2px 6px rgba(20, 30, 60, 0.08), 0 12px 28px rgba(20, 30, 60, 0.10);
-  --radius: 14px;
-  --radius-sm: 9px;
+  --radius: 18px;
+  --radius-sm: 11px;
 
   color-scheme: light;
 }
@@ -111,6 +111,8 @@
 
 html {
   scrollbar-color: var(--line-strong) transparent;
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-block: 1rem;
 }
 
 body {
@@ -150,6 +152,19 @@ button {
   font-family: inherit;
 }
 
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button, a { touch-action: manipulation; }
+input, select, textarea { min-width: 0; max-width: 100%; font: inherit; accent-color: var(--brand); }
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select, textarea {
+  background-color: var(--card); color: var(--ink);
+}
+img, video, canvas { max-width: 100%; }
+app-root { display: block; min-height: 100dvh; }
+:where(main.content > router-outlet + *) { display: block; min-width: 0; }
+.field, .card { min-width: 0; }
+h1 { font-size: clamp(1.5rem, 1.2rem + 0.8vw, 2rem); line-height: 1.45; }
+h1, h2, h3, p { overflow-wrap: break-word; }
+
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -172,6 +187,8 @@ button {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   padding: 0.52rem 1rem;
+  min-height: 44px;
+  text-align: center;
   font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
@@ -212,6 +229,7 @@ button {
   }
 
   input, select, textarea {
+    &:not([type='checkbox']):not([type='radio']) { width: 100%; }
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
     padding: 0.55rem 0.75rem;
@@ -314,6 +332,71 @@ html[lang='ar'] .table th {
 
 .muted { color: var(--ink-soft); }
 
+.mobile-cell-label { display: none; }
+
+/* Portal motion is brief and task-focused. The reduced-motion rule below also
+   removes every delay, so content remains immediately available. */
+@keyframes portal-page-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes portal-item-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes portal-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes portal-wave {
+  0%, 60%, 100% { transform: rotate(0); }
+  10%, 30% { transform: rotate(18deg); }
+  20%, 40% { transform: rotate(-10deg); }
+}
+.pshell .content > router-outlet + * { animation: portal-page-in 220ms ease-out; }
+.pshell :is(.stats, .lesson-grid) > * {
+  animation: portal-item-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.pshell :is(.stats, .lesson-grid) > :nth-child(2) { animation-delay: 45ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(3) { animation-delay: 90ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(4) { animation-delay: 135ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(n + 5) { animation-delay: 180ms; }
+.pshell .bar .fill { transform-origin: left; animation: portal-progress 650ms ease-out; }
+html[dir='rtl'] .pshell .bar .fill { transform-origin: right; }
+.pshell .welcome-wave { display: inline-block; transform-origin: 75% 75%; animation: portal-wave 1.5s ease-in-out 350ms 2; }
+.pshell :is(a.stat, a.lesson, a.continue) { transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
+.pshell :is(a.stat, a.lesson, a.continue):active { transform: scale(0.985); }
+
+/* The same rows become cards: filters, links, selection and inline editing keep
+   their original controls and bindings. Desktop and print keep native tables. */
+@media screen and (max-width: 700px) {
+  table.table.responsive-table { display: block; width: 100%; overflow: visible; }
+  table.table.responsive-table > thead {
+    position: absolute; width: 1px; height: 1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  table.table.responsive-table > tbody { display: grid; gap: 0.85rem; }
+  table.table.responsive-table > tbody > tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem;
+    padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--card); min-width: 0;
+  }
+  table.table.responsive-table > tbody > tr > td {
+    display: block; width: auto; min-width: 0; max-width: 100%; padding: 0;
+    border: 0; white-space: normal; overflow-wrap: anywhere; text-align: start;
+  }
+  table.table.responsive-table .mobile-cell-label {
+    display: block; margin-bottom: 0.3rem; color: var(--ink-soft);
+    font-size: 0.74rem; font-weight: 500; line-height: 1.5;
+  }
+  html[dir='rtl'] table.table.responsive-table .mobile-cell-label { direction: rtl; text-align: right; }
+  table.table.responsive-table td.table-card-title { grid-column: 1 / -1; font-weight: 650; font-size: 1rem; }
+  table.table.responsive-table td.table-card-wide { grid-column: 1 / -1; }
+  table.table.responsive-table td.table-card-title > .mobile-cell-label { display: none; }
+  table.table.responsive-table td > :is(a, button) { min-height: 44px; max-width: 100%; white-space: normal; }
+  table.table.responsive-table td > :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { width: 100%; }
+  table.table.responsive-table :is(.actions, .row-actions, .status-cell) { flex-wrap: wrap; gap: 0.5rem; }
+  table.table.responsive-table td:is(.actions, .row-actions, .status-cell) { display: flex; }
+  table.table.responsive-table td:is(.actions, .row-actions, .status-cell) > .mobile-cell-label { flex-basis: 100%; }
+  table.table.responsive-table .thumb { width: 100%; max-width: 22rem; }
+  table.table.responsive-table .thumb-col > a { display: block; width: 100%; min-height: 0; }
+  table.table.responsive-table td[colspan] { grid-column: 1 / -1; }
+}
+
 /* icon-sized square button (theme toggle, bell, …) */
 .icon-btn {
   display: inline-flex;
@@ -348,7 +431,9 @@ html[lang='ar'] .table th {
 }
 
 .card { animation: rise-in 0.3s ease both; }
-.card:hover { box-shadow: var(--shadow-2); }
+@media (hover: hover) {
+  a.card:hover { box-shadow: var(--shadow-2); }
+}
 .alert { animation: rise-in 0.25s ease both; }
 .login-card { animation: pop-in 0.4s cubic-bezier(0.22, 0.9, 0.35, 1.1) both; }
 .backdrop { animation: fade-in 0.2s ease both; }
@@ -370,12 +455,12 @@ tr:hover .badge { transform: scale(1.06); }
 
 .table tbody tr { transition: background-color 0.12s ease, transform 0.12s ease; }
 
-/* Sidebar nav: slide the label toward the reading direction on hover. */
-.sidebar nav a { transition: background-color 0.12s ease, padding-inline-start 0.15s ease; }
-.sidebar nav a:hover { padding-inline-start: 1rem; }
+/* Navigation keeps a stable label position on hover. */
+.sidebar nav a { transition: background-color 0.12s ease; }
+.sidebar nav a:hover { background-color: var(--side-hover); }
 
 /* ---- Mobile ------------------------------------------------------------ */
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   /* Tables scroll inside themselves instead of stretching the page. */
   .table {
     display: block;
@@ -390,8 +475,8 @@ tr:hover .badge { transform: scale(1.06); }
   }
 
   /* Comfortable thumb targets. */
-  .btn { min-height: 42px; }
-  .icon-btn { width: 2.5rem; height: 2.5rem; }
+  .btn { min-height: 44px; }
+  .icon-btn { width: 2.75rem; height: 2.75rem; flex-shrink: 0; }
 
   .card { padding: 1rem; }
   h1 { font-size: 1.35rem; }
@@ -404,6 +489,31 @@ tr:hover .badge { transform: scale(1.06); }
     > div:last-child, .head-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .head-actions .btn { flex: 1; width: auto; }
   }
+}
+
+/* Shared small-screen behavior for list pages, filters and editors. Keep
+   horizontal scrolling local to data tables and tab strips. */
+@media (max-width: 600px) {
+  .page-head { gap: 0.75rem; margin-bottom: 1.25rem; }
+  .page-head h1 { margin-bottom: 0.25rem; }
+  .page-head .btn { flex: 1 1 8rem; }
+  .page-head > .btn { flex: none; }
+  .pager { flex-wrap: wrap; gap: 0.75rem; }
+  .pager > .muted { flex: 1 1 100%; text-align: center; order: -1; }
+  .pager .btn { flex: 1; }
+  .table th, .table td { padding: 0.75rem; }
+  .table td a { display: inline-flex; align-items: center; min-height: 44px; }
+  .field input:not([type='checkbox']):not([type='radio']), .field select { min-height: 48px; }
+  .modal-backdrop .modal, .overlay .modal { max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+  .login-wrap, .join-wrap {
+    padding: max(1.25rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  }
+}
+
+@media (max-width: 380px) {
+  .card { padding: 0.85rem; }
+  .page-head .head-actions { flex-direction: column; }
+  .page-head .head-actions .btn { flex-basis: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

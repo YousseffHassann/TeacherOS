@@ -205,7 +205,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // mirrors the backend's per-image cap
   `,
   styles: `
     .form-card {display: flex; flex-direction: column; gap: 0.75rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0 1rem; }
     .field { display: flex; flex-direction: column; gap: 0.3rem; }
     .field label { font-weight: 600; }
     .field input, .field select, .field textarea { width: 100%; }
