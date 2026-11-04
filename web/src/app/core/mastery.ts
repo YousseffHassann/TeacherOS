@@ -161,3 +161,46 @@ export class ParentReportsApi {
     return this.http.put<ParentReportSettings>(`${this.base}/parent-report-settings`, settings);
   }
 }
+
+// ---- Family portal: one child's progress ----------------------------------------
+
+export interface ChildPractice {
+  rounds: number;
+  correct: number;
+  questions: number;
+  lastRoundAtUtc: string | null;
+}
+
+export interface ChildUpcomingExam {
+  examId: string;
+  examTitle: string;
+  courseTitle: string;
+  availableFromUtc: string | null;
+  passPercent: number;
+  predictedPercent: number;
+  outlook: 'AtRisk' | 'Borderline' | 'OnTrack';
+  confidence: 'Low' | 'Medium' | 'High';
+  review: { topicId: string; topicName: string; score: number; pointsAtStake: number }[];
+}
+
+export interface ChildProgress {
+  studentId: string;
+  topicCount: number;
+  strong: TopicMastery[];
+  /** Trend measured over the last 30 days. */
+  improved: TopicMastery[];
+  needsPractice: TopicMastery[];
+  upcomingExams: ChildUpcomingExam[];
+  /** Rematch rounds over the last 7 days. */
+  practice: ChildPractice;
+  lastReportSentAtUtc: string | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ChildProgressApi {
+  private readonly http = inject(HttpClient);
+
+  get(studentId: string): Observable<ChildProgress> {
+    return this.http.get<ChildProgress>(`${environment.apiUrl}/mastery/children/${studentId}`);
+  }
+}

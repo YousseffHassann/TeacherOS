@@ -13,6 +13,10 @@ public sealed record ParentReportInput(
 
 public sealed record ComposedParentReport(string Title, string Message);
 
+/// <summary>The topics a family hears about: strongest, most improved, and weakest first.</summary>
+public sealed record ProgressHighlights(
+    IReadOnlyList<TopicMasteryDto> Strong, IReadOnlyList<TopicMasteryDto> Improved, IReadOnlyList<TopicMasteryDto> NeedsPractice);
+
 /// <summary>
 /// Writes the weekly progress report parents receive: strong topics, what improved this week,
 /// what needs practice, and the student's Rematch practice — a few short lines that read well
@@ -29,20 +33,24 @@ public static class ParentReportComposer
     public static bool HasNews(ParentReportInput input) =>
         input.RematchRounds > 0 || input.Topics.Any(t => t.LastEvidenceUtc >= input.NowUtc - Week);
 
+    /// <summary>The report's topic picks (also used by the parent portal, so both agree):
+    /// Solid/Mastered strongest first, topics whose trend rose at least <see cref="ImprovedBy"/>,
+    /// and Weak/Shaky weakest first — <paramref name="perGroup"/> of each.</summary>
+    public static ProgressHighlights Highlights(IEnumerable<TopicMasteryDto> topics, int perGroup = PerLine)
+    {
+        var list = topics.ToList();
+        return new ProgressHighlights(
+            list.Where(t => t.Level is MasteryLevel.Mastered or MasteryLevel.Solid)
+                .OrderByDescending(t => t.Score).ThenBy(t => t.TopicName).Take(perGroup).ToList(),
+            list.Where(t => t.Trend >= ImprovedBy)
+                .OrderByDescending(t => t.Trend).ThenBy(t => t.TopicName).Take(perGroup).ToList(),
+            list.Where(t => t.Level is MasteryLevel.Weak or MasteryLevel.Shaky)
+                .OrderBy(t => t.Score).ThenBy(t => t.TopicName).Take(perGroup).ToList());
+    }
+
     public static ComposedParentReport Compose(ParentReportInput input, bool arabic)
     {
-        var strong = input.Topics
-            .Where(t => t.Level is MasteryLevel.Mastered or MasteryLevel.Solid)
-            .OrderByDescending(t => t.Score).ThenBy(t => t.TopicName)
-            .Take(PerLine).ToList();
-        var improved = input.Topics
-            .Where(t => t.Trend >= ImprovedBy)
-            .OrderByDescending(t => t.Trend).ThenBy(t => t.TopicName)
-            .Take(PerLine).ToList();
-        var needs = input.Topics
-            .Where(t => t.Level is MasteryLevel.Weak or MasteryLevel.Shaky)
-            .OrderBy(t => t.Score).ThenBy(t => t.TopicName)
-            .Take(PerLine).ToList();
+        var (strong, improved, needs) = Highlights(input.Topics);
 
         var name = arabic && !string.IsNullOrWhiteSpace(input.StudentNameAr) ? input.StudentNameAr!.Trim() : input.StudentName;
         var center = arabic && !string.IsNullOrWhiteSpace(input.CenterNameAr) ? input.CenterNameAr!.Trim() : input.CenterName;
