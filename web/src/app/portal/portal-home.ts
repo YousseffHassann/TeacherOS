@@ -28,7 +28,7 @@ import { LiveNowStrip } from './live-now';
           @if (tagline(); as line) {
             <p class="tagline">{{ line }}</p>
           }
-          <h1 class="welcome">{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} 👋</h1>
+          <h1 class="welcome">{{ 'sportal.welcome' | t }}, {{ i18n.name(d.studentName, d.studentNameAr) }} <span class="welcome-wave" aria-hidden="true">👋</span></h1>
         </div>
         @if (d.continueLesson; as c) {
           <a class="continue" [routerLink]="['/portal/lessons', c.id]">

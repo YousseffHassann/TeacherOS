@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -18,7 +19,7 @@ const PASSWORD_RULES = [Validators.required, Validators.minLength(8)];
  *  temporary one and the assistant must change it on first sign-in. */
 @Component({
   selector: 'app-assistant-accounts',
-  imports: [ReactiveFormsModule, DatePipe, TPipe, PasswordField],
+  imports: [ResponsiveTable, ReactiveFormsModule, DatePipe, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ 'staff.title' | t }}</h1>
@@ -101,7 +102,7 @@ const PASSWORD_RULES = [Validators.required, Validators.minLength(8)];
           <p class="muted">{{ 'staff.empty' | t }}</p>
         } @else {
           <div class="table-scroll">
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'common.name' | t }}</th>

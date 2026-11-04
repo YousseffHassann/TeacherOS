@@ -16,7 +16,7 @@ import { NavIcon, NavIconName } from '../core/nav-icon';
         </a>
       }
       @if (hasMenu()) {
-        <button type="button" (click)="openMenu.emit()" [attr.aria-expanded]="menuOpen()" aria-controls="workspace-menu">
+        <button type="button" (click)="openMenu.emit()" [class.active]="menuOpen() || moreActive()" [attr.aria-expanded]="menuOpen()" [attr.aria-controls]="menuControls()">
           <app-nav-icon name="menu" /><span>{{ 'nav.more' | t }}</span>
         </button>
       }
@@ -38,7 +38,9 @@ import { NavIcon, NavIconName } from '../core/nav-icon';
         padding: 0.35rem 0.1rem; border-radius: 12px; background: transparent;
         color: var(--ink-soft); font: inherit; font-size: 0.68rem; font-weight: 600; cursor: pointer;
       }
-      a.active { background: var(--brand-soft); color: var(--brand); }
+      a.active, button.active { background: var(--brand-soft); color: var(--brand); }
+      a, button { transition: color 160ms ease, background-color 160ms ease, transform 160ms ease; }
+      a:active, button:active { transform: scale(0.95); }
       span { max-width: 100%; overflow-wrap: anywhere; text-align: center; line-height: 1.4; }
       .dock-count { position: absolute; top: 0; inset-inline-end: 15%; background: var(--danger); color: var(--on-danger); border-radius: 1rem; padding: 0.05rem 0.35rem; font-size: 0.6rem; }
     }
@@ -49,6 +51,8 @@ export class MobileNav {
   readonly items = input.required<MobileNavItem[]>();
   readonly hasMenu = input(false);
   readonly menuOpen = input(false);
+  readonly moreActive = input(false);
+  readonly menuControls = input('workspace-menu');
   readonly openMenu = output<void>();
 }
 

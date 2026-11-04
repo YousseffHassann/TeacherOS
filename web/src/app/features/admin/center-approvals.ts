@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
@@ -65,7 +66,7 @@ export class AdminTenantsApi {
 /** PlatformAdmin-only: approve or reject self-registered centers. */
 @Component({
   selector: 'app-center-approvals',
-  imports: [DatePipe, DecimalPipe, TPipe],
+  imports: [ResponsiveTable, DatePipe, DecimalPipe, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'adminCenters.title' | t }}</h1>
@@ -84,7 +85,7 @@ export class AdminTenantsApi {
         @if (list.length === 0) {
           <p class="muted">{{ 'adminCenters.empty' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr>
                 <th>{{ 'adminCenters.center' | t }}</th>

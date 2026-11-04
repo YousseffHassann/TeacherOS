@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,7 +24,7 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
 
 @Component({
   selector: 'app-question-bank-page',
-  imports: [FormsModule, RouterLink, TPipe],
+  imports: [ResponsiveTable, FormsModule, RouterLink, TPipe],
   template: `
     <div class="page-head">
       <h1>{{ 'qbank.title' | t }}</h1>
@@ -65,7 +66,7 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
         @if (r.items.length === 0) {
           <p class="muted">{{ 'qbank.empty' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead>
               <tr>
                 <th>{{ 'qbank.question' | t }}</th>

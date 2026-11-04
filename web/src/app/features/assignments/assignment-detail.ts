@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -19,7 +20,7 @@ interface GradingRow extends SubmissionRosterEntry {
 /** Teacher grading screen: full roster (missing students included) with inline grading. */
 @Component({
   selector: 'app-assignment-detail',
-  imports: [RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, MathText, AnswerPhotos],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, WhatsAppShareList, MathText, AnswerPhotos],
   template: `
     @if (assignment(); as a) {
       <div class="page-head">
@@ -49,7 +50,7 @@ interface GradingRow extends SubmissionRosterEntry {
 
       <div class="card">
         <h3>{{ 'assign.submissions' | t }}</h3>
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead>
             <tr>
               <th>{{ 'parents.student' | t }}</th>

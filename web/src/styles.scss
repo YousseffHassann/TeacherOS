@@ -332,6 +332,71 @@ html[lang='ar'] .table th {
 
 .muted { color: var(--ink-soft); }
 
+.mobile-cell-label { display: none; }
+
+/* Portal motion is brief and task-focused. The reduced-motion rule below also
+   removes every delay, so content remains immediately available. */
+@keyframes portal-page-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes portal-item-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes portal-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes portal-wave {
+  0%, 60%, 100% { transform: rotate(0); }
+  10%, 30% { transform: rotate(18deg); }
+  20%, 40% { transform: rotate(-10deg); }
+}
+.pshell .content > router-outlet + * { animation: portal-page-in 220ms ease-out; }
+.pshell :is(.stats, .lesson-grid) > * {
+  animation: portal-item-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.pshell :is(.stats, .lesson-grid) > :nth-child(2) { animation-delay: 45ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(3) { animation-delay: 90ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(4) { animation-delay: 135ms; }
+.pshell :is(.stats, .lesson-grid) > :nth-child(n + 5) { animation-delay: 180ms; }
+.pshell .bar .fill { transform-origin: left; animation: portal-progress 650ms ease-out; }
+html[dir='rtl'] .pshell .bar .fill { transform-origin: right; }
+.pshell .welcome-wave { display: inline-block; transform-origin: 75% 75%; animation: portal-wave 1.5s ease-in-out 350ms 2; }
+.pshell :is(a.stat, a.lesson, a.continue) { transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
+.pshell :is(a.stat, a.lesson, a.continue):active { transform: scale(0.985); }
+
+/* The same rows become cards: filters, links, selection and inline editing keep
+   their original controls and bindings. Desktop and print keep native tables. */
+@media screen and (max-width: 700px) {
+  table.table.responsive-table { display: block; width: 100%; overflow: visible; }
+  table.table.responsive-table > thead {
+    position: absolute; width: 1px; height: 1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  table.table.responsive-table > tbody { display: grid; gap: 0.85rem; }
+  table.table.responsive-table > tbody > tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem;
+    padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--card); min-width: 0;
+  }
+  table.table.responsive-table > tbody > tr > td {
+    display: block; width: auto; min-width: 0; max-width: 100%; padding: 0;
+    border: 0; white-space: normal; overflow-wrap: anywhere; text-align: start;
+  }
+  table.table.responsive-table .mobile-cell-label {
+    display: block; margin-bottom: 0.3rem; color: var(--ink-soft);
+    font-size: 0.74rem; font-weight: 500; line-height: 1.5;
+  }
+  html[dir='rtl'] table.table.responsive-table .mobile-cell-label { direction: rtl; text-align: right; }
+  table.table.responsive-table td.table-card-title { grid-column: 1 / -1; font-weight: 650; font-size: 1rem; }
+  table.table.responsive-table td.table-card-wide { grid-column: 1 / -1; }
+  table.table.responsive-table td.table-card-title > .mobile-cell-label { display: none; }
+  table.table.responsive-table td > :is(a, button) { min-height: 44px; max-width: 100%; white-space: normal; }
+  table.table.responsive-table td > :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { width: 100%; }
+  table.table.responsive-table :is(.actions, .row-actions, .status-cell) { flex-wrap: wrap; gap: 0.5rem; }
+  table.table.responsive-table td:is(.actions, .row-actions, .status-cell) { display: flex; }
+  table.table.responsive-table td:is(.actions, .row-actions, .status-cell) > .mobile-cell-label { flex-basis: 100%; }
+  table.table.responsive-table .thumb { width: 100%; max-width: 22rem; }
+  table.table.responsive-table .thumb-col > a { display: block; width: 100%; min-height: 0; }
+  table.table.responsive-table td[colspan] { grid-column: 1 / -1; }
+}
+
 /* icon-sized square button (theme toggle, bell, …) */
 .icon-btn {
   display: inline-flex;
@@ -395,7 +460,7 @@ tr:hover .badge { transform: scale(1.06); }
 .sidebar nav a:hover { background-color: var(--side-hover); }
 
 /* ---- Mobile ------------------------------------------------------------ */
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   /* Tables scroll inside themselves instead of stretching the page. */
   .table {
     display: block;

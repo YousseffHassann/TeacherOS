@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../core/responsive-table';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -13,7 +14,7 @@ import { PayerPayments } from '../core/models';
  */
 @Component({
   selector: 'app-portal-payments',
-  imports: [DatePipe, DecimalPipe, RouterLink, TPipe],
+  imports: [ResponsiveTable, DatePipe, DecimalPipe, RouterLink, TPipe],
   template: `
     @if (loading()) {
       <p class="muted">{{ 'common.loading' | t }}</p>
@@ -55,7 +56,7 @@ import { PayerPayments } from '../core/models';
         <div class="card">
           <h3>{{ 'opay.plans' | t }}</h3>
           <div class="table-wrap">
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'opay.plan' | t }}</th>
@@ -94,7 +95,7 @@ import { PayerPayments } from '../core/models';
           <p class="muted">{{ 'opay.noHistory' | t }}</p>
         } @else {
           <div class="table-wrap">
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'opay.date' | t }}</th>

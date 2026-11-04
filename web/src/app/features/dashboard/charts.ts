@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { I18n, TPipe } from '../../core/i18n';
 import { CourseEnrollment, MonthlyRevenuePoint, RevenuePoint } from '../../core/models';
@@ -294,7 +295,7 @@ interface DayColumn {
 
 @Component({
   selector: 'app-daily-revenue-chart',
-  imports: [TPipe],
+  imports: [ResponsiveTable, TPipe],
   template: `
     <div class="chart-head">
       <h3>{{ 'dash.dailyRevenue' | t }}</h3>
@@ -352,7 +353,7 @@ interface DayColumn {
       </div>
     } @else {
       <div class="chart-table">
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead><tr><th>{{ 'dash.date' | t }}</th><th>{{ 'dash.cash' | t }}</th><th>{{ 'dash.online' | t }}</th><th>{{ 'dash.total' | t }}</th></tr></thead>
           <tbody>
             @for (p of data(); track p.date) {
@@ -465,7 +466,7 @@ export class DailyRevenueChart {
 
 @Component({
   selector: 'app-monthly-revenue-chart',
-  imports: [TPipe],
+  imports: [ResponsiveTable, TPipe],
   template: `
     <div class="chart-head">
       <h3>{{ 'dash.monthlyRevenue' | t }}</h3>
@@ -536,7 +537,7 @@ export class DailyRevenueChart {
       </div>
     } @else {
       <div class="chart-table">
-        <table class="table">
+        <table appResponsiveTable class="table">
           <thead><tr><th>{{ 'dash.month' | t }}</th><th>{{ 'dash.cash' | t }}</th><th>{{ 'dash.online' | t }}</th><th>{{ 'dash.total' | t }}</th></tr></thead>
           <tbody>
             @for (p of points(); track p.key) {

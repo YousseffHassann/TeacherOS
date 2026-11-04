@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -21,7 +22,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
 
 @Component({
   selector: 'app-payments-page',
-  imports: [DatePipe, FormsModule, RouterLink, TPipe, WhatsAppShareList],
+  imports: [ResponsiveTable, DatePipe, FormsModule, RouterLink, TPipe, WhatsAppShareList],
   template: `
     <div class="page-head">
       <h1>{{ 'pay.title' | t }}</h1>
@@ -41,7 +42,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
           @if (list.length === 0) {
             <p class="muted">{{ 'pay.noOverdue' | t }}</p>
           } @else {
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead>
                 <tr>
                   <th>{{ 'pay.student' | t }}</th>
@@ -178,7 +179,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     <div class="card transactions">
       <h3>{{ 'pay.transactions' | t }}</h3>
       @if (transactions(); as r) {
-        <table class="table">
+        <table appResponsiveTable class="table">
           <tbody>
             @for (tx of r.items; track tx.id) {
               <tr>

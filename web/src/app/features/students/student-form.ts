@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, signal, effect } from '@angular/core';
@@ -40,7 +41,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
 
 @Component({
   selector: 'app-student-form',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, DatePipe, TPipe, PasswordField],
+  imports: [ResponsiveTable, ReactiveFormsModule, FormsModule, RouterLink, DatePipe, TPipe, PasswordField],
   template: `
     <div class="page-head">
       <h1>{{ (id() ? 'students.edit' : 'students.new') | t }}</h1>
@@ -175,7 +176,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
         @if (stagedParents().length === 0) {
           <p class="muted">{{ 'students.noParents' | t }}</p>
         } @else {
-          <table class="table">
+          <table appResponsiveTable class="table">
             <thead><tr><th>{{ 'common.name' | t }}</th><th>{{ 'students.relationship' | t }}</th><th></th></tr></thead>
             <tbody>
               @for (sp of stagedParents(); track $index) {
@@ -252,7 +253,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
           @if (parents.length === 0) {
             <p class="muted">{{ 'students.noParents' | t }}</p>
           } @else {
-            <table class="table">
+            <table appResponsiveTable class="table">
               <thead><tr><th>{{ 'common.name' | t }}</th><th>{{ 'common.phone' | t }}</th><th></th></tr></thead>
               <tbody>
                 @for (parent of parents; track parent.id) {

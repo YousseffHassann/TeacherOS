@@ -1,3 +1,4 @@
+import { ResponsiveTable } from '../core/responsive-table';
 import { Component, ElementRef, effect, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
@@ -117,7 +118,7 @@ export class FamilyShell {
 
 @Component({
   selector: 'app-family-home',
-  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard],
+  imports: [ResponsiveTable, DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard],
   template: `
     @if (data(); as d) {
       <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
@@ -174,7 +175,7 @@ export class FamilyShell {
 
           @if (child.latestGrades.length > 0) {
             <h3 class="grades-title">{{ 'fportal.latestGrades' | t }}</h3>
-            <table class="table">
+            <table appResponsiveTable class="table">
               <tbody>
                 @for (grade of child.latestGrades; track grade.sourceId) {
                   <tr>
