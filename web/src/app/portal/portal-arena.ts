@@ -127,7 +127,7 @@ import { I18n, TPipe } from '../core/i18n';
     .mini-stats div { display: flex; flex-direction: column; background: var(--raised); border-radius: var(--radius-sm); padding: 0.5rem 0.9rem; min-width: 6rem; }
     .mini-stats strong { font-size: 1.3rem; }
     .of { font-size: 0.85rem; color: var(--ink-soft); font-weight: 600; }
-    .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
+    .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr)); gap: 0.5rem; }
     .badge-tile { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.6rem 0.3rem; border-radius: var(--radius-sm); background: var(--raised); opacity: 0.4; filter: grayscale(1); text-align: center; position: relative; }
     .badge-tile.earned { opacity: 1; filter: none; background: var(--brand-soft); }
     .ico { font-size: 1.7rem; }

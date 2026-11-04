@@ -8,6 +8,8 @@ import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { NotificationUnread } from '../core/notification-unread';
 import { ThemeService } from '../core/theme';
+import { MobileAccount } from '../layout/mobile-account';
+import { MobileNav } from '../layout/mobile-nav';
 import { CenterIdentityBadge } from './center-identity-badge';
 
 /**
@@ -17,7 +19,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
  */
 @Component({
   selector: 'app-portal-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, CenterIdentityBadge],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, CenterIdentityBadge, MobileNav, MobileAccount],
   template: `
     <div class="pshell">
       <header class="topbar no-print">
@@ -49,6 +51,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
           }
           <a routerLink="/portal/settings" routerLinkActive="active">{{ 'nav.account' | t }}</a>
         </nav>
+        <app-mobile-account />
         <div class="user-area">
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
           <button class="lang theme" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
@@ -61,6 +64,12 @@ import { CenterIdentityBadge } from './center-identity-badge';
       <main class="content">
         <router-outlet />
       </main>
+      <app-mobile-nav [items]="[
+        { path: '/portal', label: 'sportal.home', icon: 'home', exact: true },
+        { path: '/portal/lessons', label: 'sportal.myLessons', icon: 'book' },
+        { path: '/portal/messages', label: 'nav.messages', icon: 'messages', count: chatUnread.count() },
+        { path: '/portal/settings', label: 'nav.account', icon: 'settings' }
+      ]" />
     </div>
   `,
   styles: `
@@ -87,9 +96,16 @@ import { CenterIdentityBadge } from './center-identity-badge';
     .lang { background: var(--side-hover); border: 0; color: var(--side-ink); border-radius: var(--radius-sm); padding: 0.35rem 0.7rem; cursor: pointer; font-weight: 600; }
     .lang:hover { background: var(--side-line); }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
-    .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
+    .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 1160px; min-width: 0; width: 100%; margin: 0 auto; }
     @media (max-width: 900px) {
-      .topbar { padding: 0.6rem 0.8rem; gap: 0.6rem; }
+      .topbar > .user-area { display: none; }
+      .pshell { height: 100dvh; min-height: 0; display: flex; flex-direction: column; }
+      .content { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem max(0.9rem, env(safe-area-inset-right)) 1.5rem max(0.9rem, env(safe-area-inset-left)); }
+      .topbar { flex: none; padding: max(0.65rem, env(safe-area-inset-top)) max(0.8rem, env(safe-area-inset-right)) 0.5rem max(0.8rem, env(safe-area-inset-left)); gap: 0.6rem; }
+      .logo { min-width: 0; flex: 1; }
+      .user-area { gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end; }
+      .user-area { flex-shrink: 0; }
+      @media (max-width: 480px) { .user-area { flex-basis: 100%; } }
       /* One swipeable row of links instead of a tall wrapped block. */
       nav {
         flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
@@ -99,6 +115,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
       .user-area { margin-inline-start: auto; }
       .user-name { display: none; }
     }
+    @media print { .pshell { height: auto; display: block; } .content { overflow: visible; } }
   `,
 })
 export class PortalShell {

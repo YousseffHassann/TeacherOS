@@ -77,7 +77,7 @@ import { TPipe } from '../../core/i18n';
   `,
   styles: `
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
     .subject-row { display: flex; gap: 0.5rem; }
     .subject-row select, .subject-row input { flex: 1; }
     .subject-add { background: var(--bg); border-radius: 8px; padding: 0.7rem; }

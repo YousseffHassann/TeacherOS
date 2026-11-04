@@ -90,7 +90,7 @@ import { ApiProblem, Course, Group } from '../../core/models';
   `,
   styles: `
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
     .schedule-heading, .session-fields { display: flex; align-items: center; gap: .75rem; }
     .schedule-heading { justify-content: space-between; }
     .session-row { display: grid; gap: .5rem; }

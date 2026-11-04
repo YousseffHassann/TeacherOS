@@ -431,7 +431,7 @@ const AR_NAME = /^[ء-ي][ء-يً-ْـ '-]*$/;
   `,
   styles: `
     .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
     .parents-card, .attendance-card, .portal-card, .payment-card { margin-top: 1rem; }
     .balance-due { color: var(--danger); }
     .sub-row { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }

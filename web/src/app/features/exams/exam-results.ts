@@ -197,7 +197,7 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
   `,
   styles: `
     .head-actions { display: flex; gap: 0.5rem; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 1rem; margin-bottom: 1rem; }
     .stat-value { font-size: 1.8rem; font-weight: 750; }
     .section { margin-bottom: 1rem; }
     .btn-small { padding: 0.25rem 0.7rem; font-size: 0.82rem; }

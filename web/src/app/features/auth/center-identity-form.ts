@@ -150,7 +150,7 @@ const DEFAULT_ACCENT = '#2757c7';
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
       gap: 0 1rem;
     }
     .color-row {

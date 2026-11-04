@@ -315,7 +315,7 @@ type AiTab = 'exam' | 'homework' | 'summary' | 'parent' | 'history';
     }
     .tab.active { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 1rem; }
     .field input, .field select, .field textarea { width: 100%; }
     textarea { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; font-family: inherit; width: 100%; }
     .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }

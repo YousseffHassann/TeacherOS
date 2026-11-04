@@ -96,7 +96,10 @@ export class DialogService {
       color: var(--ink);
       box-shadow: var(--shadow-2);
       padding: 1.4rem 1.5rem;
-      width: min(26rem, calc(100vw - 2.5rem));
+      width: min(26rem, calc(100vw - 2rem));
+      max-height: calc(100dvh - 2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       animation: dialog-pop 0.28s cubic-bezier(0.22, 0.9, 0.35, 1.1) both;
     }
     .app-dialog::backdrop {
@@ -125,7 +128,7 @@ export class DialogService {
     .dialog-text p { margin: 0; color: var(--ink-soft); line-height: 1.5; overflow-wrap: break-word; }
 
     .dialog-actions {
-      display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.25rem;
+      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem; margin-top: 1.25rem;
     }
 
     /* The global reduced-motion override cannot reach ::backdrop — kill both here. */

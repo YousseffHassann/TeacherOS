@@ -63,7 +63,7 @@ import { TPipe } from '../../core/i18n';
   `,
   styles: `
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }
   `,
 })
 export class GroupFormPage {

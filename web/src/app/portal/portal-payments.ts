@@ -125,7 +125,7 @@ import { PayerPayments } from '../core/models';
     .who { margin-top: -0.4rem; }
     .summary { margin-bottom: 1rem; }
     .summary-row { display: flex; align-items: center; gap: 0.8rem; }
-    .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.8rem; margin: 1rem 0; }
+    .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 0.8rem; margin: 1rem 0; }
     .total { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.7rem 0.9rem; }
     .total-value { font-size: 1.6rem; font-weight: 750; }
     .total-value.due, td.due { color: var(--warn); font-weight: 700; }

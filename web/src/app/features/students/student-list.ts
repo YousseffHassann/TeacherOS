@@ -28,6 +28,26 @@ import { PagedResult, StudentListItem } from '../../core/models';
       />
 
       @if (result(); as r) {
+        <ul class="student-cards">
+          @for (student of r.items; track student.id) {
+            <li>
+              <div class="student-card-head">
+                <span class="student-avatar" aria-hidden="true">{{ i18n.name(student.fullName, student.fullNameAr).slice(0, 1) }}</span>
+                <div class="student-summary">
+                  <a class="student-name" [routerLink]="['/students', student.id, 'edit']">{{ i18n.name(student.fullName, student.fullNameAr) }}</a>
+                  <span class="muted">{{ student.gradeLevel | gradeLevel }} · {{ student.phoneNumber ?? '—' }}</span>
+                </div>
+                <span class="badge" [class.badge-ok]="student.isActive" [class.badge-off]="!student.isActive">{{ (student.isActive ? 'common.active' : 'common.inactive') | t }}</span>
+              </div>
+              <div class="student-links">
+                <a [routerLink]="['/students', student.id, 'videos']">{{ 'students.videos' | t }}</a>
+                @if (!student.isOnlineOnly) { <a [routerLink]="['/students', student.id, 'qr']">{{ 'students.qrPass' | t }}</a> }
+                @if (student.isOnlineOnly) { <span class="badge badge-online">{{ 'students.onlineBadge' | t }}</span> }
+                <a [routerLink]="['/students', student.id, 'edit']">{{ 'common.edit' | t }}</a>
+              </div>
+            </li>
+          } @empty { <li class="muted">{{ 'students.empty' | t }}</li> }
+        </ul>
         <table class="table">
           <thead>
             <tr>
@@ -84,6 +104,18 @@ import { PagedResult, StudentListItem } from '../../core/models';
     </div>
   `,
   styles: `
+    .student-cards { display: none; list-style: none; padding: 0; margin: 0; }
+    @media (max-width: 600px) {
+      .table { display: none; }
+      .student-cards { display: grid; gap: 0.8rem; }
+      .student-cards li { border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+      .student-card-head { padding: 0.8rem; display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+      .student-avatar { flex: none; width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+      .student-summary { flex: 1; min-width: 0; display: grid; font-size: 0.8rem; }
+      .student-name { display: flex; align-items: center; min-height: 44px; font-size: 0.95rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+      .student-links { display: flex; align-items: center; justify-content: space-around; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem 0.5rem; background: var(--raised); border-top: 1px solid var(--line); }
+      .student-links a { min-height: 44px; display: inline-flex; align-items: center; padding-inline: 0.5rem; font-size: 0.8rem; font-weight: 600; }
+    }
     .search { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
     .badge-online { background: var(--brand-soft); color: var(--brand); margin-inline-start: 0.35rem; }
     .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }

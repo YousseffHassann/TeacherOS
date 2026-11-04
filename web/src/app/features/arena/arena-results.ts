@@ -83,7 +83,7 @@ import { MathText } from '../science/math-text';
     }
   `,
   styles: `
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
     .stat .v { font-size: 2rem; font-weight: 800; }
     .stat .v.small { font-size: 1.05rem; }
     .stat .v.ok { color: var(--ok); }
