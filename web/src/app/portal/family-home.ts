@@ -12,6 +12,7 @@ import { I18n, TPipe } from '../core/i18n';
 import { ParentDashboard } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
 import { ArenaChildCard } from './arena-child-card';
+import { MasteryChildCard } from './mastery-child-card';
 import { ThemeService } from '../core/theme';
 import { MobileAccount } from '../layout/mobile-account';
 import { MobileNav } from '../layout/mobile-nav';
@@ -118,7 +119,7 @@ export class FamilyShell {
 
 @Component({
   selector: 'app-family-home',
-  imports: [ResponsiveTable, DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard],
+  imports: [ResponsiveTable, DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard, MasteryChildCard],
   template: `
     @if (data(); as d) {
       <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
@@ -160,6 +161,7 @@ export class FamilyShell {
             </div>
           </div>
 
+          <app-mastery-child-card [studentId]="child.studentId" />
           <app-arena-child-card [studentId]="child.studentId" />
 
           <div class="pay-links">
