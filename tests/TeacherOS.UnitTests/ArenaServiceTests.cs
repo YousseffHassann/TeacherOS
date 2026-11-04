@@ -106,7 +106,7 @@ public class ArenaServiceTests : IDisposable
     private ArenaService Service() => new(
         _db.Repo<Domain.Arena.Arena>(), _db.Repo<ArenaQuestion>(), _db.Repo<ArenaPlayer>(), _db.Repo<ArenaAnswer>(),
         _db.Repo<StudentXpEvent>(), _db.Repo<Course>(), _db.Repo<Group>(), _db.Repo<GroupStudent>(), _db.Repo<Student>(),
-        _db.Repo<Exam>(), _db.Repo<Question>(), _ai, _notifications, _realtime, _db.UnitOfWork, _currentUser, _clock,
+        _db.Repo<Exam>(), _db.Repo<Question>(), new TeacherOS.Application.Mastery.TopicService(_db.Repo<Topic>(), _db.Repo<Course>()), _ai, _notifications, _realtime, _db.UnitOfWork, _currentUser, _clock,
         new CreateArenaRequestValidator(), new UpdateArenaRequestValidator(),
         new ReplaceArenaQuestionsRequestValidator(), new GenerateArenaQuestionsRequestValidator());
 

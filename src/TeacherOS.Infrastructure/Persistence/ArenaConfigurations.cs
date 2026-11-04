@@ -31,6 +31,7 @@ public class ArenaQuestionConfiguration : IEntityTypeConfiguration<ArenaQuestion
         b.Property(x => x.Explanation).HasMaxLength(1000);
         b.Property(x => x.QuestionType).HasConversion<string>().HasMaxLength(20);
         b.HasIndex(x => new { x.ArenaId, x.SortOrder });
+        b.HasOne(x => x.Topic).WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Options).WithOne(o => o.Question).HasForeignKey(o => o.ArenaQuestionId).OnDelete(DeleteBehavior.Cascade);
     }
 }

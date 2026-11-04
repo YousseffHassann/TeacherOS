@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { QuestionTopicItem } from './mastery';
 import {
   Arena,
   ArenaAnswerAck,
@@ -47,6 +48,11 @@ export class ArenaApi {
 
   importFromBank(id: string, questionIds: string[]): Observable<Arena> {
     return this.http.post<Arena>(`${this.base}/${id}/questions/from-bank`, { questionIds });
+  }
+
+  /** Retags questions with mastery-map topics, in any game state. */
+  setQuestionTopics(id: string, items: QuestionTopicItem[]): Observable<Arena> {
+    return this.http.put<Arena>(`${this.base}/${id}/question-topics`, { items });
   }
 
   generate(id: string, payload: { topic: string; questionCount: number; difficulty: string; language: string }): Observable<Arena> {

@@ -32,6 +32,7 @@ public class ExamServiceTests : IDisposable
             _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
             _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
             _db.Repo<Question>(),
+            new TeacherOS.Application.Mastery.TopicService(_db.Repo<Topic>(), _db.Repo<Course>()),
             new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), _storage),
             _storage, new FakeStreamTokenService(),
             _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },

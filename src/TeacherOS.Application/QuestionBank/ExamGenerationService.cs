@@ -69,7 +69,8 @@ public sealed class ExamGenerationService(
 
         var payloads = selected
             .OrderBy(_ => Random.Shared.Next()) // shuffle the exam order
-            .Select(ToPayload)
+            // The bank topic carries over, so the exam feeds the mastery map from day one.
+            .Select(q => ToPayload(q) with { TopicId = q.TopicId })
             .ToList();
 
         var examPayload = new ExamPayload(

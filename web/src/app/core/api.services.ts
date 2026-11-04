@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { QuestionTopicItem } from './mastery';
 import {
   AiGradingResult,
   AiHistoryItem,
@@ -585,6 +586,9 @@ export interface AssignmentPayload {
   dueDateUtc: string | null;
   maxScore: number;
   status: AssessmentStatus;
+  /** The mastery-map topic the whole score counts toward (see ExamQuestionPayload). */
+  topicId?: string | null;
+  topicName?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -628,6 +632,9 @@ export interface ExamQuestionPayload {
   /** Figures to snapshot onto the question: existing exam image ids (echoed on edit) or bank image ids. */
   imageIds?: string[];
   typedLabels?: boolean;
+  /** The mastery-map topic: a known id, or a name found or created under the course's subject. */
+  topicId?: string | null;
+  topicName?: string | null;
 }
 
 export interface ExamPayload {
@@ -708,6 +715,11 @@ export class ExamsApi {
       `${this.base}/${examId}/questions/${questionId}/model-answer`,
       { modelAnswer },
     );
+  }
+
+  /** Retags questions with mastery-map topics — allowed even after attempts exist. */
+  setQuestionTopics(examId: string, items: QuestionTopicItem[]): Observable<Exam> {
+    return this.http.put<Exam>(`${this.base}/${examId}/question-topics`, { items });
   }
 
   /** AI-grades every pending essay answer of the exam (teacher scores are never touched). */

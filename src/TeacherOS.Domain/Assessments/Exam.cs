@@ -1,6 +1,7 @@
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
 using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Assessments;
@@ -114,12 +115,19 @@ public class ExamQuestion : BaseEntity
     /// <summary>Labeling only: students type each pin's name instead of picking it from the
     /// word bank (typed names are matched leniently — see <c>AnswerMatcher</c>).</summary>
     public bool TypedLabels { get; set; }
+    /// <summary>
+    /// The curriculum topic this question tests; the mastery map credits its score there.
+    /// Unlike the rest of the question it may change after students have answered: students
+    /// never see it, so retagging only changes how their answers are counted.
+    /// </summary>
+    public Guid? TopicId { get; set; }
 
     /// <summary>An essay question the AI can grade: it carries a model answer to grade against.</summary>
     public bool HasModelAnswer =>
         QuestionType == QuestionType.Essay && !string.IsNullOrWhiteSpace(CorrectAnswer);
 
     public Exam? Exam { get; set; }
+    public Topic? Topic { get; set; }
     public ICollection<ExamOption> Options { get; set; } = new List<ExamOption>();
     public ICollection<ExamQuestionImage> Images { get; set; } = new List<ExamQuestionImage>();
 }

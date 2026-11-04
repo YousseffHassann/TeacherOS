@@ -1,11 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { ExamsApi, StudentPortalApi, mediaUrl } from '../core/api.services';
 import { DialogService } from '../core/dialog';
+import { ForecastApi, MyExamForecast } from '../core/forecast';
 import { I18n, TPipe } from '../core/i18n';
 import {
   AnswerPhoto, ApiProblem, Attempt, AttemptResult, AttemptReview, MyExam, QuestionType, SubmitAnswer, TakeOption,
@@ -27,7 +28,7 @@ const NO_PHOTOS: AnswerPhoto[] = [];
 
 @Component({
   selector: 'app-portal-exams',
-  imports: [DatePipe, RouterLink, TPipe],
+  imports: [DatePipe, DecimalPipe, RouterLink, TPipe],
   template: `
     <h1>{{ 'sportal.myExams' | t }}</h1>
 
@@ -44,6 +45,15 @@ const NO_PHOTOS: AnswerPhoto[] = [];
             @if (exam.lessonTitle) {
               <p class="muted small">
                 🔗 {{ exam.lessonTitle }} · {{ 'sportal.passMark' | t }}: {{ exam.passPercent }}%
+              </p>
+            }
+            @if (exam.myStatus === 'NotStarted' && forecasts()[exam.id]; as fc) {
+              <p class="forecast {{ fc.outlook }}">
+                🔮 {{ 'forecast.yours' | t }} ~{{ fc.predictedPercent | number: '1.0-0' }}% · {{ 'forecast.student.' + fc.outlook | t }}
+                @if (fc.review.length) {
+                  <br /><span class="muted">{{ 'forecast.reviewFirst' | t }}: {{ reviewNames(fc) }}</span>
+                  · <a routerLink="/portal/rematch">{{ 'forecast.practise' | t }}</a>
+                }
               </p>
             }
           </div>
@@ -109,14 +119,29 @@ const NO_PHOTOS: AnswerPhoto[] = [];
     .small { font-size: 0.85rem; margin: 0.2rem 0 0; }
     .e-side { display: flex; align-items: center; gap: 0.7rem; }
     .score { font-weight: 750; color: var(--brand); font-size: 1.1rem; }
+    .forecast { margin: 0.45rem 0 0; font-size: 0.88rem; padding: 0.4rem 0.65rem; border-radius: 8px; background: var(--raised); }
+    .forecast.OnTrack { background: var(--ok-bg); }
+    .forecast.Borderline { background: var(--warn-bg); }
+    .forecast.AtRisk { background: var(--danger-bg); }
   `,
 })
 export class PortalExamsPage {
   private readonly api = inject(StudentPortalApi);
+  private readonly forecastApi = inject(ForecastApi);
   protected readonly exams = signal<MyExam[] | null>(null);
+  /** Forecasts for the exams still ahead, by exam id. */
+  protected readonly forecasts = signal<Record<string, MyExamForecast>>({});
 
   constructor() {
     this.api.exams().subscribe((list) => this.exams.set(list));
+    this.forecastApi.mine().subscribe({
+      next: (list) => this.forecasts.set(Object.fromEntries(list.map((f) => [f.examId, f]))),
+      error: () => this.forecasts.set({}),
+    });
+  }
+
+  protected reviewNames(forecast: MyExamForecast): string {
+    return forecast.review.map((r) => r.topicName).join(', ');
   }
 }
 

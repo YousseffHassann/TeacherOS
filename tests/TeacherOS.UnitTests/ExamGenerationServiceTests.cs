@@ -31,6 +31,7 @@ public class ExamGenerationServiceTests : IDisposable
             _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
             _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<ExamAttempt>(),
             _db.Repo<Question>(),
+            new TeacherOS.Application.Mastery.TopicService(_db.Repo<Topic>(), _db.Repo<Course>()),
             new QuestionImageFileCleaner(_db.Repo<QuestionImage>(), _db.Repo<ExamQuestionImage>(), storage),
             storage, new FakeStreamTokenService(),
             _db.UnitOfWork, currentUser, new ExamPayloadValidator(), new FakeClock(), Options.Create(new AppOptions()));

@@ -155,6 +155,15 @@ public sealed class FakeNotificationService : TeacherOS.Application.Notification
         return Task.CompletedTask;
     }
 
+    public List<(Guid StudentId, string Title, string Message)> ProgressReports { get; } = [];
+    /// <summary>What SendProgressReportAsync reports as reached, per call.</summary>
+    public int ProgressReportReach { get; set; } = 1;
+    public Task<int> SendProgressReportAsync(Guid studentId, string title, string message, CancellationToken ct = default)
+    {
+        ProgressReports.Add((studentId, title, message));
+        return Task.FromResult(ProgressReportReach);
+    }
+
     public List<(Guid StudentId, string ArenaTitle, int Rank, int Players, int Xp)> ArenaResults { get; } = [];
     public Task NotifyArenaResultAsync(Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default)
     {

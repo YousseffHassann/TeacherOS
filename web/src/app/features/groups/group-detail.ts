@@ -24,7 +24,8 @@ import { I18n, TPipe } from '../../core/i18n';
           </p>
         </div>
         <div class="head-actions">
-          <a class="btn" [routerLink]="['/groups', g.id, 'wheel']">{{ 'wheel.open' | t }}</a>
+          <a class="btn" [routerLink]="['/groups', g.id, 'mastery']">{{ 'mastery.open' | t }}</a>
+          <a class="btn btn-outline" [routerLink]="['/groups', g.id, 'wheel']">{{ 'wheel.open' | t }}</a>
           <a class="btn btn-outline" [routerLink]="['/groups', g.id, 'edit']">{{ 'groups.editGroup' | t }}</a>
           <a class="btn btn-outline" routerLink="/groups">{{ 'common.back' | t }}</a>
         </div>
@@ -107,7 +108,7 @@ import { I18n, TPipe } from '../../core/i18n';
     }
   `,
   styles: `
-    .head-actions { display: flex; gap: 0.5rem; }
+    .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .enroll-card { margin-bottom: 1rem; }
     .picker-search {
       width: 100%; box-sizing: border-box; margin: 0.4rem 0 0.5rem;
