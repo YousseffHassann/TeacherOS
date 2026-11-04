@@ -55,7 +55,7 @@ import { PasswordField } from '../../core/password-field';
   `,
   styles: `
     .login-wrap { min-height: 100dvh; display: grid; place-items: center; }
-    .login-card { width: min(400px, 92vw); display: flex; flex-direction: column; padding: 2rem 2.2rem 1.8rem; }
+    .login-card { width: min(400px, calc(100vw - 2rem)); display: flex; flex-direction: column; padding: clamp(1.25rem, 5vw, 2.2rem); }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; text-align: center; }
     .back-link { margin-top: 1rem; text-align: center; font-size: 0.85rem; }
     small { display: block; margin-top: 0.3rem; }

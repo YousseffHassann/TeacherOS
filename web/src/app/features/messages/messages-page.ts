@@ -125,7 +125,7 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
       padding: 0.5rem 0.6rem; border-radius: 8px; cursor: pointer; color: var(--ink); font-size: 0.92rem;
     }
     .picker-row:hover { background: var(--bg); }
-    .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 1fr) 2.2fr; gap: 1rem; }
+    .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(min(100%, 260px), 1fr) 2.2fr; gap: 1rem; }
     .list-pane { min-height: 0; overflow-y: auto; padding: 0.4rem; }
     .thread-pane { min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
     .conv {
@@ -165,7 +165,7 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
     .select-prompt span { font-size: 2.6rem; }
     .empty { padding: 0.8rem; }
     @media (max-width: 900px) {
-      :host { min-height: 26rem; }
+      :host { min-height: 0; }
       .split { grid-template-columns: 1fr; }
       .split.thread-open .list-pane, .split:not(.thread-open) .thread-pane { display: none; }
       .back { display: grid; place-items: center; }

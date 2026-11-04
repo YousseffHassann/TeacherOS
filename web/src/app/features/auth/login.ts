@@ -53,14 +53,18 @@ import { ThemeService } from '../../core/theme';
     </div>
   `,
   styles: `
-    .login-wrap { min-height: 100dvh; display: grid; place-items: center; }
+    .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: max(2rem, env(safe-area-inset-top)) 1rem max(2rem, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 15% 10%, var(--brand-soft), transparent 55%), radial-gradient(ellipse at 85% 90%, var(--brand-soft), transparent 50%); }
     .login-card {
-      width: min(400px, 92vw);
+      width: min(440px, 100%);
       display: flex; flex-direction: column;
-      padding: 2rem 2.2rem 1.8rem;
+      padding: clamp(1.25rem, 5vw, 2.5rem);
       box-shadow: var(--shadow-2);
-      border-top: 3px solid var(--brand);
+      border-top: 4px solid var(--brand);
     }
+    .field { margin-bottom: 1.15rem; }
+    .field input { min-height: 48px; }
+    .lang { min-height: 44px; }
+    .forgot-link { min-height: 32px; display: grid; place-items: center; }
     .brand-head { margin: 0.3rem 0 0.35rem; color: var(--ink); }
     .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
     .forgot-link { margin-top: 0.7rem; text-align: center; font-size: 0.85rem; }

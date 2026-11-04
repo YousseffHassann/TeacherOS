@@ -181,13 +181,13 @@ const parentDetailsValidator: ValidatorFn = (form) => {
   `,
   styles: `
     .join-wrap { min-height: 100dvh; display: grid; place-items: center; padding-block: 1.5rem; }
-    .join-card { width: min(460px, 92vw); display: flex; flex-direction: column; padding: 2rem 2.2rem 1.8rem; }
+    .join-card { width: min(460px, calc(100vw - 2rem)); display: flex; flex-direction: column; padding: clamp(1.25rem, 5vw, 2.2rem); }
     .name-row { display: flex; gap: 0.8rem; }
     .name-row .field { flex: 1; min-width: 0; }
     .name-row input { width: 100%; }
     .parent-details { min-width: 0; margin: 0 0 1rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
     .parent-details legend { padding-inline: 0.35rem; font-weight: 600; }
-    @media (max-width: 480px) { .parent-details .name-row { flex-direction: column; gap: 0; } }
+    @media (max-width: 480px) { .name-row { flex-direction: column; gap: 0; } }
     .preset { margin-top: -0.4rem; }
     .online-note {
       border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.55rem 0.8rem;

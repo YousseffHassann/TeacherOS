@@ -197,7 +197,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     </div>
   `,
   styles: `
-    .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+    .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1rem; }
     .balance { color: var(--danger); font-weight: 700; }
     .row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .row .field { flex: 1; min-width: 120px; }

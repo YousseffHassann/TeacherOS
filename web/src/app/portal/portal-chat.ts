@@ -27,8 +27,9 @@ import { ApiProblem, Conversation } from '../core/models';
     .chat-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100dvh - 12rem); min-height: 22rem; }
     .notice { margin: 1rem; }
     @media (max-width: 900px) {
+      :host { display: flex; flex-direction: column; height: 100%; min-height: 0; }
       h1 { font-size: 1.25rem; margin-bottom: 0.6rem; }
-      .chat-card { height: calc(100dvh - 15rem); }
+      .chat-card { flex: 1; min-height: 0; height: auto; }
     }
   `,
 })

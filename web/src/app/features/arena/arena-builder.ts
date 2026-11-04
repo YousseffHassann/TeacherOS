@@ -201,7 +201,7 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
     .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .go { background: linear-gradient(135deg, var(--ok), #0e6b3c); color: #fff; }
     .settings { margin-bottom: 1rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0.8rem; }
     .sources { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
     .src { border: 1px dashed var(--line-strong); background: var(--card); color: var(--ink); border-radius: 999px; padding: 0.45rem 0.9rem; cursor: pointer; font: inherit; font-weight: 600; }
     .src:hover, .src.active { border-style: solid; border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }

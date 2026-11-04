@@ -374,7 +374,7 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
   `,
   styles: `
      
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 1rem; }
     .field textarea, .field input, .field select { width: 100%; }
     .questions-head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 0.7rem; }
     .question-card { margin-bottom: 0.8rem; display: grid; gap: 0.6rem; }

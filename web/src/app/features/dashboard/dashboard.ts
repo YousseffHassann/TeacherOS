@@ -5,14 +5,21 @@ import { DashboardApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { TeacherDashboard, TeacherStatistics } from '../../core/models';
 import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile } from './charts';
+import { NavIcon } from '../../core/nav-icon';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, DatePipe, TPipe, StatTile, DailyRevenueChart, MonthlyRevenueChart, CourseEnrollmentChart],
+  imports: [RouterLink, DatePipe, TPipe, StatTile, DailyRevenueChart, MonthlyRevenueChart, CourseEnrollmentChart, NavIcon],
   template: `
-    <div class="page-head">
-      <h1>{{ 'dash.title' | t }}</h1>
+    <div class="page-head dashboard-head">
+      <div><h1>{{ 'dash.title' | t }}</h1><p class="page-intro">{{ 'dash.intro' | t }}</p></div>
       <a class="btn" routerLink="/students/new">{{ 'dash.addStudent' | t }}</a>
+    </div>
+
+    <div class="quick-actions">
+      <a routerLink="/checkin"><span class="quick-icon"><app-nav-icon name="students" /></span>{{ 'nav.checkin' | t }}<span class="quick-arrow" aria-hidden="true">↗</span></a>
+      <a routerLink="/lessons/new"><span class="quick-icon"><app-nav-icon name="book" /></span>{{ 'lessons.add' | t }}<span class="quick-arrow" aria-hidden="true">↗</span></a>
+      <a routerLink="/messages"><span class="quick-icon"><app-nav-icon name="messages" /></span>{{ 'nav.messages' | t }}<span class="quick-arrow" aria-hidden="true">↗</span></a>
     </div>
 
     <div class="stats">
@@ -77,13 +84,31 @@ import { CourseEnrollmentChart, DailyRevenueChart, MonthlyRevenueChart, StatTile
     }
   `,
   styles: `
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
-    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+    .dashboard-head { padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: var(--radius); background: radial-gradient(ellipse at top right, var(--brand-soft), transparent 70%), var(--card); margin-bottom: 1rem; }
+    .dashboard-head h1 { color: var(--ink); }
+    .quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+    .quick-actions a { display: flex; align-items: center; gap: 0.65rem; min-width: 0; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font-size: 0.9rem; font-weight: 600; }
+    .quick-actions a:hover { border-color: var(--brand); color: var(--brand); }
+    .quick-icon { display: grid; place-items: center; padding: 0.45rem; border-radius: 10px; background: var(--brand-soft); color: var(--brand); }
+    .quick-arrow { margin-inline-start: auto; color: var(--ink-soft); }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
     .charts .span2 { grid-column: 1 / -1; }
     .charts .card { animation-delay: 0.12s; }
+    .page-intro { margin: 0; color: var(--ink-soft); }
+    .subscription-card { border-inline-start: 3px solid var(--brand); }
     .subscription-card h3 { margin-bottom: 0.6rem; }
     @media (max-width: 900px) {
       .charts { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+    }
+    @media (min-width: 901px) and (max-width: 1200px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .quick-actions { gap: 0.5rem; }
+      .quick-actions a { flex-direction: column; padding: 0.75rem 0.3rem; gap: 0.4rem; text-align: center; font-size: 0.75rem; }
+      .quick-arrow { display: none; }
     }
   `,
 })

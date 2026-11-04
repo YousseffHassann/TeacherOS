@@ -8,6 +8,15 @@ const EN: Record<string, string> = {
   'app.name': 'Muthabr',
   'app.nameAlt': 'مثابر',
   // nav
+  'nav.primary': 'Primary navigation',
+  'nav.workspace': 'WORKSPACE',
+  'nav.teaching': 'TEACHING',
+  'nav.management': 'MANAGEMENT',
+  'nav.connect': 'CONNECT & CREATE',
+  'nav.menu': 'Workspace menu',
+  'nav.more': 'More',
+  'nav.closeMenu': 'Close menu',
+  'dash.intro': 'Your teaching day, at a glance.',
   'nav.dashboard': 'Dashboard',
   'nav.students': 'Students',
   'nav.parents': 'Parents',
@@ -1554,6 +1563,15 @@ const EN: Record<string, string> = {
 };
 
 const AR: Record<string, string> = {
+  'nav.primary': 'التنقل الرئيسي',
+  'nav.workspace': 'مساحة العمل',
+  'nav.teaching': 'التدريس',
+  'nav.management': 'الإدارة',
+  'nav.connect': 'التواصل والإبداع',
+  'nav.menu': 'قائمة مساحة العمل',
+  'nav.more': 'المزيد',
+  'nav.closeMenu': 'إغلاق القائمة',
+  'dash.intro': 'يومك التعليمي، في لمحة.',
   'app.name': 'مثابر',
   'app.nameAlt': 'Muthabr',
   // nav

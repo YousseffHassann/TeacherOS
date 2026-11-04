@@ -105,7 +105,7 @@ import { LiveNowStrip } from './live-now';
     }
   `,
   styles: `
-    .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 1rem; margin-top: 1rem; }
     .lesson {
       color: inherit; display: flex; flex-direction: column; padding: 0; overflow: hidden;
       transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;

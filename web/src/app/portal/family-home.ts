@@ -12,17 +12,20 @@ import { ParentDashboard } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
 import { ArenaChildCard } from './arena-child-card';
 import { ThemeService } from '../core/theme';
+import { MobileAccount } from '../layout/mobile-account';
+import { MobileNav } from '../layout/mobile-nav';
 import { CenterIdentityBadge } from './center-identity-badge';
 
 /** Parent portal: single dashboard with an overview card per child. */
 @Component({
   selector: 'app-family-shell',
-  imports: [RouterLink, RouterOutlet, TPipe, CenterIdentityBadge],
+  imports: [RouterLink, RouterOutlet, TPipe, CenterIdentityBadge, MobileNav, MobileAccount],
   template: `
     <div class="fshell">
       <header class="topbar no-print">
         <a class="logo" routerLink="/family" [attr.aria-label]="'fportal.title' | t"><app-center-identity /></a>
         <span class="title">{{ 'fportal.title' | t }}</span>
+        <app-mobile-account />
         <div class="user-area">
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
           <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
@@ -46,6 +49,12 @@ import { CenterIdentityBadge } from './center-identity-badge';
         </div>
       </header>
       <main class="content"><router-outlet /></main>
+      <app-mobile-nav [items]="[
+        { path: '/family', label: 'fportal.title', icon: 'home', exact: true },
+        { path: '/family/messages', label: 'nav.messages', icon: 'messages', count: chatUnread.count() },
+        { path: '/family/notifications', label: 'notif.title', icon: 'bell', count: notifUnread.count() },
+        { path: '/family/settings', label: 'nav.account', icon: 'settings' }
+      ]" />
     </div>
   `,
   styles: `
@@ -73,12 +82,19 @@ import { CenterIdentityBadge } from './center-identity-badge';
       font-size: 0.62rem; font-weight: 700; line-height: 1.25; padding: 0.05rem 0.35rem;
     }
     .user-area .btn { color: var(--side-ink); border-color: var(--side-line); padding: 0.3rem 0.8rem; font-size: 0.85rem; }
-    .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 950px; margin: 0 auto; }
+    .content { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); max-width: 1160px; min-width: 0; width: 100%; margin: 0 auto; }
     @media (max-width: 900px) {
-      .topbar { padding: 0.6rem 0.8rem; gap: 0.6rem; }
+      .topbar > .user-area { display: none; }
+      .fshell { height: 100dvh; display: flex; flex-direction: column; }
+      .content { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem max(0.9rem, env(safe-area-inset-right)) 1.5rem max(0.9rem, env(safe-area-inset-left)); }
+      .topbar { flex: none; padding: max(0.65rem, env(safe-area-inset-top)) max(0.8rem, env(safe-area-inset-right)) 0.65rem max(0.8rem, env(safe-area-inset-left)); gap: 0.6rem; }
+      .logo { flex: 1; min-width: 0; }
+      .user-area { gap: 0.35rem; }
+      @media (max-width: 480px) { .user-area { flex-basis: 100%; justify-content: flex-end; } }
       .title, .user-name { display: none; }
       .user-area { margin-inline-start: auto; flex-wrap: wrap; }
     }
+    @media print { .fshell { height: auto; display: block; } .content { overflow: visible; } }
   `,
 })
 export class FamilyShell {
@@ -180,7 +196,7 @@ export class FamilyShell {
     .child { margin-top: 1rem; }
     .child-head { display: flex; align-items: baseline; gap: 0.7rem; }
     .child-head h2 { margin: 0; }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.8rem; margin-top: 0.9rem; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 0.8rem; margin-top: 0.9rem; }
     .metric { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.7rem 0.9rem; }
     .metric-value { font-size: 1.5rem; font-weight: 750; }
     .metric-value.warn { color: var(--warn); }
