@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Ai;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Arena;
@@ -24,6 +25,9 @@ public interface IArenaService
     Task<ArenaDto> ImportFromExamAsync(Guid arenaId, Guid examId, CancellationToken ct = default);
     Task<ArenaDto> ImportFromBankAsync(Guid arenaId, ImportFromBankRequest request, CancellationToken ct = default);
     Task<ArenaDto> GenerateQuestionsAsync(Guid arenaId, GenerateArenaQuestionsRequest request, CancellationToken ct = default);
+    /// <summary>Retags questions with topics — open in every state, finished games included:
+    /// the topic never reaches the players, it only decides where their answers count.</summary>
+    Task<ArenaDto> SetQuestionTopicsAsync(Guid arenaId, SetQuestionTopicsRequest request, CancellationToken ct = default);
     Task DeleteAsync(Guid arenaId, CancellationToken ct = default);
     Task<ArenaResultsDto> GetResultsAsync(Guid arenaId, CancellationToken ct = default);
 
@@ -63,6 +67,7 @@ public sealed class ArenaService(
     IRepository<Student> students,
     IRepository<Exam> exams,
     IRepository<Question> bankQuestions,
+    ITopicService topicService,
     IAiToolsService aiTools,
     INotificationService notificationService,
     IArenaRealtimeNotifier realtime,
@@ -187,9 +192,10 @@ public sealed class ArenaService(
                 QuestionType.Mcq => new ArenaQuestionPayload(
                     ArenaQuestionType.Mcq, q.QuestionText,
                     q.Options.OrderBy(o => o.SortOrder).Select(o => new ArenaOptionPayload(o.OptionText, o.IsCorrect)).ToList(),
-                    Explanation: q.Explanation),
+                    Explanation: q.Explanation, TopicId: q.TopicId),
                 QuestionType.TrueFalse => new ArenaQuestionPayload(
-                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer), Explanation: q.Explanation),
+                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer),
+                    Explanation: q.Explanation, TopicId: q.TopicId),
                 _ => null
             })
             .Where(p => p is not null && p.Options.Any(o => o.IsCorrect))
@@ -228,9 +234,10 @@ public sealed class ArenaService(
                 BankQuestionType.Mcq => new ArenaQuestionPayload(
                     ArenaQuestionType.Mcq, q.QuestionText,
                     q.Choices.OrderBy(c => c.DisplayOrder).Select(c => new ArenaOptionPayload(c.ChoiceText, c.IsCorrect)).ToList(),
-                    Explanation: q.Explanation),
+                    Explanation: q.Explanation, TopicId: q.TopicId),
                 BankQuestionType.TrueFalse => new ArenaQuestionPayload(
-                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer), Explanation: q.Explanation),
+                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer),
+                    Explanation: q.Explanation, TopicId: q.TopicId),
                 _ => null
             })
             .Where(p => p is not null && p.Options.Any(o => o.IsCorrect))
@@ -264,15 +271,18 @@ public sealed class ArenaService(
             course.SubjectName, course.GradeLevel ?? "General", request.Topic, request.Difficulty,
             request.QuestionCount, ["Mcq", "TrueFalse"], request.Language), ct);
 
+        // Every generated question is about the topic the teacher asked for, so it is tagged with it.
+        var topic = request.Topic.Trim();
         var payloads = generated.Questions
             .Select(q => q.QuestionType switch
             {
                 QuestionType.Mcq => new ArenaQuestionPayload(
                     ArenaQuestionType.Mcq, q.QuestionText,
                     q.Options.Select(o => new ArenaOptionPayload(o.OptionText, o.IsCorrect)).ToList(),
-                    Explanation: q.Explanation),
+                    Explanation: q.Explanation, TopicName: topic),
                 QuestionType.TrueFalse => new ArenaQuestionPayload(
-                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer), Explanation: q.Explanation),
+                    ArenaQuestionType.TrueFalse, q.QuestionText, TrueFalseOptions(q.CorrectAnswer),
+                    Explanation: q.Explanation, TopicName: topic),
                 _ => null
             })
             .Where(p => p is not null && p.Options.Count >= 2 && p.Options.Any(o => o.IsCorrect))
@@ -284,6 +294,26 @@ public sealed class ArenaService(
                 "The AI returned no usable questions. Try again.", "لم يُرجع الذكاء الاصطناعي أسئلة صالحة. حاول مرة أخرى."));
 
         await AppendQuestionsAsync(arena, payloads, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return ToBuilderDto(await LoadBuilderAsync(arena.Id, ct));
+    }
+
+    public async Task<ArenaDto> SetQuestionTopicsAsync(Guid arenaId, SetQuestionTopicsRequest request, CancellationToken ct = default)
+    {
+        RequireStaff();
+        var arena = await LoadBuilderAsync(arenaId, ct);
+
+        var items = request.Items ?? [];
+        var byId = arena.Questions.ToDictionary(q => q.Id);
+        var unknown = items.FirstOrDefault(i => !byId.ContainsKey(i.QuestionId));
+        if (unknown is not null)
+            throw new NotFoundException(nameof(ArenaQuestion), unknown.QuestionId);
+
+        var topicIds = await topicService.ResolveAsync(
+            arena.CourseId, items.Select(i => (TopicRef?)new TopicRef(i.TopicId, i.TopicName)).ToList(), ct);
+        for (var i = 0; i < items.Count; i++)
+            byId[items[i].QuestionId].TopicId = topicIds[i];
+
         await unitOfWork.SaveChangesAsync(ct);
         return ToBuilderDto(await LoadBuilderAsync(arena.Id, ct));
     }
@@ -618,6 +648,7 @@ public sealed class ArenaService(
             .Include(a => a.Course)
             .Include(a => a.Group)
             .Include(a => a.Questions).ThenInclude(q => q.Options)
+            .Include(a => a.Questions).ThenInclude(q => q.Topic)
             .Include(a => a.Players).ThenInclude(p => p.Student)
             .FirstOrDefaultAsync(a => a.Id == arenaId, ct)
         ?? throw new NotFoundException("Arena", arenaId);
@@ -679,12 +710,15 @@ public sealed class ArenaService(
     private async Task AppendQuestionsAsync(Domain.Arena.Arena arena, IReadOnlyList<ArenaQuestionPayload> payloads, CancellationToken ct)
     {
         var order = arena.Questions.Count == 0 ? 0 : arena.Questions.Max(q => q.SortOrder) + 1;
-        foreach (var payload in payloads)
+        if (arena.Questions.Count + payloads.Count > MaxQuestions)
+            throw new ConflictException(ValidationMessages.L(
+                $"An arena holds at most {MaxQuestions} questions.", $"تتسع الساحة لـ {MaxQuestions} سؤالًا كحد أقصى."));
+        var topicIds = await topicService.ResolveAsync(
+            arena.CourseId, payloads.Select(p => (TopicRef?)new TopicRef(p.TopicId, p.TopicName)).ToList(), ct);
+        for (var i = 0; i < payloads.Count; i++)
         {
-            if (arena.Questions.Count >= MaxQuestions)
-                throw new ConflictException(ValidationMessages.L(
-                    $"An arena holds at most {MaxQuestions} questions.", $"تتسع الساحة لـ {MaxQuestions} سؤالًا كحد أقصى."));
-            var question = BuildQuestion(arena.Id, payload, order++);
+            var question = BuildQuestion(arena.Id, payloads[i], order++);
+            question.TopicId = topicIds[i];
             arena.Questions.Add(question);
             await questions.AddAsync(question, ct);
         }
@@ -821,7 +855,8 @@ public sealed class ArenaService(
             arena.Players.Count, arena.CreatedAtUtc, arena.StartedAtUtc, arena.FinishedAtUtc,
             arena.Questions.OrderBy(q => q.SortOrder).Select(q => new ArenaQuestionDto(
                 q.Id, q.SortOrder, q.QuestionType, q.QuestionText, q.TimeLimitSeconds, q.Points, q.Explanation,
-                q.Options.OrderBy(o => o.SortOrder).Select(o => new ArenaOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder)).ToList()))
+                q.Options.OrderBy(o => o.SortOrder).Select(o => new ArenaOptionDto(o.Id, o.OptionText, o.IsCorrect, o.SortOrder)).ToList(),
+                q.TopicId, q.Topic?.Name))
             .ToList());
 }
 

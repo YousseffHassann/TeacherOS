@@ -7,6 +7,7 @@ using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Assessments;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Identity;
 
@@ -19,6 +20,7 @@ public sealed class ExamsController(
     IExamAttemptService attemptService,
     IEssayGradingService essayGradingService,
     IExamGenerationService examGenerationService,
+    IExamForecastService forecastService,
     IBackgroundJobClient backgroundJobs,
     ICurrentUser currentUser) : ControllerBase
 {
@@ -77,6 +79,29 @@ public sealed class ExamsController(
     public async Task<ActionResult<ExamQuestionDto>> SetModelAnswer(
         Guid examId, Guid questionId, SetModelAnswerRequest request, CancellationToken ct) =>
         Ok(await examService.SetModelAnswerAsync(examId, questionId, request.ModelAnswer, ct));
+
+    /// <summary>Retags questions with mastery-map topics. Allowed after attempts too: students never
+    /// see a topic, it only decides where their answers count.</summary>
+    [HttpPut("{examId:guid}/question-topics")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<ExamDto>> SetQuestionTopics(
+        Guid examId, SetQuestionTopicsRequest request, CancellationToken ct) =>
+        Ok(await examService.SetQuestionTopicsAsync(examId, request, ct));
+
+    // --- Forecast (from the mastery map) ---
+
+    /// <summary>Each student's expected score from their topic mastery; for an exam already
+    /// taken, the forecast made as each attempt started next to the actual result.</summary>
+    [HttpGet("{examId:guid}/forecast")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<ExamForecastDto>> GetForecast(Guid examId, CancellationToken ct) =>
+        Ok(await forecastService.GetExamForecastAsync(examId, ct));
+
+    /// <summary>The signed-in student's forecasts for the published exams still ahead of them.</summary>
+    [HttpGet("my-forecasts")]
+    [Authorize(Roles = RoleNames.Student)]
+    public async Task<ActionResult<IReadOnlyList<MyExamForecastDto>>> GetMyForecasts(CancellationToken ct) =>
+        Ok(await forecastService.GetMyForecastsAsync(ct));
 
     // --- Teacher: results & manual grading ---
 

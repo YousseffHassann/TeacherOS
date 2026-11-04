@@ -1,5 +1,6 @@
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
+using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Arena;
@@ -71,8 +72,12 @@ public class ArenaQuestion : BaseEntity
     /// <summary>Maximum points for an instant correct answer; speed scales it down.</summary>
     public int Points { get; set; } = 1000;
     public string? Explanation { get; set; }
+    /// <summary>The curriculum topic this question tests (see <c>ExamQuestion.TopicId</c>).
+    /// Stays editable after the game, since it only changes how answers are counted.</summary>
+    public Guid? TopicId { get; set; }
 
     public Arena? Arena { get; set; }
+    public Topic? Topic { get; set; }
     public ICollection<ArenaOption> Options { get; set; } = new List<ArenaOption>();
 }
 
@@ -142,7 +147,9 @@ public enum XpSource
     /// <summary>A streak of five or more correct answers in a row.</summary>
     ArenaStreak = 6,
     /// <summary>Fastest correct answer of the room on at least one question.</summary>
-    ArenaFastest = 7
+    ArenaFastest = 7,
+    /// <summary>Finished a Rematch practice round (points = a flat bonus plus a share per correct answer).</summary>
+    RematchCompleted = 8
 }
 
 /// <summary>

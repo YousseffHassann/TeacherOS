@@ -25,7 +25,11 @@ public sealed record ArenaQuestionPayload(
     IReadOnlyList<ArenaOptionPayload> Options,
     int? TimeLimitSeconds = null,
     int Points = 1000,
-    string? Explanation = null);
+    string? Explanation = null,
+    /// <summary>The question's topic: an existing topic's id, or a name found or created
+    /// under the course's subject (see <c>TopicRef</c>).</summary>
+    Guid? TopicId = null,
+    string? TopicName = null);
 
 public sealed record ReplaceArenaQuestionsRequest(IReadOnlyList<ArenaQuestionPayload> Questions);
 
@@ -47,7 +51,9 @@ public sealed record ArenaQuestionDto(
     int? TimeLimitSeconds,
     int Points,
     string? Explanation,
-    IReadOnlyList<ArenaOptionDto> Options);
+    IReadOnlyList<ArenaOptionDto> Options,
+    Guid? TopicId = null,
+    string? TopicName = null);
 
 /// <summary>Full builder view — includes correct flags, so teachers only.</summary>
 public sealed record ArenaDto(

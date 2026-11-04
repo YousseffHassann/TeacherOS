@@ -46,7 +46,7 @@ public class AssignmentServiceTests : IDisposable
 
         AssignmentService Create(FakeCurrentUser user) => new(
             _db.Repo<Assignment>(), _db.Repo<AssignmentSubmission>(), _db.Repo<Course>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.AnswerPhotos(user, _files), _db.UnitOfWork,
+            _db.Repo<GroupStudent>(), _db.Repo<Student>(), new TeacherOS.Application.Mastery.TopicService(_db.Repo<TeacherOS.Domain.QuestionBank.Topic>(), _db.Repo<Course>()), _db.AnswerPhotos(user, _files), _db.UnitOfWork,
             user, _clock, new AssignmentPayloadValidator());
 
         _studentService = Create(new FakeCurrentUser { TenantId = _tenantId, UserId = _studentUser.Id, Roles = [RoleNames.Student] });

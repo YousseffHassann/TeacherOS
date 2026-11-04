@@ -701,6 +701,7 @@ public class ExamAttemptServiceTests : IDisposable
         var exams = new ExamService(
             _db.Repo<Exam>(), _db.Repo<ExamQuestion>(), _db.Repo<ExamQuestionImage>(), _db.Repo<Course>(),
             _db.Repo<Lesson>(), _db.Repo<ExamAttempt>(), _db.Repo<TeacherOS.Domain.QuestionBank.Question>(),
+            new TeacherOS.Application.Mastery.TopicService(_db.Repo<TeacherOS.Domain.QuestionBank.Topic>(), _db.Repo<Course>()),
             new QuestionImageFileCleaner(
                 _db.Repo<TeacherOS.Domain.QuestionBank.QuestionImage>(), _db.Repo<ExamQuestionImage>(), _files),
             _files, new FakeStreamTokenService(), _db.UnitOfWork, new FakeCurrentUser { TenantId = _tenantId },

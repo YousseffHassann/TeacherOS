@@ -1,5 +1,6 @@
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Common;
+using TeacherOS.Domain.QuestionBank;
 using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Assessments;
@@ -23,10 +24,14 @@ public class Assignment : AuditableEntity, ITenantOwned, ISoftDeletable
     public DateTime? DueDateUtc { get; set; }
     public decimal MaxScore { get; set; } = 10;
     public AssessmentStatus Status { get; set; } = AssessmentStatus.Draft;
+    /// <summary>The curriculum topic the assignment practises. It has no per-question
+    /// breakdown, so the whole score counts toward this one topic on the mastery map.</summary>
+    public Guid? TopicId { get; set; }
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }
     public Group? Group { get; set; }
+    public Topic? Topic { get; set; }
     public ICollection<AssignmentSubmission> Submissions { get; set; } = new List<AssignmentSubmission>();
 }
 

@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AssignmentsApi, CoursesApi, GroupsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { toLocalInput } from '../../core/local-time';
+import { MasteryApi, TopicOption, topicRef } from '../../core/mastery';
 import { ApiProblem, Course, Group } from '../../core/models';
 
 @Component({
@@ -53,6 +54,14 @@ import { ApiProblem, Course, Group } from '../../core/models';
           <input id="due" type="datetime-local" formControlName="due" />
         </div>
         <div class="field">
+          <label for="topic">{{ 'mastery.topic' | t }}</label>
+          <input id="topic" list="assignment-topics" maxlength="200" formControlName="topicName"
+                 [placeholder]="'mastery.topicPlaceholder' | t" />
+          <datalist id="assignment-topics">
+            @for (topic of topics(); track topic.id) { <option [value]="topic.name"></option> }
+          </datalist>
+        </div>
+        <div class="field">
           <label for="maxScore">{{ 'assign.maxScore' | t }}</label>
           <input id="maxScore" type="number" min="1" formControlName="maxScore" />
         </div>
@@ -88,6 +97,7 @@ export class AssignmentFormPage {
   private readonly api = inject(AssignmentsApi);
   private readonly coursesApi = inject(CoursesApi);
   private readonly groupsApi = inject(GroupsApi);
+  private readonly masteryApi = inject(MasteryApi);
   private readonly router = inject(Router);
 
   protected readonly saving = signal(false);
@@ -95,6 +105,10 @@ export class AssignmentFormPage {
   protected readonly courses = signal<Course[]>([]);
   protected readonly allGroups = signal<Group[]>([]);
   private readonly selectedCourseId = signal('');
+  /** Suggestions for the topic input: the topics of the course's subject. */
+  protected readonly topics = signal<TopicOption[]>([]);
+  /** The topic as loaded, so an unchanged name is sent back by id. */
+  private loadedTopic: { id: string | null; name: string | null } | null = null;
 
   protected readonly courseGroups = computed(() =>
     this.allGroups().filter((g) => g.courseId === this.selectedCourseId()),
@@ -108,6 +122,7 @@ export class AssignmentFormPage {
     maxScore: this.fb.nonNullable.control(10, [Validators.required, Validators.min(1)]),
     status: this.fb.nonNullable.control<'Draft' | 'Published' | 'Closed'>('Draft'),
     instructions: this.fb.control<string | null>(null),
+    topicName: this.fb.nonNullable.control(''),
   });
 
   constructor() {
@@ -117,6 +132,7 @@ export class AssignmentFormPage {
     this.form.controls.courseId.valueChanges.subscribe((courseId) => {
       this.selectedCourseId.set(courseId);
       this.form.patchValue({ groupId: null }, { emitEvent: false });
+      this.loadTopics(courseId);
     });
 
     effect(() => {
@@ -127,6 +143,8 @@ export class AssignmentFormPage {
       }
       this.api.get(assignmentId).subscribe((a) => {
         this.selectedCourseId.set(a.courseId);
+        this.loadedTopic = { id: a.topicId, name: a.topicName };
+        this.loadTopics(a.courseId);
         this.form.patchValue({
           courseId: a.courseId,
           groupId: a.groupId,
@@ -135,9 +153,18 @@ export class AssignmentFormPage {
           maxScore: a.maxScore,
           status: a.status,
           instructions: a.instructions,
+          topicName: a.topicName ?? '',
         }, { emitEvent: false });
       });
     });
+  }
+
+  private loadTopics(courseId: string): void {
+    if (!courseId) {
+      this.topics.set([]);
+      return;
+    }
+    this.masteryApi.topics(courseId).subscribe((list) => this.topics.set(list));
   }
 
   submit(): void {
@@ -154,6 +181,7 @@ export class AssignmentFormPage {
       dueDateUtc: value.due ? new Date(value.due).toISOString() : null,
       maxScore: value.maxScore,
       status: value.status,
+      ...topicRef(value.topicName, this.loadedTopic ?? undefined),
     };
     const request = this.id() ? this.api.update(this.id()!, payload) : this.api.create(payload);
 

@@ -6,6 +6,7 @@ import { concatMap, from, map } from 'rxjs';
 import { CoursesApi, ExamQuestionPayload, ExamsApi, GroupsApi, LessonsApi, mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { toLocalInput } from '../../core/local-time';
+import { MasteryApi, TopicOption, topicRef } from '../../core/mastery';
 import {
   ApiProblem,
   AssessmentStatus,
@@ -52,6 +53,10 @@ interface QuestionDraft {
   images: QuestionImageInfo[];
   /** Figures picked here, uploaded question-by-question once the exam is saved. */
   pendingImages: PendingImage[];
+  /** The mastery-map topic, as typed (suggestions come from the course's subject). */
+  topicName: string;
+  /** The topic as loaded, so an unchanged name is sent back by id. */
+  loadedTopic: { id: string | null; name: string | null } | null;
 }
 
 const MAX_IMAGES = 4;
@@ -216,6 +221,12 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
           <app-science-input [multiline]="true" [rows]="2" [maxlength]="4000" [placeholder]="'exams.questionText' | t"
                              [value]="q.questionText" (valueChange)="q.questionText = $event ?? ''" />
 
+          <div class="field inline topic-field">
+            <label [for]="'topic-' + qi">{{ 'mastery.topic' | t }}</label>
+            <input [id]="'topic-' + qi" list="exam-topics" maxlength="200" [(ngModel)]="q.topicName"
+                   [placeholder]="'mastery.topicPlaceholder' | t" />
+          </div>
+
           @if (q.images.length + q.pendingImages.length < maxImages) {
             <div class="figure-actions">
               <label class="btn btn-outline btn-small add-image">
@@ -338,7 +349,33 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
           }
         </div>
       }
-    } @else if (essayQuestions().length) {
+    } @else {
+      <div class="questions-head">
+        <h2>{{ 'mastery.questionTopics' | t }}</h2>
+      </div>
+      <p class="muted small model-hint">{{ 'mastery.questionTopicsHint' | t }}</p>
+      <div class="card question-card">
+        @for (q of questions(); track $index; let qi = $index) {
+          <div class="topic-row">
+            <span class="topic-q"><strong>Q{{ qi + 1 }}</strong> {{ q.questionText }}</span>
+            <input list="exam-topics" maxlength="200" [(ngModel)]="q.topicName"
+                   [attr.aria-label]="'mastery.topic' | t" [placeholder]="'mastery.topicPlaceholder' | t" />
+          </div>
+        }
+        <div class="model-actions">
+          @if (topicsSaved()) {
+            <span class="badge badge-ok">{{ 'mastery.topicsSaved' | t }}</span>
+          } @else {
+            <span></span>
+          }
+          <button class="btn btn-outline btn-small" [disabled]="savingTopics()" (click)="saveTopics()">
+            {{ (savingTopics() ? 'common.saving' : 'mastery.saveTopics') | t }}
+          </button>
+        </div>
+      </div>
+    }
+
+    @if (frozen() && essayQuestions().length) {
       <div class="questions-head">
         <h2>{{ 'exams.modelAnswers' | t }}</h2>
       </div>
@@ -367,6 +404,12 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
         {{ (saving() ? 'common.saving' : 'exams.save') | t }}
       </button>
     </div>
+
+    <datalist id="exam-topics">
+      @for (topic of topics(); track topic.id) {
+        <option [value]="topic.name"></option>
+      }
+    </datalist>
 
     @if (sketchFor(); as target) {
       <app-sketch-dialog (saved)="addPendingFile(target, $event); sketchFor.set(null)" (closed)="sketchFor.set(null)" />
@@ -409,6 +452,14 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
     .model-actions { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
     .badge { justify-self: start; }
     .inline { margin: 0; }
+    .topic-field { display: flex; gap: 0.5rem; align-items: center; }
+    .topic-field label { margin: 0; white-space: nowrap; }
+    .topic-field input { max-width: 22rem; }
+    .topic-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem); gap: 0.6rem;
+                 align-items: center; padding-block: 0.35rem; border-bottom: 1px solid var(--line); }
+    .topic-row input { border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; width: 100%; }
+    .topic-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (max-width: 560px) { .topic-row { grid-template-columns: 1fr; } }
     .small { font-size: 0.8rem; }
     .save-row {  display: flex; justify-content: flex-end; margin-top: 0.5rem; }
   `,
@@ -420,6 +471,7 @@ export class ExamFormPage {
   private readonly coursesApi = inject(CoursesApi);
   private readonly groupsApi = inject(GroupsApi);
   private readonly lessonsApi = inject(LessonsApi);
+  private readonly masteryApi = inject(MasteryApi);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
 
@@ -443,6 +495,10 @@ export class ExamFormPage {
   /** Frozen exams: id of the essay question whose model answer is being saved / was just saved. */
   protected readonly savingModelAnswer = signal<string | null>(null);
   protected readonly modelAnswerSaved = signal<string | null>(null);
+  /** Suggestions for the topic inputs: the topics of the course's subject. */
+  protected readonly topics = signal<TopicOption[]>([]);
+  protected readonly savingTopics = signal(false);
+  protected readonly topicsSaved = signal(false);
 
   protected courseId = '';
   protected groupId: string | null = null;
@@ -577,6 +633,8 @@ export class ExamFormPage {
           typedLabels: q.typedLabels,
           images: q.images,
           pendingImages: [],
+          topicName: q.topicName ?? '',
+          loadedTopic: { id: q.topicId, name: q.topicName },
         })));
       });
       this.api.results(examId).subscribe((r) => this.frozen.set(r.attemptCount > 0));
@@ -592,9 +650,15 @@ export class ExamFormPage {
   private loadLessons(): void {
     if (!this.courseId) {
       this.courseLessons.set([]);
+      this.topics.set([]);
       return;
     }
     this.lessonsApi.list(1, 100, this.courseId).subscribe((r) => this.courseLessons.set(r.items));
+    this.loadTopics();
+  }
+
+  private loadTopics(): void {
+    if (this.courseId) this.masteryApi.topics(this.courseId).subscribe((list) => this.topics.set(list));
   }
 
   addQuestion(): void {
@@ -614,6 +678,9 @@ export class ExamFormPage {
         typedLabels: false,
         images: [],
         pendingImages: [],
+        // Questions usually come in runs on one topic, so a new one starts on the last one's.
+        topicName: list.at(-1)?.topicName ?? '',
+        loadedTopic: list.at(-1)?.loadedTopic ?? null,
       },
     ]);
   }
@@ -664,6 +731,36 @@ export class ExamFormPage {
         const problem = response.error as ApiProblem | null;
         this.error.set(problem?.detail ?? problem?.title ?? 'Saving failed.');
         this.savingModelAnswer.set(null);
+      },
+    });
+  }
+
+  /** Frozen exams: topics stay editable (students never see them), saved for every question at once. */
+  saveTopics(): void {
+    const examId = this.id();
+    if (!examId) return;
+    const drafts = this.questions().filter((q) => q.id);
+    this.savingTopics.set(true);
+    this.topicsSaved.set(false);
+    this.error.set(null);
+    const items = drafts.map((q) => ({ questionId: q.id!, ...topicRef(q.topicName, q.loadedTopic ?? undefined) }));
+    this.api.setQuestionTopics(examId, items).subscribe({
+      next: (exam) => {
+        for (const saved of exam.questions) {
+          const draft = drafts.find((q) => q.id === saved.id);
+          if (!draft) continue;
+          draft.topicName = saved.topicName ?? '';
+          draft.loadedTopic = { id: saved.topicId, name: saved.topicName };
+        }
+        this.questions.update((list) => [...list]);
+        this.loadTopics(); // a new topic name joins the suggestions
+        this.savingTopics.set(false);
+        this.topicsSaved.set(true);
+      },
+      error: (response: HttpErrorResponse) => {
+        const problem = response.error as ApiProblem | null;
+        this.error.set(problem?.detail ?? problem?.title ?? 'Saving failed.');
+        this.savingTopics.set(false);
       },
     });
   }
@@ -730,6 +827,7 @@ export class ExamFormPage {
         options: this.payloadOptions(q),
         imageIds: q.images.map((img) => img.id),
         typedLabels: q.questionType === 'Labeling' && q.typedLabels,
+        ...topicRef(q.topicName, q.loadedTopic ?? undefined),
       })),
     };
     const targetId = this.id() ?? this.savedExamId;

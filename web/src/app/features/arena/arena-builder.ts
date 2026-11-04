@@ -7,6 +7,7 @@ import { ArenaApi } from '../../core/arena.api';
 import { Arena, ArenaQuestionPayload, ArenaQuestionType, OPTION_STYLES } from '../../core/arena.models';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
+import { MasteryApi, TopicOption, topicRef } from '../../core/mastery';
 import { MathText } from '../science/math-text';
 import { ExamListItem, Group, QuestionSummary } from '../../core/models';
 
@@ -16,12 +17,18 @@ interface DraftOption {
 }
 
 interface DraftQuestion {
+  /** Saved question id; null for one added since the last save. */
+  id: string | null;
   questionType: ArenaQuestionType;
   questionText: string;
   options: DraftOption[];
   timeLimitSeconds: number | null;
   points: number;
   explanation: string;
+  /** The mastery-map topic, as typed. */
+  topicName: string;
+  /** The topic as loaded, so an unchanged name is sent back by id. */
+  loadedTopic: { id: string | null; name: string | null } | null;
 }
 
 type Panel = 'none' | 'exam' | 'bank' | 'ai';
@@ -47,8 +54,10 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
             <button class="btn btn-outline" (click)="save()" [disabled]="busy() || !dirty()">{{ dirty() ? ('common.save' | t) : ('arena.saved' | t) }}</button>
             <button class="btn go" (click)="openLobby()" [disabled]="busy() || questions().length === 0">🚀 {{ a.status === 'Lobby' ? ('arena.goToHost' | t) : ('arena.openLobby' | t) }}</button>
           } @else if (a.status === 'Finished') {
+            <button class="btn btn-outline" (click)="saveTopics()" [disabled]="busy() || !topicsDirty()">{{ 'mastery.saveTopics' | t }}</button>
             <a class="btn btn-outline" [routerLink]="['/arena', a.id, 'results']">{{ 'arena.results' | t }}</a>
           } @else {
+            <button class="btn btn-outline" (click)="saveTopics()" [disabled]="busy() || !topicsDirty()">{{ 'mastery.saveTopics' | t }}</button>
             <a class="btn go" [routerLink]="['/arena', a.id, 'host']">● {{ 'arena.resume' | t }}</a>
           }
         </div>
@@ -184,6 +193,11 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
               }
             </div>
             <input class="explain" [ngModel]="q.explanation" (ngModelChange)="patch(i, { explanation: $event })" [readonly]="!editable()" [placeholder]="'arena.explanationPlaceholder' | t" />
+            <!-- Stays editable after the game: the topic only decides where answers count on the mastery map. -->
+            <label class="topic">
+              <span>{{ 'mastery.topic' | t }}</span>
+              <input list="arena-topics" maxlength="200" [ngModel]="q.topicName" (ngModelChange)="patchTopic(i, $event)" [placeholder]="'mastery.topicPlaceholder' | t" />
+            </label>
           </div>
         } @empty {
           <div class="card empty">
@@ -192,6 +206,10 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
           </div>
         }
       </div>
+
+      <datalist id="arena-topics">
+        @for (topic of topics(); track topic.id) { <option [value]="topic.name"></option> }
+      </datalist>
     } @else {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
@@ -222,6 +240,9 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
     .q-text, .explain { width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0.55rem 0.75rem; background: var(--card); color: var(--ink); font: inherit; }
     .q-text { font-size: 1.05rem; font-weight: 600; resize: vertical; }
     .explain { margin-top: 0.6rem; font-size: 0.88rem; }
+    .topic { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.85rem; color: var(--ink-soft); }
+    .topic input { flex: 1; max-width: 22rem; min-width: 0; border: 1px solid var(--line-strong); border-radius: 6px;
+                   padding: 0.3rem 0.55rem; background: var(--card); color: var(--ink); font: inherit; }
     .options { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.6rem; }
     @media (max-width: 700px) { .options { grid-template-columns: 1fr; } }
     .opt { display: flex; align-items: center; gap: 0.5rem; border: 2px solid var(--line); border-radius: var(--radius-sm); padding: 0.3rem 0.5rem; background: var(--card); }
@@ -243,6 +264,7 @@ export class ArenaBuilderPage {
   private readonly examsApi = inject(ExamsApi);
   private readonly bankApi = inject(QuestionBankApi);
   private readonly groupsApi = inject(GroupsApi);
+  private readonly masteryApi = inject(MasteryApi);
   private readonly dialog = inject(DialogService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -253,6 +275,9 @@ export class ArenaBuilderPage {
   protected readonly questions = signal<DraftQuestion[]>([]);
   protected readonly questionsDirty = signal(false);
   protected readonly settingsDirty = signal(false);
+  /** Topic edits on a game whose questions are locked; saved on their own. */
+  protected readonly topicsDirty = signal(false);
+  protected readonly topics = signal<TopicOption[]>([]);
   protected readonly dirty = computed(() => this.questionsDirty() || this.settingsDirty());
   protected readonly editable = computed(() => {
     const s = this.arena()?.status;
@@ -284,15 +309,20 @@ export class ArenaBuilderPage {
     if (resetDraft) {
       this.questions.set(
         a.questions.map((q) => ({
+          id: q.id,
           questionType: q.questionType,
           questionText: q.questionText,
           options: q.options.map((o) => ({ optionText: o.optionText, isCorrect: o.isCorrect })),
           timeLimitSeconds: q.timeLimitSeconds,
           points: q.points,
           explanation: q.explanation ?? '',
+          topicName: q.topicName ?? '',
+          loadedTopic: { id: q.topicId, name: q.topicName },
         })),
       );
       this.questionsDirty.set(false);
+      this.topicsDirty.set(false);
+      this.masteryApi.topics(a.courseId).subscribe((list) => this.topics.set(list));
       this.settings = { title: a.title, groupId: a.groupId ?? '', defaultTimeLimitSeconds: a.defaultTimeLimitSeconds };
       this.settingsDirty.set(false);
       this.groupsApi.list(1, 200, a.courseId).subscribe((r) => this.groups.set(r.items));
@@ -312,13 +342,25 @@ export class ArenaBuilderPage {
       type === 'TrueFalse'
         ? [{ optionText: 'True', isCorrect: true }, { optionText: 'False', isCorrect: false }]
         : [0, 1, 2, 3].map((i) => ({ optionText: '', isCorrect: i === 0 }));
-    this.questions.update((qs) => [...qs, { questionType: type, questionText: '', options, timeLimitSeconds: null, points: 1000, explanation: '' }]);
+    // Questions usually come in runs on one topic, so a new one starts on the last one's.
+    const last = this.questions().at(-1);
+    this.questions.update((qs) => [...qs, {
+      id: null, questionType: type, questionText: '', options, timeLimitSeconds: null, points: 1000, explanation: '',
+      topicName: last?.topicName ?? '', loadedTopic: last?.loadedTopic ?? null,
+    }]);
     this.questionsDirty.set(true);
   }
 
   patch(i: number, changes: Partial<DraftQuestion>): void {
     this.questions.update((qs) => qs.map((q, idx) => (idx === i ? { ...q, ...changes } : q)));
     this.questionsDirty.set(true);
+  }
+
+  /** Topics stay editable when the questions are locked; then they save on their own. */
+  patchTopic(i: number, topicName: string): void {
+    this.questions.update((qs) => qs.map((q, idx) => (idx === i ? { ...q, topicName } : q)));
+    if (this.editable()) this.questionsDirty.set(true);
+    else this.topicsDirty.set(true);
   }
 
   patchOption(i: number, oi: number, text: string): void {
@@ -371,6 +413,7 @@ export class ArenaBuilderPage {
         timeLimitSeconds: q.timeLimitSeconds || null,
         points: q.points || 1000,
         explanation: q.explanation.trim() || null,
+        ...topicRef(q.topicName, q.loadedTopic ?? undefined),
       }));
   }
 
@@ -405,6 +448,24 @@ export class ArenaBuilderPage {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Locked game: retag the questions without touching anything else. */
+  saveTopics(): void {
+    const items = this.questions()
+      .filter((q) => q.id)
+      .map((q) => ({ questionId: q.id!, ...topicRef(q.topicName, q.loadedTopic ?? undefined) }));
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    this.api.setQuestionTopics(this.id, items).subscribe({
+      next: (a) => {
+        this.busy.set(false);
+        this.apply(a, true);
+        this.notice.set(this.i18n.t('mastery.topicsSaved'));
+      },
+      error: (e) => { this.busy.set(false); this.error.set(this.describe(e)); },
+    });
   }
 
   async save(): Promise<void> {

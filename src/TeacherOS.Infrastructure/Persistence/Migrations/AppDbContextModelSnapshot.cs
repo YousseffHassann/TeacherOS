@@ -629,7 +629,12 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<int?>("TimeLimitSeconds")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TopicId");
 
                     b.HasIndex("ArenaId", "SortOrder");
 
@@ -769,6 +774,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -782,6 +790,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("GroupId");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TopicId");
 
                     b.ToTable("Assignments");
                 });
@@ -1083,12 +1093,17 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<bool>("TypedLabels")
                         .HasColumnType("bit");
 
                     b.HasKey("Id");
 
                     b.HasIndex("ExamId");
+
+                    b.HasIndex("TopicId");
 
                     b.ToTable("ExamQuestions");
                 });
@@ -2394,6 +2409,51 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.ToTable("Parents");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Parents.ParentReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("SentByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("StudentId", "SentAtUtc");
+
+                    b.ToTable("ParentReports");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Parents.StudentParent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2900,6 +2960,143 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId");
 
                     b.ToTable("StudentSubscriptions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("OptionText")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("RematchQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RematchQuestionId");
+
+                    b.ToTable("RematchOptions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchQuestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AnswerText")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("AnsweredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("BankQuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CorrectAnswer")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Explanation")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<bool?>("IsCorrect")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("QuestionText")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("QuestionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("RematchSetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SelectedOptionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TopicId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BankQuestionId");
+
+                    b.HasIndex("TopicId");
+
+                    b.HasIndex("RematchSetId", "SortOrder");
+
+                    b.ToTable("RematchQuestions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AnsweredCount")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CorrectCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("QuestionCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("XpAwarded")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("StudentId", "CourseId", "Status");
+
+                    b.ToTable("RematchSets");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.QuestionBank.DocumentUpload", b =>
@@ -3803,6 +4000,13 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("ParentReportLanguage")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("ar");
+
                     b.Property<bool>("ProtectedLiveEnabled")
                         .HasColumnType("bit");
 
@@ -3822,6 +4026,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("WeeklyParentReportsEnabled")
+                        .HasColumnType("bit");
 
                     b.Property<string>("WhatsAppApiToken")
                         .HasMaxLength(100)
@@ -3974,7 +4181,14 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("TeacherOS.Domain.QuestionBank.Topic", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Arena");
+
+                    b.Navigation("Topic");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Arena.StudentXpEvent", b =>
@@ -4025,9 +4239,16 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("TeacherOS.Domain.QuestionBank.Topic", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Course");
 
                     b.Navigation("Group");
+
+                    b.Navigation("Topic");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.AssignmentSubmission", b =>
@@ -4127,7 +4348,14 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("TeacherOS.Domain.QuestionBank.Topic", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Exam");
+
+                    b.Navigation("Topic");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Assessments.ExamQuestionImage", b =>
@@ -4384,6 +4612,17 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Parents.ParentReport", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Parents.StudentParent", b =>
                 {
                     b.HasOne("TeacherOS.Domain.Parents.Parent", "Parent")
@@ -4467,6 +4706,53 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Navigation("Group");
 
                     b.Navigation("Plan");
+
+                    b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchOption", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Practice.RematchQuestion", null)
+                        .WithMany("Options")
+                        .HasForeignKey("RematchQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchQuestion", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Practice.RematchSet", "Set")
+                        .WithMany("Questions")
+                        .HasForeignKey("RematchSetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.QuestionBank.Topic", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Set");
+
+                    b.Navigation("Topic");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchSet", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Academics.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Course");
 
                     b.Navigation("Student");
                 });
@@ -4709,6 +4995,16 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("TeacherOS.Domain.Payments.StudentSubscription", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchQuestion", b =>
+                {
+                    b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Practice.RematchSet", b =>
+                {
+                    b.Navigation("Questions");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.QuestionBank.DocumentUpload", b =>

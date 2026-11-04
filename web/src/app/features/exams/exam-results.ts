@@ -10,6 +10,7 @@ import { AiGradingResult, AnswerReview, ApiProblem, AttemptReview, ExamResults }
 import { AnswerPhotos } from '../science/answer-photos';
 import { MathText } from '../science/math-text';
 import { StructuredAnswer, isStructured } from '../science/structured-answer';
+import { ExamForecastCard } from './exam-forecast';
 
 /**
  * Results analytics + grading of subjective answers. Essays with a model answer are scored by
@@ -18,7 +19,7 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
  */
 @Component({
   selector: 'app-exam-results',
-  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer, AnswerPhotos],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, MathText, StructuredAnswer, AnswerPhotos, ExamForecastCard],
   template: `
     @if (results(); as r) {
       <div class="page-head">
@@ -38,6 +39,8 @@ import { StructuredAnswer, isStructured } from '../science/structured-answer';
         <div class="card stat"><div class="stat-value">{{ r.averageScore ?? '—' }}</div><div class="muted">{{ 'exams.avgScore' | t }}</div></div>
         <div class="card stat"><div class="stat-value">{{ r.highestScore ?? '—' }}</div><div class="muted">{{ 'exams.highScore' | t }}</div></div>
       </div>
+
+      <app-exam-forecast [examId]="r.examId" />
 
       @if (hasEssays()) {
         <div class="card section ai-panel">
