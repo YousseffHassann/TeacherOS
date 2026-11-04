@@ -60,6 +60,8 @@ export const routes: Routes = [
       { path: 'grades', loadComponent: () => import('./portal/portal-grades').then((m) => m.PortalGradesPage) },
       { path: 'ask', loadComponent: () => import('./portal/portal-ask').then((m) => m.PortalAskPage) },
       // Muthabr Arena: join a live game, play it, and the XP league.
+      { path: 'rematch', loadComponent: () => import('./portal/portal-rematch').then((m) => m.PortalRematchPage) },
+      { path: 'rematch/:id', loadComponent: () => import('./portal/portal-rematch').then((m) => m.PortalRematchPlayPage) },
       { path: 'arena', loadComponent: () => import('./portal/portal-arena').then((m) => m.PortalArenaPage) },
       { path: 'arena/league/:groupId', loadComponent: () => import('./portal/portal-arena-league').then((m) => m.PortalArenaLeaguePage) },
       { path: 'arena/:id', loadComponent: () => import('./portal/portal-arena-play').then((m) => m.PortalArenaPlayPage) },
@@ -229,6 +231,13 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/groups/group-wheel').then((m) => m.GroupWheelPage),
+      },
+      {
+        // Group × topic heatmap built from every topic-tagged exam, assignment and Arena answer.
+        path: 'groups/:id/mastery',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/mastery/group-mastery').then((m) => m.GroupMasteryPage),
       },
       {
         path: 'groups/:id/edit',

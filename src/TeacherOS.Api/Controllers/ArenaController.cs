@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TeacherOS.Application.Arena;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
@@ -65,6 +66,12 @@ public sealed class ArenaController(IArenaService arenaService, IXpService xpSer
     [EnableRateLimiting("ai")]
     public async Task<ActionResult<ArenaDto>> Generate(Guid arenaId, GenerateArenaQuestionsRequest request, CancellationToken ct) =>
         Ok(await arenaService.GenerateQuestionsAsync(arenaId, request, ct));
+
+    /// <summary>Retags questions with mastery-map topics, in any game state.</summary>
+    [HttpPut("{arenaId:guid}/question-topics")]
+    [Authorize(Roles = Staff)]
+    public async Task<ActionResult<ArenaDto>> SetQuestionTopics(Guid arenaId, SetQuestionTopicsRequest request, CancellationToken ct) =>
+        Ok(await arenaService.SetQuestionTopicsAsync(arenaId, request, ct));
 
     [HttpDelete("{arenaId:guid}")]
     [Authorize(Roles = Staff)]

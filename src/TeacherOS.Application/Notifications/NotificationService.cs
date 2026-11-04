@@ -58,6 +58,10 @@ public interface INotificationService
     Task NotifyExamGradedAsync(Guid studentId, string examTitle, decimal score, decimal maxScore, bool isUpdate = false, CancellationToken ct = default);
     /// <summary>Arena placement to a student's parents; called once when the host finishes the game.</summary>
     Task NotifyArenaResultAsync(Guid studentId, string arenaTitle, int rank, int playerCount, int xpEarned, CancellationToken ct = default);
+    /// <summary>The weekly progress report to a student's parents, already written in the
+    /// center's chosen language. Returns how many parents it reached (portal accounts
+    /// notified plus phone-only parents messaged on WhatsApp).</summary>
+    Task<int> SendProgressReportAsync(Guid studentId, string title, string message, CancellationToken ct = default);
     /// <summary>Receipt to the student + their parents after an online payment clears. Called by the
     /// gateway webhook (which runs under the tenant's execution-context scope).</summary>
     Task SendPaymentReceiptAsync(Guid studentId, decimal amount, string currencyCode, string referenceNumber, CancellationToken ct = default);
@@ -263,6 +267,15 @@ public sealed class NotificationService(
             ct);
     }
 
+    public async Task<int> SendProgressReportAsync(Guid studentId, string title, string message, CancellationToken ct = default)
+    {
+        var parentUserIds = await ParentUserIdsAsync(studentId, ct);
+        var reached = parentUserIds.Count > 0
+            ? await CreateAndDispatchAsync(NotificationType.ProgressReport, title, message, parentUserIds, ct)
+            : 0;
+        return reached + await WhatsAppParentsWithoutAccountsAsync(studentId, $"{title}\n\n{message}", ct);
+    }
+
     /// <summary>
     /// A student's parents split into two disjoint groups: those with portal accounts get a
     /// stored notification (and every dispatcher channel with it); those with only a phone
@@ -279,10 +292,11 @@ public sealed class NotificationService(
         await WhatsAppParentsWithoutAccountsAsync(studentId, $"📢 {title}\n\n{message}", ct);
     }
 
-    /// <summary>Detached, paced send — same ban-avoidance as WhatsAppNotificationDispatcher.</summary>
-    private async Task WhatsAppParentsWithoutAccountsAsync(Guid studentId, string text, CancellationToken ct)
+    /// <summary>Detached, paced send — same ban-avoidance as WhatsAppNotificationDispatcher.
+    /// Returns how many numbers it queued.</summary>
+    private async Task<int> WhatsAppParentsWithoutAccountsAsync(Guid studentId, string text, CancellationToken ct)
     {
-        if (currentUser.TenantId is not { } tenantId) return;
+        if (currentUser.TenantId is not { } tenantId) return 0;
 
         var phones = await studentParents.Query()
             .Where(l => l.StudentId == studentId)
@@ -298,7 +312,7 @@ public sealed class NotificationService(
             .Select(digits => digits!)
             .Distinct()
             .ToList();
-        if (numbers.Count == 0) return;
+        if (numbers.Count == 0) return 0;
 
         var creds = await tenants.Query()
             .Where(t => t.Id == tenantId)
@@ -306,7 +320,7 @@ public sealed class NotificationService(
             .FirstOrDefaultAsync(ct);
         var route = whatsAppResolver.Resolve(creds?.WhatsAppGateway,
             creds?.WhatsAppIdInstance, creds?.WhatsAppApiToken, creds?.NexusWaInstanceId);
-        if (!route.CanSend) return;
+        if (!route.CanSend) return 0;
 
         // Delay comes first so concurrent per-student calls (a whole class marked absent)
         // spread out instead of bursting. Only captured data crosses the boundary.
@@ -318,6 +332,7 @@ public sealed class NotificationService(
                 await route.SendAsync(number, text, CancellationToken.None);
             }
         }, CancellationToken.None);
+        return numbers.Count;
     }
 
     public async Task SendPaymentReceiptAsync(

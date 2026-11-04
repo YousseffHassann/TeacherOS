@@ -46,6 +46,15 @@ public static class XpRules
     public const int StreakThreshold = 5;
     public const int FastestXp = 30;
 
+    /// <summary>Finishing a Rematch practice round: a flat bonus plus a share per correct answer.</summary>
+    public const int RematchXp = 20;
+    public const int RematchCorrectXp = 5;
+    /// <summary>Rounds that still earn XP in any 24 hours; practice beyond that is welcome but
+    /// unpaid, so the league cannot be farmed by grinding easy rounds.</summary>
+    public const int RematchXpRoundsPerDay = 3;
+
+    public static int RematchPoints(int correct) => RematchXp + RematchCorrectXp * Math.Max(0, correct);
+
     /// <summary>Level 1 starts at 0 XP; each level needs quadratically more (100, 400, 900…).</summary>
     public static int Level(int totalXp) => totalXp <= 0 ? 1 : 1 + (int)Math.Floor(Math.Sqrt(totalXp / 100.0));
     public static int LevelFloor(int level) => (level - 1) * (level - 1) * 100;
@@ -92,6 +101,7 @@ public static class XpRules
         Add("perfect", XpSource.ArenaPerfect, 1);
         Add("on_fire", XpSource.ArenaStreak, 1);
         Add("lightning", XpSource.ArenaFastest, 1);
+        Add("practice", XpSource.RematchCompleted, 5);
         return badges;
     }
 }

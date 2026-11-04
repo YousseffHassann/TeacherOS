@@ -30,6 +30,7 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.WhatsAppApiToken).HasMaxLength(100);
         b.Property(x => x.WhatsAppGateway).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.NexusWaInstanceId).HasMaxLength(100);
+        b.Property(x => x.ParentReportLanguage).HasMaxLength(5).HasDefaultValue("ar");
         b.Property(x => x.LogoStoragePath).HasMaxLength(500);
         b.Property(x => x.LogoContentType).HasMaxLength(50);
         b.Property(x => x.BrandAccentColor).HasMaxLength(9);
@@ -456,6 +457,7 @@ public class AssignmentConfiguration : IEntityTypeConfiguration<Assignment>
         b.HasIndex(x => x.GroupId);
         b.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Topic).WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Submissions).WithOne(s => s.Assignment).HasForeignKey(s => s.AssignmentId);
     }
 }
@@ -504,6 +506,7 @@ public class ExamQuestionConfiguration : IEntityTypeConfiguration<ExamQuestion>
         b.Property(x => x.Explanation).HasMaxLength(2000);
         b.Property(x => x.Points).HasPrecision(9, 2);
         b.HasIndex(x => x.ExamId);
+        b.HasOne(x => x.Topic).WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Options).WithOne().HasForeignKey(o => o.ExamQuestionId);
         b.HasMany(x => x.Images).WithOne(i => i.ExamQuestion).HasForeignKey(i => i.ExamQuestionId).OnDelete(DeleteBehavior.Cascade);
     }

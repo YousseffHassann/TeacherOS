@@ -15,6 +15,7 @@ using TeacherOS.Domain.Notifications;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.QuestionBank;
+using TeacherOS.Domain.Practice;
 using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Teachers;
 using TeacherOS.Domain.Tenancy;
@@ -42,6 +43,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Student> Students => Set<Student>();
     public DbSet<Parent> Parents => Set<Parent>();
     public DbSet<StudentParent> StudentParents => Set<StudentParent>();
+    public DbSet<ParentReport> ParentReports => Set<ParentReport>();
     public DbSet<StudentQrCode> StudentQrCodes => Set<StudentQrCode>();
     public DbSet<StudentRegistrationLink> StudentRegistrationLinks => Set<StudentRegistrationLink>();
     public DbSet<StudentCodeSequence> StudentCodeSequences => Set<StudentCodeSequence>();
@@ -104,6 +106,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<ArenaPlayer> ArenaPlayers => Set<ArenaPlayer>();
     public DbSet<ArenaAnswer> ArenaAnswers => Set<ArenaAnswer>();
     public DbSet<StudentXpEvent> StudentXpEvents => Set<StudentXpEvent>();
+    public DbSet<RematchSet> RematchSets => Set<RematchSet>();
+    public DbSet<RematchQuestion> RematchQuestions => Set<RematchQuestion>();
+    public DbSet<RematchOption> RematchOptions => Set<RematchOption>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

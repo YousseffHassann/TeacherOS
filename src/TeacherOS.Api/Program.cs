@@ -84,6 +84,7 @@ try
     builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.WeeklyParentReportJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -331,6 +332,21 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Could not schedule live-session maintenance; recordings are still collected when their lesson is opened.");
+    }
+
+    // Weekly parent reports: Friday 16:00 Cairo time, for centers that turned them on.
+    try
+    {
+        TimeZoneInfo cairo;
+        try { cairo = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo"); }
+        catch (TimeZoneNotFoundException) { cairo = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time"); }
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.WeeklyParentReportJob>(
+            "weekly-parent-reports", j => j.RunAsync(CancellationToken.None), "0 16 * * 5",
+            new RecurringJobOptions { TimeZone = cairo });
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Could not schedule weekly parent reports; teachers can still send them from the mastery map.");
     }
 
     // Verify the payment-secret encryption ring round-trips before it can silently orphan tenant
