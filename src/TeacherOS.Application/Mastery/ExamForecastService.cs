@@ -39,6 +39,8 @@ public interface IExamForecastService
     Task<ExamForecastDto> GetExamForecastAsync(Guid examId, CancellationToken ct = default);
     /// <summary>Student: forecasts for the published exams still ahead of them.</summary>
     Task<IReadOnlyList<MyExamForecastDto>> GetMyForecastsAsync(CancellationToken ct = default);
+    /// <summary>The same for any student; the caller decides who may see it (a linked parent).</summary>
+    Task<IReadOnlyList<MyExamForecastDto>> GetUpcomingForecastsAsync(Guid studentId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -123,6 +125,12 @@ public sealed class ExamForecastService(
         var me = await students.Query().FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L(
                 "No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
+        return await GetUpcomingForecastsAsync(me.Id, ct);
+    }
+
+    public async Task<IReadOnlyList<MyExamForecastDto>> GetUpcomingForecastsAsync(Guid studentId, CancellationToken ct = default)
+    {
+        var me = await students.GetByIdAsync(studentId, ct) ?? throw new NotFoundException(nameof(Student), studentId);
 
         var scope = await enrollments.Query()
             .Where(e => e.StudentId == me.Id && e.Status == GroupStudentStatus.Active)
