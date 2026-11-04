@@ -190,8 +190,10 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
               <option value="Labeling">{{ 'exams.type.Labeling' | t }}</option>
               <option value="Drawing">{{ 'exams.type.Drawing' | t }}</option>
             </select>
-            <input class="points" type="number" min="0.5" step="0.5" [(ngModel)]="q.points"
-                   [attr.aria-label]="'exams.points' | t" />
+            <label class="points-field">
+              <input class="points" type="number" min="0.5" step="0.5" [(ngModel)]="q.points" />
+              <span>{{ 'exams.points' | t }}</span>
+            </label>
             <button class="btn btn-outline btn-small danger" (click)="removeQuestion(qi)">
               {{ 'exams.remove' | t }}
             </button>
@@ -452,7 +454,8 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
     .model-actions { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
     .badge { justify-self: start; }
     .inline { margin: 0; }
-    .topic-field { display: flex; gap: 0.5rem; align-items: center; }
+    .points-field { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--ink-soft); }
+    .topic-field { display: flex; flex-direction: row; gap: 0.5rem; align-items: center; }
     .topic-field label { margin: 0; white-space: nowrap; }
     .topic-field input { max-width: 22rem; }
     .topic-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem); gap: 0.6rem;
@@ -462,6 +465,29 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
     @media (max-width: 560px) { .topic-row { grid-template-columns: 1fr; } }
     .small { font-size: 0.8rem; }
     .save-row {  display: flex; justify-content: flex-end; margin-top: 0.5rem; }
+
+    /* Phones: question headers wrap into two rows, inline fields stack, and Save stays in reach. */
+    @media (max-width: 600px) {
+      .questions-head { flex-wrap: wrap; gap: 0.6rem; }
+      .questions-head h2 { margin: 0; font-size: 1.15rem; }
+      .questions-head .btn { flex: 1 1 100%; }
+      .q-head { flex-wrap: wrap; gap: 0.5rem; }
+      .q-head select { flex: 1 1 calc(100% - 3rem); min-width: 0; }
+      .q-head select, .q-head .points { min-height: 44px; }
+      .q-head .points { width: 6rem; }
+      .topic-field { flex-direction: column; align-items: stretch; gap: 0.3rem; }
+      .topic-field input { max-width: none; }
+      .topic-q { white-space: normal; }
+      .option-row { gap: 0.35rem; }
+      .option-row .btn-small { min-width: 44px; padding-inline: 0.5rem; }
+      .figure-actions .btn { flex: 1 1 9rem; }
+      .q-image-item { max-width: 100%; }
+      .q-image-item img { max-width: 100%; }
+      .model-actions .btn { flex: 1 1 100%; }
+      .save-row { position: sticky; bottom: 0; z-index: 2; margin-inline: -0.25rem; padding: 0.6rem 0.25rem;
+                  background: var(--bg); border-top: 1px solid var(--line); }
+      .save-row .btn { flex: 1; }
+    }
   `,
 })
 export class ExamFormPage {
