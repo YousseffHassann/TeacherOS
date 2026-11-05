@@ -26,6 +26,7 @@ import { HeatRow, HeatSort, buildRows, levelOfAverage, reteachTopics, sortRows }
         @if (map()?.topics?.length) {
           <button type="button" class="btn" (click)="reportsOpen.set(!reportsOpen())">📨 {{ 'preports.title' | t }}</button>
         }
+        <a class="btn btn-outline" routerLink="/topics">{{ 'nav.topics' | t }}</a>
         <a class="btn btn-outline" [routerLink]="['/groups', id()]">{{ 'common.back' | t }}</a>
       </div>
     </div>

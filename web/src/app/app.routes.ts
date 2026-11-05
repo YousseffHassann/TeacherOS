@@ -369,6 +369,13 @@ export const routes: Routes = [
         data: { roles: TEACHING_STAFF },
         loadComponent: () => import('./features/question-bank/question-bank-page').then((m) => m.QuestionBankPage),
       },
+      {
+        // Rename, merge and delete the topics questions are tagged with (the mastery map's columns).
+        path: 'topics',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./features/mastery/topics-page').then((m) => m.TopicsPage),
+      },
       // Muthabr Arena: live in-class quiz games (build → host on the projector → results).
       {
         path: 'arena',
