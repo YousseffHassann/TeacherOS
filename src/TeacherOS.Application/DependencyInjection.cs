@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<IParentReportService, ParentReportService>();
         services.AddScoped<IExamForecastService, ExamForecastService>();
         services.AddScoped<IChildProgressService, ChildProgressService>();
+        services.AddScoped<ITopicAdminService, TopicAdminService>();
         services.AddScoped<IRematchService, RematchService>();
         // Live-game push seam; the API replaces this with the SignalR implementation.
         services.AddScoped<IArenaRealtimeNotifier, NullArenaRealtimeNotifier>();
