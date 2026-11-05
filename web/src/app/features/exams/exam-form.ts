@@ -544,8 +544,11 @@ export class ExamFormPage {
     this.questions().filter((q) => q.questionType === 'Essay' && q.id),
   );
 
+  /** Mirrors `courseId` as a signal so `courseGroups` recomputes when the course changes. */
+  private readonly selectedCourseId = signal('');
+
   protected readonly courseGroups = computed(() =>
-    this.allGroups().filter((g) => g.courseId === this.courseId),
+    this.allGroups().filter((g) => g.courseId === this.selectedCourseId()),
   );
 
   /** The closing time moves later and is still ahead, or is removed (mirrors Exam.IsExtendedBy). */
@@ -635,6 +638,7 @@ export class ExamFormPage {
       if (!examId) return;
       this.api.get(examId).subscribe((exam) => {
         this.courseId = exam.courseId;
+        this.selectedCourseId.set(exam.courseId);
         this.groupId = exam.groupId;
         this.lessonId = exam.lessonId;
         this.passPercent = exam.passPercent;
@@ -668,6 +672,7 @@ export class ExamFormPage {
   }
 
   onCourseChange(): void {
+    this.selectedCourseId.set(this.courseId);
     this.groupId = null;
     this.lessonId = null;
     this.loadLessons();
