@@ -204,3 +204,47 @@ export class ChildProgressApi {
     return this.http.get<ChildProgress>(`${environment.apiUrl}/mastery/children/${studentId}`);
   }
 }
+
+// ---- Manage topics ----------------------------------------------------------------
+
+export interface TopicUsage {
+  id: string;
+  name: string;
+  bankQuestions: number;
+  examQuestions: number;
+  arenaQuestions: number;
+  assignments: number;
+  rematchQuestions: number;
+  total: number;
+  /** Another topic whose name looks like the same topic (the busier one). */
+  likelyDuplicateOf: string | null;
+}
+
+export interface SubjectTopics {
+  subjectId: string;
+  subjectName: string;
+  topics: TopicUsage[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class TopicAdminApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/mastery`;
+
+  list(subjectId: string): Observable<SubjectTopics> {
+    return this.http.get<SubjectTopics>(`${this.base}/subjects/${subjectId}/topics`);
+  }
+
+  rename(topicId: string, name: string): Observable<TopicUsage> {
+    return this.http.put<TopicUsage>(`${this.base}/topics/${topicId}`, { name });
+  }
+
+  /** Moves everything tagged with the topic onto another topic of the subject, then removes it. */
+  merge(topicId: string, intoTopicId: string): Observable<TopicUsage> {
+    return this.http.post<TopicUsage>(`${this.base}/topics/${topicId}/merge`, { intoTopicId });
+  }
+
+  delete(topicId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/topics/${topicId}`);
+  }
+}

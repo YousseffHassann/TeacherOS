@@ -14,7 +14,8 @@ namespace TeacherOS.Api.Controllers;
 [Route("api/v1/mastery")]
 [Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}")]
 public sealed class MasteryController(
-    IMasteryService masteryService, ITopicService topicService, IParentReportService parentReports) : ControllerBase
+    IMasteryService masteryService, ITopicService topicService, IParentReportService parentReports,
+    ITopicAdminService topicAdmin) : ControllerBase
 {
     /// <summary>One student's topics, weakest first; <paramref name="courseId"/> limits it to one course's work.</summary>
     [HttpGet("students/{studentId:guid}")]
@@ -30,6 +31,30 @@ public sealed class MasteryController(
     [HttpGet("courses/{courseId:guid}/topics")]
     public async Task<ActionResult<IReadOnlyList<TopicDto>>> ListTopics(Guid courseId, CancellationToken ct) =>
         Ok(await topicService.ListForCourseAsync(courseId, ct));
+
+    // --- Manage topics ---
+
+    /// <summary>A subject's topics with how much each is used, and likely duplicates.</summary>
+    [HttpGet("subjects/{subjectId:guid}/topics")]
+    public async Task<ActionResult<SubjectTopicsDto>> ListSubjectTopics(Guid subjectId, CancellationToken ct) =>
+        Ok(await topicAdmin.ListAsync(subjectId, ct));
+
+    [HttpPut("topics/{topicId:guid}")]
+    public async Task<ActionResult<TopicUsageDto>> RenameTopic(Guid topicId, RenameTopicRequest request, CancellationToken ct) =>
+        Ok(await topicAdmin.RenameAsync(topicId, request, ct));
+
+    /// <summary>Moves everything tagged with the topic onto another topic of the subject, then removes it.</summary>
+    [HttpPost("topics/{topicId:guid}/merge")]
+    public async Task<ActionResult<TopicUsageDto>> MergeTopic(Guid topicId, MergeTopicRequest request, CancellationToken ct) =>
+        Ok(await topicAdmin.MergeAsync(topicId, request, ct));
+
+    /// <summary>Removes a topic nothing is tagged with.</summary>
+    [HttpDelete("topics/{topicId:guid}")]
+    public async Task<IActionResult> DeleteTopic(Guid topicId, CancellationToken ct)
+    {
+        await topicAdmin.DeleteAsync(topicId, ct);
+        return NoContent();
+    }
 
     // --- Weekly parent reports ---
 
