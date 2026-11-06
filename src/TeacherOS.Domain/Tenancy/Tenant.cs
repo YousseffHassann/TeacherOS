@@ -90,4 +90,10 @@ public class Tenant : AuditableEntity
     /// streaming provider. Off = YouTube links only. Set by a platform admin, because the
     /// provider bills the platform's account for every minute this center's students watch.</summary>
     public bool ProtectedLiveEnabled { get; set; }
+
+    /// <summary>When on, every Friday afternoon (Cairo time) the parents of each student with
+    /// new results that week get the weekly progress report from the mastery map.</summary>
+    public bool WeeklyParentReportsEnabled { get; set; }
+    /// <summary>"ar" or "en": the language of the automatic weekly report.</summary>
+    public string ParentReportLanguage { get; set; } = "ar";
 }

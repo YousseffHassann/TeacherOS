@@ -154,7 +154,7 @@ export class PortalArenaPage {
 
   protected readonly icons = BADGE_ICONS;
   protected readonly sourceIcons = XP_SOURCE_ICONS;
-  protected readonly allBadges = ['rookie', 'podium', 'champion', 'perfect', 'on_fire', 'lightning', 'veteran'] as const;
+  protected readonly allBadges = ['rookie', 'podium', 'champion', 'perfect', 'on_fire', 'lightning', 'veteran', 'practice'] as const;
   protected readonly nonDigits = /\D/g;
   protected readonly open = signal<OpenArena[]>([]);
   protected readonly xp = signal<StudentXp | null>(null);

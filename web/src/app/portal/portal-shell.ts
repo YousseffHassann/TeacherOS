@@ -40,6 +40,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
           <a routerLink="/portal/grades" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.myGrades' | t }}</a>
           <a routerLink="/portal/payments" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.payments' | t }}</a>
         <a routerLink="/portal/ask" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.askAi' | t }} ✨</a>
+          <a routerLink="/portal/rematch" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'rematch.title' | t }} 🎯</a>
           <a routerLink="/portal/arena" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'nav.arena' | t }} 🏟️</a>
           <a routerLink="/portal/messages" routerLinkActive="active" ariaCurrentWhenActive="page">
             {{ 'nav.messages' | t }}

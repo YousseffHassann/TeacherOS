@@ -9,7 +9,8 @@ export type XpSource =
   | 'ArenaChampion'
   | 'ArenaPerfect'
   | 'ArenaStreak'
-  | 'ArenaFastest';
+  | 'ArenaFastest'
+  | 'RematchCompleted';
 
 // ---- Builder -------------------------------------------------------------
 
@@ -25,6 +26,9 @@ export interface ArenaQuestionPayload {
   timeLimitSeconds: number | null;
   points: number;
   explanation: string | null;
+  /** The mastery-map topic: a known id, or a name found or created under the course's subject. */
+  topicId?: string | null;
+  topicName?: string | null;
 }
 
 export interface ArenaOption {
@@ -43,6 +47,8 @@ export interface ArenaQuestion {
   points: number;
   explanation: string | null;
   options: ArenaOption[];
+  topicId: string | null;
+  topicName: string | null;
 }
 
 export interface Arena {
@@ -228,7 +234,7 @@ export interface ArenaResults {
 
 // ---- XP league -----------------------------------------------------------
 
-export type BadgeCode = 'rookie' | 'veteran' | 'podium' | 'champion' | 'perfect' | 'on_fire' | 'lightning';
+export type BadgeCode = 'rookie' | 'veteran' | 'podium' | 'champion' | 'perfect' | 'on_fire' | 'lightning' | 'practice';
 
 export interface XpBadge {
   code: BadgeCode;
@@ -306,6 +312,7 @@ export const BADGE_ICONS: Record<BadgeCode, string> = {
   perfect: '💯',
   on_fire: '🔥',
   lightning: '⚡',
+  practice: '🎯',
 };
 
 export const XP_SOURCE_ICONS: Record<XpSource, string> = {
@@ -316,6 +323,7 @@ export const XP_SOURCE_ICONS: Record<XpSource, string> = {
   ArenaPerfect: '💯',
   ArenaStreak: '🔥',
   ArenaFastest: '⚡',
+  RematchCompleted: '🎯',
 };
 
 /** Kahoot-style option colours/shapes so a projector and a phone agree at a glance. */

@@ -10,6 +10,7 @@ import { LessonListItem, StudentDashboard } from '../core/models';
 import { LessonCover } from '../features/lessons/lesson-cover';
 import { CenterIdentityBadge } from './center-identity-badge';
 import { LiveNowStrip } from './live-now';
+import { MyRematch, RematchApi } from '../core/rematch';
 
 /**
  * Student home. Opens with the center's own hero — logo, name, tagline, a welcome — and the
@@ -52,6 +53,17 @@ import { LiveNowStrip } from './live-now';
           </a>
         }
       </section>
+
+      @if (rematchCta(); as r) {
+        <a class="card rematch-cta" routerLink="/portal/rematch">
+          <span class="r-icon" aria-hidden="true">🎯</span>
+          <span class="r-body">
+            <strong>{{ (r.open ? 'rematch.homeContinue' : 'rematch.homeTitle') | t }}</strong>
+            <span class="muted">{{ r.topics }}</span>
+          </span>
+          <span class="btn">{{ (r.open ? 'rematch.continue' : 'rematch.start') | t }}</span>
+        </a>
+      }
 
       @if (d.canPayOnline && d.outstandingBalance > 0) {
         <a class="card pay-cta" routerLink="/portal/pay">
@@ -134,6 +146,10 @@ import { LiveNowStrip } from './live-now';
     .pay-cta:hover { background: var(--raised); }
     .cta-amount { font-size: 1.6rem; font-weight: 800; }
     .stat.arena { border-color: var(--brand); background: var(--brand-soft); }
+    .rematch-cta { display: flex; align-items: center; gap: 0.9rem; margin-top: 1.2rem; color: inherit; border-color: var(--warn); }
+    .rematch-cta:hover { background: var(--raised); }
+    .r-icon { font-size: 1.8rem; }
+    .r-body { display: grid; flex: 1; min-width: 0; }
     .xp-unit { font-size: 0.9rem; font-weight: 700; color: var(--ink-soft); }
     @media (max-width: 720px) { .hero.with-lesson { grid-template-columns: 1fr; } }
   `,
@@ -145,6 +161,16 @@ export class PortalHomePage {
   protected readonly data = signal<StudentDashboard | null>(null);
   private readonly arenaApi = inject(ArenaApi);
   protected readonly xp = signal<StudentXp | null>(null);
+  private readonly rematchApi = inject(RematchApi);
+  private readonly rematch = signal<MyRematch | null>(null);
+
+  /** A nudge toward Rematch when a round is open or there is something to practise. */
+  protected readonly rematchCta = computed(() => {
+    const courses = this.rematch()?.courses ?? [];
+    const open = courses.find((c) => c.openSetId);
+    const target = open ?? courses.find((c) => c.focusTopics.length > 0);
+    return target ? { open: !!open, topics: target.focusTopics.join(' · ') || target.courseTitle } : null;
+  });
 
   /** The tagline in the current language, falling back to the other one. */
   protected readonly tagline = computed(() => {
@@ -156,6 +182,7 @@ export class PortalHomePage {
   constructor() {
     this.api.dashboard().subscribe((d) => this.data.set(d));
     this.arenaApi.myXp().subscribe({ next: (x) => this.xp.set(x), error: () => this.xp.set(null) });
+    this.rematchApi.mine().subscribe({ next: (r) => this.rematch.set(r), error: () => this.rematch.set(null) });
   }
 
   protected progress(lesson: LessonListItem): number {

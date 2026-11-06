@@ -21,7 +21,9 @@ public enum NotificationType
     /// and, when a student posted, to the center's staff.</summary>
     LessonComment = 11,
     /// <summary>Someone reacted to a comment in a lesson's discussion; sent to its author.</summary>
-    LessonCommentReaction = 12
+    LessonCommentReaction = 12,
+    /// <summary>The weekly progress report from the mastery map; sent to the parents.</summary>
+    ProgressReport = 13
 }
 
 public static class NotificationTypes

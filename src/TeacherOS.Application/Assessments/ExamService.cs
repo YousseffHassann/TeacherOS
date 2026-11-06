@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
@@ -32,7 +33,11 @@ public sealed record ExamQuestionPayload(
     IReadOnlyList<ExamOptionPayload> Options,
     IReadOnlyList<Guid>? ImageIds = null,
     /// <summary>Labeling only: students type each pin's name instead of picking from the word bank.</summary>
-    bool TypedLabels = false);
+    bool TypedLabels = false,
+    /// <summary>The question's topic (see <see cref="TopicRef"/>): an existing topic's id, or a
+    /// name found or created under the course's subject.</summary>
+    Guid? TopicId = null,
+    string? TopicName = null);
 
 public sealed record ExamPayload(
     Guid CourseId,
@@ -56,7 +61,8 @@ public sealed record ExamOptionDto(
 public sealed record ExamQuestionDto(
     Guid Id, QuestionType QuestionType, string QuestionText, decimal Points, int SortOrder,
     string? CorrectAnswer, string? Explanation, IReadOnlyList<ExamOptionDto> Options,
-    IReadOnlyList<QuestionImageDto> Images, bool TypedLabels = false);
+    IReadOnlyList<QuestionImageDto> Images, bool TypedLabels = false,
+    Guid? TopicId = null, string? TopicName = null);
 
 public sealed record ExamDto(
     Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
@@ -94,6 +100,13 @@ public interface IExamService
     /// only decides whether the AI can grade the essays already submitted.
     /// </summary>
     Task<ExamQuestionDto> SetModelAnswerAsync(Guid examId, Guid questionId, string? modelAnswer, CancellationToken ct = default);
+
+    /// <summary>
+    /// Retags questions with topics. Like the model answer this stays open after students have
+    /// attempted the exam: they never see the topic, so it only changes where their answers
+    /// count on the mastery map. That is what lets a teacher tag last term's exams.
+    /// </summary>
+    Task<ExamDto> SetQuestionTopicsAsync(Guid examId, SetQuestionTopicsRequest request, CancellationToken ct = default);
 }
 
 public sealed record SetModelAnswerRequest(string? ModelAnswer);
@@ -106,6 +119,7 @@ public sealed class ExamService(
     IRepository<Domain.Lessons.Lesson> lessons,
     IRepository<ExamAttempt> attempts,
     IRepository<Domain.QuestionBank.Question> bankQuestions,
+    ITopicService topicService,
     QuestionImageFileCleaner imageFileCleaner,
     IFileStorage fileStorage,
     IStreamTokenService streamTokens,
@@ -161,6 +175,8 @@ public sealed class ExamService(
             .ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
             .Include(e => e.Questions.OrderBy(q => q.SortOrder))
             .ThenInclude(q => q.Images.OrderBy(i => i.SortOrder))
+            .Include(e => e.Questions.OrderBy(q => q.SortOrder))
+            .ThenInclude(q => q.Topic)
             .FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new NotFoundException(nameof(Exam), id);
         return ToDto(exam);
@@ -189,7 +205,8 @@ public sealed class ExamService(
         };
         // A new exam has no image rows of its own yet, so ids can only resolve to bank images.
         var resolvedImages = await ResolveImageIdsAsync(payload.Questions, [], ct);
-        ApplyQuestions(exam, payload.Questions, resolvedImages);
+        var topicIds = await ResolveTopicsAsync(payload.CourseId, payload.Questions, ct);
+        ApplyQuestions(exam, payload.Questions, resolvedImages, topicIds);
         await exams.AddAsync(exam, ct);
         await unitOfWork.SaveChangesAsync(ct);
         return await GetByIdAsync(exam.Id, ct);
@@ -241,11 +258,12 @@ public sealed class ExamService(
             var priorImages = exam.Questions.SelectMany(q => q.Images).ToList();
             droppedImagePaths = priorImages.Select(i => i.StoragePath).Distinct().ToList();
             var resolvedImages = await ResolveImageIdsAsync(payload.Questions, priorImages, ct);
+            var topicIds = await ResolveTopicsAsync(exam.CourseId, payload.Questions, ct);
 
             foreach (var question in exam.Questions.ToList())
                 questions.Remove(question);
             exam.Questions.Clear();
-            ApplyQuestions(exam, payload.Questions, resolvedImages);
+            ApplyQuestions(exam, payload.Questions, resolvedImages, topicIds);
 
             // The new entities carry client-generated ids, so navigation discovery
             // on the tracked exam would mark them Modified (an UPDATE hitting 0
@@ -361,6 +379,7 @@ public sealed class ExamService(
         var question = await questions.Query()
             .Include(q => q.Options.OrderBy(o => o.SortOrder))
             .Include(q => q.Images.OrderBy(i => i.SortOrder))
+            .Include(q => q.Topic)
             .FirstOrDefaultAsync(q => q.Id == questionId && q.ExamId == examId, ct)
             ?? throw new NotFoundException(nameof(ExamQuestion), questionId);
 
@@ -379,6 +398,35 @@ public sealed class ExamService(
         await unitOfWork.SaveChangesAsync(ct);
         return ToQuestionDto(question);
     }
+
+    public async Task<ExamDto> SetQuestionTopicsAsync(
+        Guid examId, SetQuestionTopicsRequest request, CancellationToken ct = default)
+    {
+        // ExamQuestion is not tenant-owned: the tenant-filtered exam query authorizes here.
+        var exam = await exams.Query()
+            .Include(e => e.Questions)
+            .FirstOrDefaultAsync(e => e.Id == examId, ct)
+            ?? throw new NotFoundException(nameof(Exam), examId);
+
+        var items = request.Items ?? [];
+        var byId = exam.Questions.ToDictionary(q => q.Id);
+        var unknown = items.FirstOrDefault(i => !byId.ContainsKey(i.QuestionId));
+        if (unknown is not null)
+            throw new NotFoundException(nameof(ExamQuestion), unknown.QuestionId);
+
+        var topicIds = await topicService.ResolveAsync(
+            exam.CourseId, items.Select(i => (TopicRef?)new TopicRef(i.TopicId, i.TopicName)).ToList(), ct);
+        for (var i = 0; i < items.Count; i++)
+            byId[items[i].QuestionId].TopicId = topicIds[i];
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetByIdAsync(examId, ct);
+    }
+
+    private Task<IReadOnlyList<Guid?>> ResolveTopicsAsync(
+        Guid courseId, IReadOnlyList<ExamQuestionPayload> payloads, CancellationToken ct) =>
+        topicService.ResolveAsync(
+            courseId, payloads.Select(p => (TopicRef?)new TopicRef(p.TopicId, p.TopicName)).ToList(), ct);
 
     private const int MaxModelAnswerLength = 4000;
 
@@ -436,11 +484,13 @@ public sealed class ExamService(
 
     private static void ApplyQuestions(
         Exam exam, IReadOnlyList<ExamQuestionPayload> payloads,
-        IReadOnlyDictionary<Guid, ResolvedImage> resolvedImages)
+        IReadOnlyDictionary<Guid, ResolvedImage> resolvedImages,
+        IReadOnlyList<Guid?> topicIds)
     {
         var order = 0;
         foreach (var q in payloads)
         {
+            var topicId = topicIds[order];
             var question = new ExamQuestion
             {
                 ExamId = exam.Id,
@@ -452,7 +502,8 @@ public sealed class ExamService(
                     ? q.CorrectAnswer?.Trim().ToLowerInvariant()
                     : q.CorrectAnswer?.Trim(),
                 Explanation = q.Explanation,
-                TypedLabels = q.QuestionType == QuestionType.Labeling && q.TypedLabels
+                TypedLabels = q.QuestionType == QuestionType.Labeling && q.TypedLabels,
+                TopicId = topicId
             };
             var isLabeling = q.QuestionType == QuestionType.Labeling;
             var optionOrder = 0;
@@ -576,7 +627,8 @@ public sealed class ExamService(
         q.Images.OrderBy(i => i.SortOrder)
             .Select(i => BuildImageDto(i.Id, i.Caption, i.SortOrder))
             .ToList(),
-        q.TypedLabels);
+        q.TypedLabels,
+        q.TopicId, q.Topic?.Name);
 }
 
 public sealed class ExamPayloadValidator : AbstractValidator<ExamPayload>

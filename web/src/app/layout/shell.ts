@@ -85,6 +85,7 @@ import { MobileNav } from './mobile-nav';
           <a routerLink="/ai-tools" routerLinkActive="active">{{ 'nav.ai' | t }}</a>
           <a routerLink="/knowledge" routerLinkActive="active">{{ 'nav.knowledge' | t }}</a>
           <a routerLink="/question-bank" routerLinkActive="active">{{ 'nav.questionBank' | t }}</a>
+          <a routerLink="/topics" routerLinkActive="active">{{ 'nav.topics' | t }}</a>
           <a routerLink="/settings" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><app-nav-icon name="settings" />{{ 'nav.account' | t }}</a>
           @if (auth.hasRole('Teacher', 'CenterAdmin') && !auth.hasRole('Assistant')) {
             <a routerLink="/settings/assistants" routerLinkActive="active">{{ 'nav.assistants' | t }}</a>

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Assessments;
 using TeacherOS.Domain.Students;
@@ -16,7 +17,10 @@ public sealed record AssignmentPayload(
     string? Instructions,
     DateTime? DueDateUtc,
     decimal MaxScore,
-    AssessmentStatus Status);
+    AssessmentStatus Status,
+    // The topic the whole score counts toward on the mastery map (see TopicRef).
+    Guid? TopicId = null,
+    string? TopicName = null);
 
 public sealed record AssignmentListItemDto(
     Guid Id, string Title, string CourseTitle, string? GroupName,
@@ -25,7 +29,8 @@ public sealed record AssignmentListItemDto(
 
 public sealed record AssignmentDto(
     Guid Id, Guid CourseId, string CourseTitle, Guid? GroupId, string? GroupName,
-    string Title, string? Instructions, DateTime? DueDateUtc, decimal MaxScore, AssessmentStatus Status);
+    string Title, string? Instructions, DateTime? DueDateUtc, decimal MaxScore, AssessmentStatus Status,
+    Guid? TopicId = null, string? TopicName = null);
 
 /// <param name="TextAnswer">May be blank when the student answered with photos instead.</param>
 public sealed record SubmitAssignmentRequest(string? TextAnswer);
@@ -66,6 +71,7 @@ public sealed class AssignmentService(
     IRepository<Course> courses,
     IRepository<GroupStudent> enrollments,
     IRepository<Student> students,
+    ITopicService topicService,
     AnswerPhotoStore answerPhotos,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
@@ -94,7 +100,8 @@ public sealed class AssignmentService(
             .Where(a => a.Id == id)
             .Select(a => new AssignmentDto(
                 a.Id, a.CourseId, a.Course!.Title, a.GroupId, a.Group!.Name,
-                a.Title, a.Instructions, a.DueDateUtc, a.MaxScore, a.Status))
+                a.Title, a.Instructions, a.DueDateUtc, a.MaxScore, a.Status,
+                a.TopicId, a.Topic != null ? a.Topic.Name : null))
             .FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException(nameof(Assignment), id);
 
@@ -113,7 +120,8 @@ public sealed class AssignmentService(
             Instructions = payload.Instructions,
             DueDateUtc = payload.DueDateUtc,
             MaxScore = payload.MaxScore,
-            Status = payload.Status
+            Status = payload.Status,
+            TopicId = await ResolveTopicAsync(payload.CourseId, payload, ct)
         };
         await assignments.AddAsync(assignment, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -132,10 +140,14 @@ public sealed class AssignmentService(
         assignment.DueDateUtc = payload.DueDateUtc;
         assignment.MaxScore = payload.MaxScore;
         assignment.Status = payload.Status;
+        assignment.TopicId = await ResolveTopicAsync(assignment.CourseId, payload, ct);
 
         await unitOfWork.SaveChangesAsync(ct);
         return await GetByIdAsync(id, ct);
     }
+
+    private async Task<Guid?> ResolveTopicAsync(Guid courseId, AssignmentPayload payload, CancellationToken ct) =>
+        (await topicService.ResolveAsync(courseId, [new TopicRef(payload.TopicId, payload.TopicName)], ct))[0];
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {

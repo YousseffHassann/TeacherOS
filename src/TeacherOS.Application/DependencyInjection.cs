@@ -13,10 +13,12 @@ using TeacherOS.Application.Common;
 using TeacherOS.Application.Dashboard;
 using TeacherOS.Application.Knowledge;
 using TeacherOS.Application.Lessons;
+using TeacherOS.Application.Mastery;
 using TeacherOS.Application.Messaging;
 using TeacherOS.Application.Notifications;
 using TeacherOS.Application.Parents;
 using TeacherOS.Application.Payments;
+using TeacherOS.Application.Practice;
 using TeacherOS.Application.Portal;
 using TeacherOS.Application.QuestionBank;
 using TeacherOS.Application.Reports;
@@ -82,6 +84,13 @@ public static class DependencyInjection
         services.AddScoped<IAiToolsService, AiToolsService>();
         services.AddScoped<IArenaService, ArenaService>();
         services.AddScoped<IXpService, XpService>();
+        services.AddScoped<ITopicService, TopicService>();
+        services.AddScoped<IMasteryService, MasteryService>();
+        services.AddScoped<IParentReportService, ParentReportService>();
+        services.AddScoped<IExamForecastService, ExamForecastService>();
+        services.AddScoped<IChildProgressService, ChildProgressService>();
+        services.AddScoped<ITopicAdminService, TopicAdminService>();
+        services.AddScoped<IRematchService, RematchService>();
         // Live-game push seam; the API replaces this with the SignalR implementation.
         services.AddScoped<IArenaRealtimeNotifier, NullArenaRealtimeNotifier>();
         services.AddScoped<IStudentImportService, StudentImportService>();

@@ -769,6 +769,9 @@ export interface Assignment {
   dueDateUtc: string | null;
   maxScore: number;
   status: AssessmentStatus;
+  /** The mastery-map topic the whole score counts toward. */
+  topicId: string | null;
+  topicName: string | null;
 }
 
 export interface SubmissionRosterEntry {
@@ -807,6 +810,9 @@ export interface ExamQuestion {
   images: QuestionImageInfo[];
   /** Labeling: students type each pin's name instead of picking from the word bank. */
   typedLabels: boolean;
+  /** The mastery-map topic this question counts toward. */
+  topicId: string | null;
+  topicName: string | null;
 }
 
 export interface Exam {
@@ -1235,7 +1241,8 @@ export type NotificationKind =
   | 'ArenaResult'
   | 'LiveLesson'
   | 'LessonComment'
-  | 'LessonCommentReaction';
+  | 'LessonCommentReaction'
+  | 'ProgressReport';
 
 export interface MyNotification {
   id: string;
