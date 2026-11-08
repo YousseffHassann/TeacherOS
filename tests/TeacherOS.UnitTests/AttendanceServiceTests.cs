@@ -76,6 +76,7 @@ public class AttendanceServiceTests : IDisposable
                 _db.Repo<TeacherOS.Domain.Students.Student>(),
                 _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
+                _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
             new CreateAttendanceSessionRequestValidator());
     }

@@ -91,6 +91,7 @@ public class LiveSessionServiceTests : IDisposable
                 _db.Repo<Student>(),
                 _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
+                _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new AppOptions())),
             new CreateAttendanceSessionRequestValidator());
 

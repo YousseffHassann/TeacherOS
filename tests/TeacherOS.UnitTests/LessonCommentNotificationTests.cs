@@ -63,7 +63,7 @@ public class LessonCommentNotificationTests : IDisposable
         _db.Repo<Assignment>(), _db.Repo<AssignmentSubmission>(), _db.Repo<Tenant>(),
         new FakeWhatsAppSenderResolver(new FakeWhatsAppSender()), _options, new FakePaymentGate(),
         dispatcher, _db.UnitOfWork, _user, _clock,
-        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _options),
+        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _db.Repo<Tenant>(), _options),
         new AnnouncementRequestValidator());
 
     [Fact]
@@ -146,7 +146,7 @@ public class LessonCommentNotificationTests : IDisposable
         var everyChannel = new CompositeNotificationDispatcher(
             new SmtpNotificationDispatcher(_db.Repo<User>(), Options.Create(new SmtpOptions()),
                 NullLogger<SmtpNotificationDispatcher>.Instance),
-            new TelegramNotificationDispatcher(_db.Repo<User>(), telegram, _options,
+            new TelegramNotificationDispatcher(_db.Repo<User>(), _db.Repo<Tenant>(), telegram, _options,
                 NullLogger<TelegramNotificationDispatcher>.Instance),
             new WhatsAppNotificationDispatcher(_db.Repo<User>(), _db.Repo<Student>(), _db.Repo<Parent>(), _db.Repo<Tenant>(),
                 whatsApp, _options, NullLogger<WhatsAppNotificationDispatcher>.Instance),

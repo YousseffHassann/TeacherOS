@@ -150,7 +150,7 @@ public class ParentReportServiceTests : IDisposable
         new MasteryService(_db.Repo<ExamAttempt>(), _db.Repo<Assignment>(), _db.Repo<ArenaPlayer>(), _db.Repo<RematchSet>(),
             _db.Repo<Topic>(), _db.Repo<Student>(), _db.Repo<Group>(), _db.Repo<GroupStudent>(), _clock),
         _notifications,
-        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), Options.Create(new AppOptions())),
+        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _db.Repo<Tenant>(), Options.Create(new AppOptions())),
         new FakeWhatsAppSenderResolver(_whatsApp),
         _db.Repo<ParentReport>(), _db.Repo<RematchSet>(), _db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(),
         _db.Repo<Group>(), _db.Repo<GroupStudent>(), _db.Repo<Tenant>(), _db.UnitOfWork, _teacher, _clock);
@@ -262,7 +262,7 @@ public class ProgressReportNotificationTests : IDisposable
             _db.Repo<Assignment>(), _db.Repo<AssignmentSubmission>(), _db.Repo<Tenant>(),
             new FakeWhatsAppSenderResolver(new FakeWhatsAppSender()), _options, new FakePaymentGate(),
             dispatcher, _db.UnitOfWork, user, new FakeClock(),
-            new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _options),
+            new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _db.Repo<Tenant>(), _options),
             new AnnouncementRequestValidator());
 
         var reached = await service.SendProgressReportAsync(_ali.Id, "📊 Weekly progress: Ali Test", "💪 Strong: Ratios 90%");
