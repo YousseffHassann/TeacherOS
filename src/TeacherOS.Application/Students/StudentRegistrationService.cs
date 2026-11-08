@@ -611,7 +611,8 @@ public sealed class StudentRegistrationService(
                 tenant.WhatsAppIdInstance, tenant.WhatsAppApiToken, tenant.NexusWaInstanceId);
             if (!route.CanSend) return false;
             var text =
-                $"{tenant.Name} | حساب ولي الأمر / Parent account\n\n" +
+                $"🏫 {MessageBranding.Signature(MessageBranding.CenterName(tenant.Name, tenant.NameAr))}\n" +
+                "حساب ولي الأمر / Parent account\n\n" +
                 $"Login / رابط الدخول: {appOptions.Value.PublicWebUrl.TrimEnd('/')}/login\n" +
                 $"Email / اسم المستخدم: {email}\n" +
                 $"Password / كلمة المرور: {password}\n\n" +
@@ -753,7 +754,8 @@ public sealed class StudentRegistrationService(
 
         var url = appOptions.Value.PublicWebUrl.TrimEnd('/');
         var text =
-            $"Muthabr | مثابر — {student.FullName}\n\n" +
+            $"🏫 {MessageBranding.Signature(MessageBranding.CenterName(tenant.Name, tenant.NameAr))}\n" +
+            $"{student.FullName}\n\n" +
             "Your signup was approved — you can sign in now / تمت الموافقة على تسجيلك — يمكنك الدخول الآن\n\n" +
             $"Login / تسجيل الدخول: {url}/login\n" +
             $"Email / البريد الإلكتروني: {email}\n" +

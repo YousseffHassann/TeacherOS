@@ -63,7 +63,7 @@ public class LiveLessonNotificationTests : IDisposable
         _db.Repo<Assignment>(), _db.Repo<AssignmentSubmission>(), _db.Repo<Tenant>(),
         new FakeWhatsAppSenderResolver(new FakeWhatsAppSender()), _options, new FakePaymentGate(),
         dispatcher, _db.UnitOfWork, _user, _clock,
-        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _options),
+        new WhatsAppContactsBuilder(_db.Repo<Student>(), _db.Repo<StudentParent>(), _db.Repo<Parent>(), _db.Repo<Tenant>(), _options),
         new AnnouncementRequestValidator());
 
     [Fact]
@@ -71,7 +71,7 @@ public class LiveLessonNotificationTests : IDisposable
     {
         var telegram = new FakeTelegramSender { IsConfigured = true };
         var service = ServiceWith(new TelegramNotificationDispatcher(
-            _db.Repo<User>(), telegram, _options, NullLogger<TelegramNotificationDispatcher>.Instance));
+            _db.Repo<User>(), _db.Repo<Tenant>(), telegram, _options, NullLogger<TelegramNotificationDispatcher>.Instance));
 
         await service.NotifyLiveLessonStartedAsync(_lessonId, "Waves", [_ali.Id]);
 
@@ -121,8 +121,8 @@ public class LiveLessonNotificationTests : IDisposable
             Message = "See you Sunday.", RelatedEntityId = Guid.NewGuid()
         };
 
-        Assert.Equal("📢 No class Friday\n\nSee you Sunday.",
-            NotificationChatText.Compose(announcement, _options.Value.PublicWebUrl));
+        Assert.Equal("🏫 Muthabr | مثابر\n\n📢 No class Friday\n\nSee you Sunday.",
+            NotificationChatText.Compose(announcement, _options.Value.PublicWebUrl, centerName: null));
     }
 
     /// <summary>Hands the first message to the test, since the dispatcher sends from a background task.</summary>

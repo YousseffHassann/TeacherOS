@@ -151,15 +151,10 @@ public sealed class StudentPortalQueries(
             .Where(l => l.IsPublished)
             .Where(LessonAudience.DeliveredTo(groupIds, courseIds));
 
-        // Payment lapsed: for center students only the lessons from the paid period stay
-        // accessible (the rest vanish). Online-only students keep the full list, with the
-        // unpaid lessons rendered as payment-locked cards — paying online IS their way in,
-        // so the portal must show what a payment would unlock.
-        if (paymentLimit is { } limit && !student.IsOnlineOnly)
-            query = query.Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) <= limit);
-
+        // Payment lapsed (or never made): the full list stays, with the unpaid lessons
+        // rendered as payment-locked cards, so the student sees what a payment unlocks.
         var paymentLocked = new HashSet<Guid>();
-        if (paymentLimit is { } cutoff && student.IsOnlineOnly)
+        if (paymentLimit is { } cutoff)
             paymentLocked = (await query
                 .Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) > cutoff)
                 .Select(l => l.Id)

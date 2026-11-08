@@ -144,6 +144,7 @@ public sealed record WebPushMessage(
 public sealed class WebPushDelivery(
     IRepository<User> users,
     IRepository<PushSubscription> subscriptions,
+    IRepository<TeacherOS.Domain.Tenancy.Tenant> tenants,
     AppBadgeCounter badges,
     IUnitOfWork unitOfWork,
     IWebPushSender sender,
@@ -169,7 +170,9 @@ public sealed class WebPushDelivery(
         // Each person's own count rides along for their app icon, so payloads are per person.
         var owners = devices.Select(d => d.UserId).Distinct().ToList();
         var counts = await badges.CountAsync(owners, ct);
-        var payloads = owners.ToDictionary(id => id, id => BuildPayload(push, counts.GetValueOrDefault(id)));
+        var centerName = await MessageBranding.CenterNameAsync(tenants, push.TenantId, ct);
+        var payloads = owners.ToDictionary(id => id,
+            id => BuildPayload(push, counts.GetValueOrDefault(id), centerName));
 
         var gone = new List<PushSubscription>();
         var sent = 0;
@@ -200,8 +203,10 @@ public sealed class WebPushDelivery(
     /// same address), otherwise open it at <see cref="WebPushMessage.ClickUrl"/>.
     /// <c>appBadge</c> is the app's own addition, read by its worker (web/public/sw.js): the
     /// recipient's unread total, shown on the installed app's icon.
+    /// The body ends with the center's name and the Muthabr mark, added after the cut so a
+    /// long message never pushes it off.
     /// </summary>
-    public static string BuildPayload(WebPushMessage push, int appBadge)
+    public static string BuildPayload(WebPushMessage push, int appBadge, string? centerName = null)
     {
         var body = push.Body;
         if (body.Length > MaxBodyLength)
@@ -210,6 +215,7 @@ public sealed class WebPushDelivery(
             var cut = char.IsHighSurrogate(body[MaxBodyLength - 2]) ? MaxBodyLength - 2 : MaxBodyLength - 1;
             body = body[..cut].TrimEnd() + "…";
         }
+        body = $"{body}\n— {MessageBranding.Signature(centerName)}";
 
         return JsonSerializer.Serialize(new
         {

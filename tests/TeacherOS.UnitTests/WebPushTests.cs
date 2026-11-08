@@ -186,7 +186,7 @@ public class WebPushDeliveryTests : IDisposable
         var badges = new AppBadgeCounter(
             _db.Repo<NotificationRecipient>(), _db.Repo<Conversation>(), _db.Repo<UserRole>());
         _delivery = new WebPushDelivery(
-            _db.Repo<User>(), _db.Repo<PushSubscription>(), badges, _db.UnitOfWork, _sender,
+            _db.Repo<User>(), _db.Repo<PushSubscription>(), _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(), badges, _db.UnitOfWork, _sender,
             NullLogger<WebPushDelivery>.Instance);
     }
 
@@ -347,7 +347,7 @@ public class WebPushDeliveryTests : IDisposable
         var shown = json.RootElement.GetProperty("notification");
 
         Assert.Equal("Absence alert", shown.GetProperty("title").GetString());
-        Assert.Equal("Omar was marked absent.", shown.GetProperty("body").GetString());
+        Assert.Equal("Omar was marked absent.\n— Muthabr | مثابر", shown.GetProperty("body").GetString());
         Assert.Equal(notification.Id.ToString("N"), shown.GetProperty("tag").GetString());
         Assert.False(shown.GetProperty("renotify").GetBoolean());
         var click = shown.GetProperty("data").GetProperty("onActionClick").GetProperty("default");
@@ -412,7 +412,7 @@ public class WebPushDeliveryTests : IDisposable
         var shown = json.RootElement.GetProperty("notification");
 
         Assert.Equal("Ali Ahmed", shown.GetProperty("title").GetString()); // no Arabic name: never blank
-        Assert.Equal("Is there class today?", shown.GetProperty("body").GetString());
+        Assert.Equal("Is there class today?\n— Muthabr | مثابر", shown.GetProperty("body").GetString());
         Assert.Equal($"chat-{conversationId:N}", shown.GetProperty("tag").GetString());
         Assert.True(shown.GetProperty("renotify").GetBoolean());
         Assert.Equal($"/inbox?chat={conversationId}", shown.GetProperty("data")
@@ -431,7 +431,10 @@ public class WebPushDeliveryTests : IDisposable
         Assert.True(Encoding.UTF8.GetByteCount(payload) < 2000, "must stay far below the 4 KB push limit");
 
         using var json = JsonDocument.Parse(payload);
-        var body = json.RootElement.GetProperty("notification").GetProperty("body").GetString()!;
+        var shownBody = json.RootElement.GetProperty("notification").GetProperty("body").GetString()!;
+        // The signature line comes after the cut, so a long message never pushes it off.
+        Assert.EndsWith("\n— Muthabr | مثابر", shownBody);
+        var body = shownBody[..shownBody.LastIndexOf('\n')];
         Assert.True(body.Length <= WebPushDelivery.MaxBodyLength);
         Assert.EndsWith("…", body);
         Assert.DoesNotContain('�', body);
