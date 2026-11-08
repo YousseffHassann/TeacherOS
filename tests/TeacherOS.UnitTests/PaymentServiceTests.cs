@@ -519,7 +519,7 @@ public class PaymentServiceTests : IDisposable
     [Fact]
     public async Task OnlineOnly_NoPlanNoPayment_IsFullyLocked()
     {
-        // A center student with no footprint is unrestricted (null); an online-only
+        // A center student with no footprint is free (null); an online-only
         // student is locked out of every lesson until they pay.
         MakeOnlineOnly();
         Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
@@ -531,8 +531,7 @@ public class PaymentServiceTests : IDisposable
         MakeOnlineOnly();
         await Subscribe(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
 
-        // A center student is covered from the subscription's start date; the online-only
-        // student stays fully locked until the first payment.
+        // The student stays fully locked until the first payment.
         Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
 
         await Pay(1200);
@@ -553,8 +552,55 @@ public class PaymentServiceTests : IDisposable
         });
         _db.Context.SaveChanges();
 
-        // A refunded center student keeps material older than "now"; a refunded
-        // online-only student keeps nothing.
+        // A refunded student keeps no materials at all.
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    // --- Center students: materials lock until paid, like online-only; the door pass doesn't ---
+
+    [Fact]
+    public async Task Center_NoPlanNoPayment_MaterialsStayOpen()
+    {
+        // No plan and no payments = a free student: nothing is locked.
+        Assert.Null(await _service.GetPaidThroughUtcAsync(_student.Id));
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task Center_NewSubscription_LocksMaterials_ButNotTheDoorPass()
+    {
+        await Subscribe(_clock.UtcNow);
+
+        // Lessons stay locked until the first payment...
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+        // ...while the QR entry pass keeps covering the student from the start date.
+        Assert.True(await _service.IsPaymentCurrentAsync(_student.Id));
+
+        await Pay(1200);
+        Assert.Equal(_clock.UtcNow.AddMonths(1), await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task Center_PaidPerSession_OpensMaterialsForAMonth()
+    {
+        SubscribePerSession(startDaysAgo: 3, amount: 100, groupId: null);
+        Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
+
+        await Pay(100);
+        Assert.Equal(_clock.UtcNow.AddMonths(1), await _service.GetPaidThroughUtcAsync(_student.Id));
+    }
+
+    [Fact]
+    public async Task Center_RefundReversal_RelocksEverything()
+    {
+        await Subscribe(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        await Pay(1200);
+        _db.Context.Add(new PaymentTransaction
+        {
+            TenantId = _tenantId, StudentId = _student.Id, Amount = -1200, PaymentDateUtc = _clock.UtcNow
+        });
+        _db.Context.SaveChanges();
+
         Assert.Equal(DateTime.MinValue, await _service.GetPaidThroughUtcAsync(_student.Id));
     }
 

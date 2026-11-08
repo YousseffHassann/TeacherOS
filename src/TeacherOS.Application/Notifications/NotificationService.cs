@@ -316,11 +316,15 @@ public sealed class NotificationService(
 
         var creds = await tenants.Query()
             .Where(t => t.Id == tenantId)
-            .Select(t => new { t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId })
+            .Select(t => new
+            {
+                t.Name, t.NameAr, t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId
+            })
             .FirstOrDefaultAsync(ct);
         var route = whatsAppResolver.Resolve(creds?.WhatsAppGateway,
             creds?.WhatsAppIdInstance, creds?.WhatsAppApiToken, creds?.NexusWaInstanceId);
         if (!route.CanSend) return 0;
+        text = MessageBranding.WithHeader(text, MessageBranding.CenterName(creds?.Name, creds?.NameAr));
 
         // Delay comes first so concurrent per-student calls (a whole class marked absent)
         // spread out instead of bursting. Only captured data crosses the boundary.

@@ -1,18 +1,21 @@
+using TeacherOS.Application.Common;
 using TeacherOS.Domain.Notifications;
 
 namespace TeacherOS.Infrastructure.Notifications;
 
 /// <summary>
 /// A notification as the text of a chat message (Telegram, WhatsApp). A chat is read outside
-/// the app, so a notification about something to open carries its link there; the inbox and
-/// the push alert already land inside the app and keep the text alone.
+/// the app, so it opens with the center's name and the Muthabr mark, and a notification about
+/// something to open carries its link there; the inbox and the push alert already land inside
+/// the app and keep the text alone.
 /// </summary>
 public static class NotificationChatText
 {
-    public static string Compose(Notification notification, string publicWebUrl)
+    public static string Compose(Notification notification, string publicWebUrl, string? centerName)
     {
         var text = $"📢 {notification.Title}\n\n{notification.Message}";
-        return LinkFor(notification, publicWebUrl) is { } link ? $"{text}\n\n{link}" : text;
+        if (LinkFor(notification, publicWebUrl) is { } link) text = $"{text}\n\n{link}";
+        return MessageBranding.WithHeader(text, centerName);
     }
 
     /// <summary>Where the notification points in the SPA; null when it points nowhere.</summary>

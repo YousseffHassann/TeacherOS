@@ -302,7 +302,8 @@ public sealed class StudentService(
 
         var url = appOptions.Value.PublicWebUrl.TrimEnd('/');
         var text =
-            $"Muthabr | مثابر — {student.FullName}\n\n" +
+            $"🏫 {MessageBranding.Signature(MessageBranding.CenterName(tenant.Name, tenant.NameAr))}\n" +
+            $"{student.FullName}\n\n" +
             "Your student account is ready / تم إنشاء حساب الطالب\n\n" +
             $"Login / تسجيل الدخول: {url}/login\n" +
             $"Email / البريد الإلكتروني: {email}\n" +

@@ -15,6 +15,7 @@ namespace TeacherOS.Infrastructure.Notifications;
 /// </summary>
 public sealed class TelegramNotificationDispatcher(
     IRepository<User> users,
+    IRepository<TeacherOS.Domain.Tenancy.Tenant> tenants,
     ITelegramSender telegram,
     IOptions<AppOptions> appOptions,
     ILogger<TelegramNotificationDispatcher> logger) : INotificationDispatcher
@@ -30,7 +31,8 @@ public sealed class TelegramNotificationDispatcher(
             .ToListAsync(ct);
         if (chatIds.Count == 0) return;
 
-        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl);
+        var centerName = await MessageBranding.CenterNameAsync(tenants, notification.TenantId, ct);
+        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl, centerName);
         var sent = 0;
         foreach (var chatId in chatIds)
             if (await telegram.SendAsync(chatId, text, ct))
