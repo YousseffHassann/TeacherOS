@@ -100,7 +100,7 @@ public sealed class ParentPortalService(
                 .Where(t => t.Id == parent.TenantId)
                 .Select(t => new
                 {
-                    t.Name, t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId
+                    t.Name, t.NameAr, t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId
                 })
                 .FirstOrDefaultAsync(ct);
 
@@ -114,9 +114,11 @@ public sealed class ParentPortalService(
                 return;
             }
 
-            var centerName = string.IsNullOrWhiteSpace(tenant?.Name) ? "مثابر" : tenant!.Name;
+            var center = MessageBranding.CenterName(tenant?.Name, tenant?.NameAr);
+            var centerName = center ?? "مثابر";
             var loginUrl = appOptions.Value.PublicWebUrl;
             var text =
+                $"🏫 {MessageBranding.Signature(center)}\n\n" +
                 $"مرحبًا {parent.FirstName}، تم إنشاء حساب ولي الأمر الخاص بك في {centerName}.\n" +
                 $"رابط الدخول: {loginUrl}\n" +
                 $"اسم المستخدم: {email}\n" +

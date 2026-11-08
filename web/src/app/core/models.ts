@@ -652,7 +652,7 @@ export interface LessonListItem {
   videoCount?: number;
   watchedVideoCount?: number;
   /** Student portal only: why the lesson is locked and which earlier lesson holds the
-   *  gate. 'Payment' (online-only students) means paying the fees unlocks it. */
+   *  gate. 'Payment' means paying the fees unlocks it. */
   lockKind?: 'Quiz' | 'Videos' | 'Payment' | null;
   lockedByLessonId?: string | null;
   lockedByLessonTitle?: string | null;

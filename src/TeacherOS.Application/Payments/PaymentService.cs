@@ -81,11 +81,12 @@ public interface IPaymentService
     /// <paramref name="sessionAlreadyAttended"/> true for a re-scan of a session already
     /// recorded (no extra credit is required).</summary>
     Task<bool> CanAttendSessionAsync(Guid studentId, Guid groupId, bool sessionAlreadyAttended, CancellationToken ct = default);
-    /// <summary>The moment the student's payments cover up to, or null when
-    /// unrestricted (no payment footprint, or a settled one-time plan). Materials
-    /// dated after this moment are locked until a new payment lands. Online-only
-    /// students fail closed instead: with no net-positive payment the result is
-    /// <see cref="DateTime.MinValue"/>, locking every lesson until they pay.</summary>
+    /// <summary>The moment the student's lesson materials are paid up to, or null when
+    /// unrestricted (a settled one-time plan, or a center student with no plan and no
+    /// payments). Materials dated after this moment are locked until a new payment lands.
+    /// Everyone on a plan fails closed: with no net-positive payment the result is
+    /// <see cref="DateTime.MinValue"/>, locking every lesson until they pay. The door
+    /// pass (<see cref="IsPaymentCurrentAsync"/>) keeps its own, more lenient rule.</summary>
     Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default);
 }
 
@@ -138,7 +139,7 @@ public sealed class PaymentService(
         if (activePerSession.Count > 0 && !hasOtherActive)
             return true;
 
-        var paidThrough = await GetPaidThroughUtcAsync(studentId, ct);
+        var paidThrough = await ComputePaidThroughAsync(studentId, forMaterials: false, ct);
         return paidThrough is not { } limit || clock.UtcNow <= limit;
     }
 
@@ -235,16 +236,24 @@ public sealed class PaymentService(
         public decimal Balance => Math.Max(0, Expected - Paid);
     }
 
-    public async Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default)
+    public Task<DateTime?> GetPaidThroughUtcAsync(Guid studentId, CancellationToken ct = default) =>
+        ComputePaidThroughAsync(studentId, forMaterials: true, ct);
+
+    /// <summary>
+    /// Lesson materials fail closed for every student on a plan or with payments on file:
+    /// nothing opens (paid-through = <see cref="DateTime.MinValue"/>, so no lesson date can
+    /// precede it) until a net-positive payment lands. The door pass
+    /// (<paramref name="forMaterials"/> false) keeps the lenient center posture — a new
+    /// subscription is covered from its start date — and fails closed only for online-only
+    /// students. A student with no plan and no payments is free: unrestricted, unless online-only.
+    /// </summary>
+    private async Task<DateTime?> ComputePaidThroughAsync(Guid studentId, bool forMaterials, CancellationToken ct)
     {
-        // Online-only students invert the default posture: a center student with no payment
-        // footprint is unrestricted, but an online-only student's materials stay locked
-        // (paid-through = DateTime.MinValue, so no lesson date can precede it) until a
-        // net-positive payment lands.
         var isOnlineOnly = await students.Query()
             .Where(s => s.Id == studentId)
             .Select(s => s.IsOnlineOnly)
             .FirstOrDefaultAsync(ct);
+        var failClosed = forMaterials || isOnlineOnly;
 
         // Anchor the paid-through window on the last POSITIVE payment — a refund/void reversal is a
         // negative transaction and must never push coverage forward — and treat coverage as void
@@ -261,13 +270,13 @@ public sealed class PaymentService(
             .ToListAsync(ct);
 
         // A positive payment that has since been fully reversed (net ≤ 0) revokes coverage now —
-        // regardless of plan — instead of the negative row extending the window. A refunded
-        // online-only student loses everything, not just recent material.
+        // regardless of plan — instead of the negative row extending the window. Refunded
+        // materials are lost entirely, not just recent ones.
         if (lastPayment is not null && netPaid <= 0)
-            return isOnlineOnly ? DateTime.MinValue : clock.UtcNow.AddSeconds(-1);
+            return failClosed ? DateTime.MinValue : clock.UtcNow.AddSeconds(-1);
 
         // No plan on file: ad-hoc payers get a rolling month; unpaid+unplanned center
-        // students are unrestricted, unpaid online-only students are fully locked.
+        // students are free (unrestricted), unpaid online-only students are fully locked.
         if (cycles.Count == 0)
             return lastPayment is { } paid ? paid.AddMonths(1)
                 : isOnlineOnly ? DateTime.MinValue : null;
@@ -279,17 +288,17 @@ public sealed class PaymentService(
         // Window follows the most lenient recurring cycle; for PerSession the real
         // gate is the attended-session balance in IsPaymentCurrentAsync — this window
         // only applies when a per-session plan is mixed with another active plan.
-        // A subscription alone opens nothing for an online-only student — only the
-        // first payment does — while a center student is covered from its start date.
+        // A subscription alone opens no materials — only the first payment does — while
+        // the door pass covers a center student from the subscription's start date.
         var months = cycles.Contains(BillingCycle.Quarterly) ? 3 : 1;
         var reference = lastPayment
-            ?? (isOnlineOnly
+            ?? (failClosed
                 ? null
                 : await subscriptions.Query()
                     .Where(s => s.StudentId == studentId)
                     .MinAsync(s => (DateTime?)s.StartDateUtc, ct));
         return reference is { } r ? r.AddMonths(months)
-            : isOnlineOnly ? DateTime.MinValue : null;
+            : failClosed ? DateTime.MinValue : null;
     }
 
     public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>

@@ -4,17 +4,20 @@ using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Students;
+using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Notifications;
 
 /// <summary>
 /// Builds wa.me tap-to-send contact lists for a set of students. WhatsApp has no
-/// send API in this deployment — staff tap each contact to send the prefilled text.
+/// send API in this deployment — staff tap each contact to send the prefilled text,
+/// which opens with the center's name and the Muthabr mark like every other chat message.
 /// </summary>
 public sealed class WhatsAppContactsBuilder(
     IRepository<Student> students,
     IRepository<StudentParent> studentParents,
     IRepository<Parent> parents,
+    IRepository<Tenant> tenants,
     IOptions<AppOptions> appOptions)
 {
     /// <summary>Students themselves plus their parents (announcements, reminders).</summary>
@@ -46,6 +49,16 @@ public sealed class WhatsAppContactsBuilder(
                 .Select(s => new { s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr, s.PhoneNumber })
                 .ToListAsync(ct));
         }
+
+        if (contacts.Count == 0) return [];
+
+        // The students' own center (the tenant filter keeps them to the caller's).
+        var tenantId = await students.Query()
+            .Where(s => studentIds.Contains(s.Id))
+            .Select(s => (Guid?)s.TenantId)
+            .FirstOrDefaultAsync(ct);
+        var centerName = tenantId is { } id ? await MessageBranding.CenterNameAsync(tenants, id, ct) : null;
+        message = MessageBranding.WithHeader(message, centerName);
 
         var countryCode = appOptions.Value.DefaultPhoneCountryCode;
         return contacts

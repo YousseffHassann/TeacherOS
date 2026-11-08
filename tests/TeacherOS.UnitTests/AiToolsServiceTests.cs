@@ -56,6 +56,7 @@ public class AiToolsServiceTests : IDisposable
                 _db.Repo<Student>(),
                 _db.Repo<TeacherOS.Domain.Parents.StudentParent>(),
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
+                _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
             new CreateAttendanceSessionRequestValidator());
         var grades = new GradeService(_db.Repo<Student>(), _db.Repo<AssignmentSubmission>(), _db.Repo<ExamAttempt>());

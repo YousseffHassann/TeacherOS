@@ -37,7 +37,10 @@ public sealed class WhatsAppNotificationDispatcher(
         // is set) along with the matching credentials.
         var tenantCreds = await tenants.Query()
             .Where(t => t.Id == notification.TenantId)
-            .Select(t => new { t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId })
+            .Select(t => new
+            {
+                t.Name, t.NameAr, t.WhatsAppGateway, t.WhatsAppIdInstance, t.WhatsAppApiToken, t.NexusWaInstanceId
+            })
             .FirstOrDefaultAsync(ct);
         var route = whatsAppResolver.Resolve(tenantCreds?.WhatsAppGateway,
             tenantCreds?.WhatsAppIdInstance, tenantCreds?.WhatsAppApiToken, tenantCreds?.NexusWaInstanceId);
@@ -69,7 +72,8 @@ public sealed class WhatsAppNotificationDispatcher(
             .ToList();
         if (numbers.Count == 0) return;
 
-        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl);
+        var text = NotificationChatText.Compose(notification, appOptions.Value.PublicWebUrl,
+            MessageBranding.CenterName(tenantCreds?.Name, tenantCreds?.NameAr));
         var type = notification.Type;
 
         // Detached from the request: pacing 30 parents would otherwise hold the
