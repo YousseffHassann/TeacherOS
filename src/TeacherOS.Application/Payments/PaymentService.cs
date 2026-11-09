@@ -32,7 +32,9 @@ public sealed record RecordPaymentRequest(
 
 public sealed record PaymentTransactionDto(
     Guid Id, Guid StudentId, string StudentName, string? StudentNameAr, decimal Amount, string CurrencyCode,
-    DateTime PaymentDateUtc, string? PaymentMethod, string? ReferenceNumber);
+    DateTime PaymentDateUtc, string? PaymentMethod, string? ReferenceNumber,
+    // Set when the payment bought a single lesson rather than settling tuition.
+    Guid? LessonId = null, string? LessonTitle = null);
 
 /// <summary>Computed live from subscriptions and transactions — never a stale flag.</summary>
 public sealed record StudentPaymentStatusDto(
@@ -144,14 +146,18 @@ public sealed class PaymentService(
     }
 
     /// <summary>Attended (present or late) session count in the window — the accrual
-    /// basis for per-session plans. A group scopes the count to that group's sessions;
-    /// null counts center-wide. An open end means every session since counts.</summary>
+    /// basis for per-session plans. A group scopes the count to the sittings attended
+    /// through that group (the record's own group, else its sheet's); null counts center-wide.
+    /// A sitting under the student's own lesson enrollment never counts: the lesson was paid
+    /// for already. An open end means every session since counts.</summary>
     private Task<int> AttendedSessionCountAsync(Guid studentId, DateTime fromUtc, DateTime? toUtc, Guid? groupId, CancellationToken ct) =>
         attendanceRecords.Query().CountAsync(r =>
             r.StudentId == studentId
             && (r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late)
             && !r.Session!.IsDeleted
-            && (groupId == null || r.Session.GroupId == groupId)
+            && !r.ViaLessonEnrollment
+            && (r.GroupId ?? r.Session.GroupId) != null
+            && (groupId == null || (r.GroupId ?? r.Session.GroupId) == groupId)
             && r.Session.SessionDateUtc >= fromUtc
             && (toUtc == null || r.Session.SessionDateUtc <= toUtc), ct);
 
@@ -167,8 +173,9 @@ public sealed class PaymentService(
             .ToListAsync(ct);
         if (subs.Count == 0) return ([], 0m);
 
+        // Lesson purchases are not tuition: they never settle a subscription's dues.
         var paidBySubscription = await transactions.Query()
-            .Where(t => t.StudentId == studentId)
+            .Where(t => t.StudentId == studentId && t.LessonId == null)
             .GroupBy(t => t.StudentSubscriptionId)
             .Select(g => new { SubscriptionId = g.Key, Total = g.Sum(t => t.Amount) })
             .ToListAsync(ct);
@@ -258,7 +265,8 @@ public sealed class PaymentService(
         // Anchor the paid-through window on the last POSITIVE payment — a refund/void reversal is a
         // negative transaction and must never push coverage forward — and treat coverage as void
         // when payments net to non-positive, so a refund/chargeback re-locks time-based gating.
-        var studentTx = transactions.Query().Where(t => t.StudentId == studentId);
+        // Lesson purchases buy that lesson only; they must not open a month of materials.
+        var studentTx = transactions.Query().Where(t => t.StudentId == studentId && t.LessonId == null);
         var lastPayment = await studentTx
             .Where(t => t.Amount > 0)
             .MaxAsync(t => (DateTime?)t.PaymentDateUtc, ct);
@@ -556,7 +564,8 @@ public sealed class PaymentService(
             .Select(t => new PaymentTransactionDto(
                 t.Id, t.StudentId, t.Student!.FirstName + " " + t.Student.LastName,
                 t.Student.FirstNameAr + " " + t.Student.LastNameAr,
-                t.Amount, t.CurrencyCode, t.PaymentDateUtc, t.PaymentMethod, t.ReferenceNumber))
+                t.Amount, t.CurrencyCode, t.PaymentDateUtc, t.PaymentMethod, t.ReferenceNumber,
+                t.LessonId, t.Lesson != null ? t.Lesson.Title : null))
             .ToPagedResultAsync(page, pageSize, ct);
     }
 

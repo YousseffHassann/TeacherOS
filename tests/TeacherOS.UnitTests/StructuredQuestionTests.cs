@@ -93,7 +93,7 @@ public class StructuredQuestionTests : IDisposable
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.AnswerPhotos(studentUser), _db.UnitOfWork,
             studentUser,
             new FakeStreamTokenService(),
-            lessonGates, new FakeNotificationService(), _clock, Options.Create(new AppOptions()));
+            lessonGates, TestEntitlements.Create(_db, _clock, gates: lessonGates), new FakeNotificationService(), _clock, Options.Create(new AppOptions()));
     }
 
     private Guid[] CorrectOrder => _steps.Select(s => s.Id).ToArray();

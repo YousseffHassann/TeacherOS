@@ -107,6 +107,9 @@ public class PaymentIntent : AuditableEntity, ITenantOwned
     public Guid TenantId { get; set; }
     public Guid StudentId { get; set; }
     public Guid? StudentSubscriptionId { get; set; }
+    /// <summary>Set when the payer is buying one lesson rather than settling tuition: the credit
+    /// enrolls the student in it and stays out of the tuition balance.</summary>
+    public Guid? LessonId { get; set; }
 
     /// <summary>Sent to Paymob as special_reference, returned as order.merchant_order_id. A fresh v4
     /// Guid ("N"). NOTE: this field is NOT part of Paymob's HMAC-signed set — the webhook must also

@@ -26,8 +26,9 @@ public sealed class AttendanceController(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         [FromQuery] Guid? groupId = null,
+        [FromQuery] Guid? lessonId = null,
         CancellationToken ct = default) =>
-        Ok(await attendanceService.GetSessionsAsync(page, pageSize, groupId, ct));
+        Ok(await attendanceService.GetSessionsAsync(page, pageSize, groupId, lessonId, ct));
 
     [HttpGet("sessions/{sessionId:guid}")]
     public async Task<ActionResult<SessionDetailDto>> GetSession(Guid sessionId, CancellationToken ct) =>

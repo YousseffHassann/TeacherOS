@@ -74,11 +74,11 @@ public class LessonRecordingAccessTests : IDisposable
         var gates = new LessonGateService(
             _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
+        var entitlements = TestEntitlements.Create(_db, _clock, payments, gates);
         var watch = new LessonWatchService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork, _user, _clock);
-        var access = new LessonAccessService(
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), payments, gates, _user, _clock);
+            entitlements, _db.Repo<Student>(), _db.UnitOfWork, _user, _clock);
+        var access = new LessonAccessService(_db.Repo<Student>(), entitlements, _user);
 
         _service = new LessonResourceService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.UnitOfWork,

@@ -56,6 +56,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<LessonResource> LessonResources => Set<LessonResource>();
     public DbSet<LessonSession> LessonSessions => Set<LessonSession>();
+    public DbSet<LessonEnrollment> LessonEnrollments => Set<LessonEnrollment>();
+    public DbSet<LessonCode> LessonCodes => Set<LessonCode>();
     public DbSet<LessonResourceWatch> LessonResourceWatches => Set<LessonResourceWatch>();
     public DbSet<LessonComment> LessonComments => Set<LessonComment>();
     public DbSet<LessonCommentReaction> LessonCommentReactions => Set<LessonCommentReaction>();

@@ -132,6 +132,7 @@ public sealed class ExamAttemptService(
     ICurrentUser currentUser,
     IStreamTokenService streamTokens,
     ILessonGateService lessonGates,
+    ILessonEntitlements entitlements,
     INotificationService notificationService,
     IClock clock,
     IOptions<AppOptions> appOptions) : IExamAttemptService
@@ -609,6 +610,15 @@ public sealed class ExamAttemptService(
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
+
+        // A lesson quiz goes with its lesson: whoever enrolled in the lesson on their own takes
+        // it, and a purchase-only lesson's quiz is theirs alone.
+        if (exam.LessonId is { } lessonId)
+        {
+            if (await entitlements.OwnsAsync(student.Id, lessonId, ct)) return student;
+            if (await entitlements.IsPurchaseOnlyAsync(lessonId, ct))
+                throw new ForbiddenAccessException(LessonEntitlements.PurchaseRequiredMessage());
+        }
 
         var enrolled = await enrollments.Query().AnyAsync(e =>
             e.StudentId == student.Id &&

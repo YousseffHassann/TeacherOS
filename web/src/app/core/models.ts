@@ -652,8 +652,9 @@ export interface LessonListItem {
   videoCount?: number;
   watchedVideoCount?: number;
   /** Student portal only: why the lesson is locked and which earlier lesson holds the
-   *  gate. 'Payment' means paying the fees unlocks it. */
-  lockKind?: 'Quiz' | 'Videos' | 'Payment' | null;
+   *  gate. 'Payment' means paying the fees unlocks it; 'Purchase' means the lesson is sold on
+   *  its own and the student enrolls in it (store page). */
+  lockKind?: 'Quiz' | 'Videos' | 'Payment' | 'Purchase' | null;
   lockedByLessonId?: string | null;
   lockedByLessonTitle?: string | null;
   /** Cover image: a signed per-user URL (API-relative). Null = draw a generated cover. */
@@ -661,6 +662,82 @@ export interface LessonListItem {
   posterUrl?: string | null;
   /** Student portal only: created within the last week ("new" ribbon). */
   isNew?: boolean;
+  /** Student portal only: enrolled in this lesson on their own, until when (null = for good). */
+  isOwned?: boolean;
+  accessExpiresAtUtc?: string | null;
+  /** Price of enrolling in the lesson alone; null when it is not sold separately. */
+  price?: number | null;
+}
+
+/** How students get into a lesson: its groups, its groups plus buyers, or buyers only. */
+export type LessonAccessMode = 'Groups' | 'GroupsOrPurchase' | 'PurchaseOnly';
+export type LessonEnrollmentSource = 'Online' | 'Code' | 'Staff';
+
+export interface LessonBuyer {
+  enrollmentId: string;
+  studentId: string;
+  studentName: string;
+  studentNameAr: string | null;
+  studentCode: string | null;
+  source: LessonEnrollmentSource;
+  amountPaid: number | null;
+  enrolledAtUtc: string;
+  expiresAtUtc: string | null;
+  revokedAtUtc: string | null;
+  isActive: boolean;
+}
+
+/** Staff: one lesson sold as a course of its own. */
+export interface LessonSales {
+  lessonId: string;
+  accessMode: LessonAccessMode;
+  price: number | null;
+  accessDays: number | null;
+  currencyCode: string;
+  canSellOnline: boolean;
+  activeCount: number;
+  revenue: number;
+  codesTotal: number;
+  codesRedeemed: number;
+  buyers: LessonBuyer[];
+}
+
+/** A printed single-use unlock code ("ABCDE-FGHJK"). */
+export interface LessonCode {
+  id: string;
+  code: string;
+  label: string | null;
+  createdAtUtc: string;
+  redeemedAtUtc: string | null;
+  redeemedByName: string | null;
+  redeemedByNameAr: string | null;
+}
+
+/** Student store: a lesson on sale. */
+export interface LessonOffer {
+  lessonId: string;
+  title: string;
+  topic: string | null;
+  description: string | null;
+  courseTitle: string;
+  lessonDateUtc: string | null;
+  price: number;
+  currencyCode: string;
+  accessDays: number | null;
+  videoCount: number;
+  fileCount: number;
+  hasPoster: boolean;
+  posterUrl: string | null;
+  inMyCourses: boolean;
+  isOwned: boolean;
+  accessExpiresAtUtc: string | null;
+  canPayOnline: boolean;
+}
+
+export interface RedeemLessonCodeResult {
+  lessonId: string;
+  lessonTitle: string;
+  accessExpiresAtUtc: string | null;
 }
 
 export interface LessonSession {
@@ -690,15 +767,19 @@ export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
 /** 'Online' = followed the lesson's live broadcast long enough to count as present. */
 export type CheckinMethod = 'Manual' | 'Qr' | 'ExternalCode' | 'Online';
 
+/** A group sheet (groupId set, optionally for a lesson) or a lesson sheet (no group): the lesson's
+ *  own sheet, seating its group members and the students who enrolled in it. */
 export interface AttendanceSession {
   id: string;
-  groupId: string;
-  groupName: string;
+  groupId: string | null;
+  groupName: string | null;
   courseTitle: string;
   sessionDateUtc: string;
   notes: string | null;
   presentCount: number;
   totalMarked: number;
+  lessonId?: string | null;
+  lessonTitle?: string | null;
 }
 
 export interface SessionRosterEntry {
@@ -709,6 +790,10 @@ export interface SessionRosterEntry {
   status: AttendanceStatus | null;
   note: string | null;
   method: CheckinMethod | null;
+  /** Why they are on the sheet: their group (null when in none of the lesson's groups) and
+   *  whether they enrolled in the lesson on their own. */
+  groupName?: string | null;
+  enrolledInLesson?: boolean;
 }
 
 export interface SessionDetail {
@@ -1121,6 +1206,8 @@ export interface PaymentStatusInfo {
   amount: number;
   currencyCode: string;
   paidAtUtc: string | null;
+  /** Set when the payment enrolled the student in one lesson. */
+  lessonId?: string | null;
 }
 
 /** Payer-facing overview: live status + per-plan breakdown + recorded transactions. */

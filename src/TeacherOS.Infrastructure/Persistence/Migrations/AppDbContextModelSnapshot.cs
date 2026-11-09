@@ -1145,6 +1145,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AttendanceSessionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Method")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1165,7 +1168,12 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ViaLessonEnrollment")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
 
                     b.HasIndex("StudentId");
 
@@ -1187,7 +1195,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<Guid>("GroupId")
+                    b.Property<Guid?>("GroupId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<bool>("IsDeleted")
@@ -1217,6 +1225,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId");
 
                     b.HasIndex("GroupId", "SessionDateUtc");
+
+                    b.HasIndex("LessonId", "SessionDateUtc");
 
                     b.ToTable("AttendanceSessions");
                 });
@@ -1587,6 +1597,12 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("AccessDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AccessMode")
+                        .HasColumnType("int");
+
                     b.Property<bool>("CommentsClosed")
                         .HasColumnType("bit");
 
@@ -1623,6 +1639,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
                     b.Property<string>("Summary")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -1654,6 +1674,58 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId");
 
                     b.ToTable("Lessons");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RedeemedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("RedeemedByStudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("RedeemedByStudentId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("LessonCodes");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonComment", b =>
@@ -1736,6 +1808,71 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("LessonCommentReactions");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonEnrollment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("AmountPaid")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("EnrolledAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LessonCodeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PaymentTransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonCodeId");
+
+                    b.HasIndex("PaymentTransactionId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("LessonId", "StudentId")
+                        .IsUnique();
+
+                    b.ToTable("LessonEnrollments");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonResource", b =>
@@ -2625,6 +2762,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<long>("IntendedAmountCents")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Method")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
@@ -2666,6 +2806,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LessonId");
 
                     b.HasIndex("SpecialReference")
                         .IsUnique();
@@ -2756,6 +2898,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -2794,6 +2939,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasIndex("GatewayTransactionId")
                         .IsUnique()
                         .HasFilter("[GatewayTransactionId] IS NOT NULL");
+
+                    b.HasIndex("LessonId");
 
                     b.HasIndex("PaymentIntentId")
                         .IsUnique()
@@ -4393,8 +4540,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasOne("TeacherOS.Domain.Academics.Group", "Group")
                         .WithMany()
                         .HasForeignKey("GroupId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Group");
                 });
@@ -4456,6 +4602,24 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Navigation("Group");
                 });
 
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonCode", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", "RedeemedBy")
+                        .WithMany()
+                        .HasForeignKey("RedeemedByStudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Lesson");
+
+                    b.Navigation("RedeemedBy");
+                });
+
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonComment", b =>
                 {
                     b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
@@ -4483,6 +4647,35 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Comment");
+                });
+
+            modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonEnrollment", b =>
+                {
+                    b.HasOne("TeacherOS.Domain.Lessons.LessonCode", null)
+                        .WithMany()
+                        .HasForeignKey("LessonCodeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TeacherOS.Domain.Payments.PaymentTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TeacherOS.Domain.Students.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Lesson");
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("TeacherOS.Domain.Lessons.LessonResource", b =>
@@ -4652,6 +4845,11 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeacherOS.Domain.Payments.PaymentIntent", b =>
                 {
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TeacherOS.Domain.Students.Student", null)
                         .WithMany()
                         .HasForeignKey("StudentId")
@@ -4666,6 +4864,11 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeacherOS.Domain.Payments.PaymentTransaction", b =>
                 {
+                    b.HasOne("TeacherOS.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TeacherOS.Domain.Payments.PaymentIntent", null)
                         .WithMany()
                         .HasForeignKey("PaymentIntentId")
@@ -4680,6 +4883,8 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.HasOne("TeacherOS.Domain.Payments.StudentSubscription", null)
                         .WithMany("Transactions")
                         .HasForeignKey("StudentSubscriptionId");
+
+                    b.Navigation("Lesson");
 
                     b.Navigation("Student");
                 });

@@ -96,6 +96,7 @@ public sealed class StudentPortalQueries(
     IPaymentService payments,
     IPaymobConfigService paymobConfig,
     ILessonGateService lessonGates,
+    ILessonEntitlements entitlements,
     ISignedImageUrls imageUrls,
     IClock clock) : IStudentPortalQueries
 {
@@ -143,20 +144,26 @@ public sealed class StudentPortalQueries(
         var student = await RequireStudentAsync(ct);
         if (!student.IsActive) return []; // inactive students see no materials at all
 
-        var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
+        var scope = await entitlements.ScopeOfAsync(student.Id, ct);
+        IReadOnlyCollection<Guid> groupIds = scope.GroupIds;
+        IReadOnlyCollection<Guid> ownedIds = scope.OwnedLessonIds;
         var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
         var paymentLimit = paidThrough is { } pt && clock.UtcNow > pt ? pt : (DateTime?)null;
 
+        // Everything they can open, plus their courses' purchase-only lessons as cards to buy.
         var query = lessons.Query()
             .Where(l => l.IsPublished)
-            .Where(LessonAudience.DeliveredTo(groupIds, courseIds));
+            .Where(LessonAudience.VisibleTo(scope));
 
         // Payment lapsed (or never made): the full list stays, with the unpaid lessons
         // rendered as payment-locked cards, so the student sees what a payment unlocks.
+        // A lesson they enrolled in on their own is paid for already, and a purchase-only
+        // lesson is unlocked by buying it, not by tuition.
         var paymentLocked = new HashSet<Guid>();
         if (paymentLimit is { } cutoff)
             paymentLocked = (await query
-                .Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) > cutoff)
+                .Where(l => (l.LessonDateUtc ?? l.CreatedAtUtc) > cutoff &&
+                    l.AccessMode != LessonAccessMode.PurchaseOnly && !ownedIds.Contains(l.Id))
                 .Select(l => l.Id)
                 .ToListAsync(ct)).ToHashSet();
 
@@ -174,15 +181,24 @@ public sealed class StudentPortalQueries(
                     false, null,
                     l.Resources.Count(r => r.ResourceType == LessonResourceType.Video)),
                 l.PosterStoragePath,
-                l.CreatedAtUtc
+                l.CreatedAtUtc,
+                l.AccessMode,
+                l.Price
             })
             .ToListAsync(ct);
         var list = rows.Select(x => x.Item with
         {
             HasPoster = x.PosterStoragePath != null,
             PosterUrl = imageUrls.LessonPoster(x.Item.Id, x.PosterStoragePath),
-            IsNew = x.CreatedAtUtc >= newSince
+            IsNew = x.CreatedAtUtc >= newSince,
+            IsOwned = scope.Owned.ContainsKey(x.Item.Id),
+            AccessExpiresAtUtc = scope.Owned.GetValueOrDefault(x.Item.Id),
+            Price = x.AccessMode == LessonAccessMode.Groups ? null : x.Price
         }).ToList();
+        var purchaseLocked = rows
+            .Where(x => x.AccessMode == LessonAccessMode.PurchaseOnly && !scope.Owned.ContainsKey(x.Item.Id))
+            .Select(x => x.Item.Id)
+            .ToHashSet();
 
         var lessonIds = list.Select(l => l.Id).ToList();
         var watchedByLesson = await resourceWatches.Query()
@@ -199,14 +215,14 @@ public sealed class StudentPortalQueries(
         return list
             .Select(l =>
             {
+                var watched = watchedByLesson.GetValueOrDefault(l.Id);
+                // Bought lessons are open: no tuition window or progression gate applies.
+                if (l.IsOwned) return l with { WatchedVideoCount = watched };
+                if (purchaseLocked.Contains(l.Id))
+                    return l with { IsLocked = true, LockKind = "Purchase", WatchedVideoCount = watched };
                 // Payment wins over progression gates: no amount of watching opens it.
                 if (paymentLocked.Contains(l.Id))
-                    return l with
-                    {
-                        IsLocked = true,
-                        LockKind = "Payment",
-                        WatchedVideoCount = watchedByLesson.GetValueOrDefault(l.Id)
-                    };
+                    return l with { IsLocked = true, LockKind = "Payment", WatchedVideoCount = watched };
                 locked.TryGetValue(l.Id, out var gate);
                 return l with
                 {
@@ -215,7 +231,7 @@ public sealed class StudentPortalQueries(
                     LockKind = gate?.Kind.ToString(),
                     LockedByLessonId = gate?.GateLessonId,
                     LockedByLessonTitle = gate?.GateLessonTitle,
-                    WatchedVideoCount = watchedByLesson.GetValueOrDefault(l.Id)
+                    WatchedVideoCount = watched
                 };
             })
             .ToList();
@@ -228,13 +244,17 @@ public sealed class StudentPortalQueries(
             throw new ForbiddenAccessException(ValidationMessages.L(
                 "Your account is inactive — contact your center.",
                 "حسابك غير نشط — تواصل مع السنتر."));
-        await EnsureLessonNotPaymentLockedAsync(student.Id, lessonId, ct);
-        await lessonGates.EnsureNotLockedAsync(student.Id, lessonId, ct);
-        var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
+
+        var lesson = await lessons.Query()
+            .Include(l => l.Sessions)
+            .FirstOrDefaultAsync(l => l.Id == lessonId && l.IsPublished, ct)
+            ?? throw new NotFoundException(nameof(Lesson), lessonId);
+        // Owners, or group members past the tuition window, progression gates and membership.
+        await entitlements.EnsureStudentCanOpenAsync(lesson, student.Id, ct);
+        var (groupIds, _) = await MyScopeAsync(student.Id, ct);
 
         var row = await lessons.Query()
-            .Where(l => l.Id == lessonId && l.IsPublished)
-            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
+            .Where(l => l.Id == lessonId)
             .Select(l => new
             {
                 Dto = new LessonDto(
@@ -314,11 +334,18 @@ public sealed class StudentPortalQueries(
     public async Task<IReadOnlyList<MyExamDto>> GetMyExamsAsync(CancellationToken ct = default)
     {
         var student = await RequireStudentAsync(ct);
-        var (groupIds, courseIds) = await MyScopeAsync(student.Id, ct);
+        var scope = await entitlements.ScopeOfAsync(student.Id, ct);
+        IReadOnlyCollection<Guid> groupIds = scope.GroupIds;
+        IReadOnlyCollection<Guid> courseIds = scope.CourseIds;
+        IReadOnlyCollection<Guid> ownedIds = scope.OwnedLessonIds;
 
+        // A lesson quiz goes with its lesson: an owned lesson brings its quiz, and a
+        // purchase-only lesson's quiz stays hidden from group members who did not buy it.
         var list = await exams.Query()
             .Where(e => e.Status == AssessmentStatus.Published &&
-                (e.GroupId == null ? courseIds.Contains(e.CourseId) : groupIds.Contains(e.GroupId.Value)))
+                ((e.LessonId != null && ownedIds.Contains(e.LessonId.Value)) ||
+                 ((e.GroupId == null ? courseIds.Contains(e.CourseId) : groupIds.Contains(e.GroupId.Value)) &&
+                  (e.Lesson == null || e.Lesson.AccessMode != LessonAccessMode.PurchaseOnly))))
             .OrderByDescending(e => e.AvailableFromUtc ?? e.CreatedAtUtc)
             .Select(e => new
             {
@@ -384,22 +411,6 @@ public sealed class StudentPortalQueries(
     {
         var student = await RequireStudentAsync(ct);
         return await qrCodes.GetOrCreateCurrentAsync(student.Id, ct);
-    }
-
-    /// <summary>Materials newer than the paid-through moment stay locked until payment.</summary>
-    private async Task EnsureLessonNotPaymentLockedAsync(Guid studentId, Guid lessonId, CancellationToken ct)
-    {
-        var paidThrough = await payments.GetPaidThroughUtcAsync(studentId, ct);
-        if (paidThrough is not { } limit || clock.UtcNow <= limit) return;
-
-        var lessonDate = await lessons.Query()
-            .Where(l => l.Id == lessonId)
-            .Select(l => (DateTime?)(l.LessonDateUtc ?? l.CreatedAtUtc))
-            .FirstOrDefaultAsync(ct);
-        if (lessonDate is { } date && date > limit)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "This lesson is locked until the fees are settled.",
-                "هذا الدرس مقفول حتى سداد المصاريف."));
     }
 
     private async Task<Student> RequireStudentAsync(CancellationToken ct) =>

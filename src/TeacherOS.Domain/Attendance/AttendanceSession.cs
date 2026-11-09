@@ -4,10 +4,18 @@ using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Domain.Attendance;
 
+/// <summary>
+/// One attendance sheet. A group sheet (<see cref="GroupId"/> set) lists that group's members —
+/// plus, when it is for a lesson, the students who enrolled in the lesson on their own. A lesson
+/// sheet (no group, <see cref="LessonId"/> set) belongs to the lesson itself, the way a lesson
+/// taught in several sittings or sold as a course of its own takes attendance: everyone who can
+/// attend the lesson is on it, whatever their group.
+/// </summary>
 public class AttendanceSession : AuditableEntity, ITenantOwned, ISoftDeletable
 {
     public Guid TenantId { get; set; }
-    public Guid GroupId { get; set; }
+    /// <summary>Null for a lesson sheet.</summary>
+    public Guid? GroupId { get; set; }
     public Guid? LessonId { get; set; }
     public DateTime SessionDateUtc { get; set; }
     public string? Notes { get; set; }
@@ -42,6 +50,13 @@ public class AttendanceRecord : BaseEntity
     public string? Note { get; set; }
     public CheckinMethod Method { get; set; } = CheckinMethod.Manual;
     public DateTime RecordedAtUtc { get; set; }
+    /// <summary>The group the student attended through: the sheet's group, or on a lesson sheet the
+    /// student's own group among the lesson's. Null for a student who is in none of them (they came
+    /// in on their own enrollment). Group reports and per-session billing count by it.</summary>
+    public Guid? GroupId { get; set; }
+    /// <summary>The student attended under their own enrollment in the lesson: they paid for it
+    /// already, so the sitting never accrues a per-session charge.</summary>
+    public bool ViaLessonEnrollment { get; set; }
 
     public AttendanceSession? Session { get; set; }
     public Student? Student { get; set; }
