@@ -39,6 +39,11 @@ import { ApiProblem, LessonAccessMode, LessonBuyer, LessonCode, LessonSales, Stu
             <input id="sale-price" type="number" min="1" dir="ltr" [(ngModel)]="price" />
           </div>
           <div class="field">
+            <label for="sale-online-price">{{ 'sell.onlinePrice' | t }} (EGP)</label>
+            <input id="sale-online-price" type="number" min="1" dir="ltr" [(ngModel)]="onlinePrice" />
+            <small class="muted">{{ 'sell.onlinePriceHint' | t }}</small>
+          </div>
+          <div class="field">
             <label for="sale-access">{{ 'sell.access' | t }}</label>
             <div class="inline">
               <select id="sale-access" [(ngModel)]="limited">
@@ -99,13 +104,18 @@ import { ApiProblem, LessonAccessMode, LessonBuyer, LessonCode, LessonSales, Stu
             @if (!picked() && results().length) {
               <ul class="results">
                 @for (st of results(); track st.id) {
-                  <li><button class="link" (click)="pick(st)">{{ i18n.name(st.fullName, st.fullNameAr) }}</button></li>
+                  <li>
+                    <button class="link" (click)="pick(st)">{{ i18n.name(st.fullName, st.fullNameAr) }}</button>
+                    @if (st.isOnlineOnly) { <span class="badge">{{ 'students.onlineBadge' | t }}</span> }
+                  </li>
                 }
               </ul>
             }
             @if (picked(); as p) {
               <div class="row picked">
-                <strong>{{ i18n.name(p.fullName, p.fullNameAr) }}</strong>
+                <strong>{{ i18n.name(p.fullName, p.fullNameAr) }}
+                  @if (p.isOnlineOnly) { <span class="badge">{{ 'students.onlineBadge' | t }}</span> }
+                </strong>
                 <div class="field">
                   <label for="enroll-amount">{{ 'sell.amount' | t }}</label>
                   <input id="enroll-amount" type="number" min="0" dir="ltr" [(ngModel)]="amount" />
@@ -132,6 +142,7 @@ import { ApiProblem, LessonAccessMode, LessonBuyer, LessonCode, LessonSales, Stu
               <div>
                 <strong>{{ i18n.name(b.studentName, b.studentNameAr) }}</strong>
                 @if (b.studentCode) { <span class="muted"> #{{ b.studentCode }}</span> }
+                @if (b.isOnlineOnly) { <span class="badge">{{ 'students.onlineBadge' | t }}</span> }
                 <div class="muted small">
                   {{ 'sell.source.' + b.source | t }}
                   @if (b.amountPaid) { · {{ b.amountPaid | number: '1.0-2' }} {{ s.currencyCode }} }
@@ -243,6 +254,7 @@ export class LessonSalesPanel {
   protected readonly sales = signal<LessonSales | null>(null);
   protected readonly mode = signal<LessonAccessMode>('Groups');
   protected price: number | null = null;
+  protected onlinePrice: number | null = null;
   protected limited = false;
   protected days = 30;
   protected readonly saving = signal(false);
@@ -278,6 +290,7 @@ export class LessonSalesPanel {
     this.sales.set(s);
     this.mode.set(s.accessMode);
     this.price = s.price;
+    this.onlinePrice = s.onlinePrice;
     this.limited = s.accessDays != null;
     this.days = s.accessDays ?? 30;
   }
@@ -287,7 +300,13 @@ export class LessonSalesPanel {
     this.saving.set(true);
     const selling = this.mode() !== 'Groups';
     this.api
-      .update(this.lessonId(), this.mode(), selling || this.price ? this.price : null, selling && this.limited ? this.days : null)
+      .update(
+        this.lessonId(),
+        this.mode(),
+        selling || this.price ? this.price : null,
+        selling && this.limited ? this.days : null,
+        this.onlinePrice && this.onlinePrice > 0 ? this.onlinePrice : null,
+      )
       .subscribe({
         next: (s) => {
           this.load(s);
@@ -319,7 +338,8 @@ export class LessonSalesPanel {
 
   protected pick(student: StudentListItem): void {
     this.picked.set(student);
-    this.amount = this.sales()?.price ?? 0;
+    const s = this.sales();
+    this.amount = (student.isOnlineOnly ? (s?.onlinePrice ?? s?.price) : s?.price) ?? 0;
   }
 
   protected enroll(student: StudentListItem): void {
