@@ -9,7 +9,8 @@ using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Application.Lessons;
 
-public sealed record UpdateLessonSaleRequest(LessonAccessMode AccessMode, decimal? Price, int? AccessDays);
+/// <summary>Price is what center students pay; OnlinePrice, when set, is what online-only students pay instead.</summary>
+public sealed record UpdateLessonSaleRequest(LessonAccessMode AccessMode, decimal? Price, int? AccessDays, decimal? OnlinePrice = null);
 
 public sealed record LessonBuyerDto(
     Guid EnrollmentId,
@@ -22,7 +23,8 @@ public sealed record LessonBuyerDto(
     DateTime EnrolledAtUtc,
     DateTime? ExpiresAtUtc,
     DateTime? RevokedAtUtc,
-    bool IsActive);
+    bool IsActive,
+    bool IsOnlineOnly = false);
 
 public sealed record LessonSalesDto(
     Guid LessonId,
@@ -36,7 +38,8 @@ public sealed record LessonSalesDto(
     decimal Revenue,
     int CodesTotal,
     int CodesRedeemed,
-    IReadOnlyList<LessonBuyerDto> Buyers);
+    IReadOnlyList<LessonBuyerDto> Buyers,
+    decimal? OnlinePrice = null);
 
 /// <summary>Staff enrollment, e.g. after cash at the desk. An amount records the payment too
 /// (as lesson revenue, never tuition); no amount is a free enrollment.</summary>
@@ -99,7 +102,8 @@ public sealed class LessonSalesService(
                 e.Student.FirstNameAr + " " + e.Student.LastNameAr,
                 e.Student.ExternalCode,
                 e.Source, e.AmountPaid, e.EnrolledAtUtc, e.ExpiresAtUtc, e.RevokedAtUtc,
-                e.RevokedAtUtc == null && (e.ExpiresAtUtc == null || e.ExpiresAtUtc > now)))
+                e.RevokedAtUtc == null && (e.ExpiresAtUtc == null || e.ExpiresAtUtc > now),
+                e.Student.IsOnlineOnly))
             .ToListAsync(ct);
         var revenue = await transactions.Query()
             .Where(t => t.LessonId == lessonId)
@@ -113,7 +117,8 @@ public sealed class LessonSalesService(
             await paymobConfig.IsConfiguredAsync(ct),
             buyers.Count(b => b.IsActive), revenue,
             codesTotal, codesRedeemed,
-            buyers.Select(b => b with { StudentNameAr = NullIfBlank(b.StudentNameAr) }).ToList());
+            buyers.Select(b => b with { StudentNameAr = NullIfBlank(b.StudentNameAr) }).ToList(),
+            lesson.OnlinePrice);
     }
 
     public async Task<LessonSalesDto> UpdateAsync(Guid lessonId, UpdateLessonSaleRequest request, CancellationToken ct = default)
@@ -122,7 +127,12 @@ public sealed class LessonSalesService(
         var lesson = await RequireLessonAsync(lessonId, ct);
         lesson.AccessMode = request.AccessMode;
         // Kept when selling is switched off, so switching it back on restores the last price.
-        if (request.Price is { } price) lesson.Price = decimal.Round(price, 2);
+        if (request.Price is { } price)
+        {
+            lesson.Price = decimal.Round(price, 2);
+            // Travels with the price: cleared, everyone pays the same.
+            lesson.OnlinePrice = request.OnlinePrice is { } online ? decimal.Round(online, 2) : null;
+        }
         lesson.AccessDays = request.AccessDays;
         await unitOfWork.SaveChangesAsync(ct);
         return await GetAsync(lessonId, ct);
@@ -255,6 +265,7 @@ public sealed class UpdateLessonSaleRequestValidator : AbstractValidator<UpdateL
             .When(x => x.AccessMode != LessonAccessMode.Groups)
             .WithMessage(_ => ValidationMessages.L("Set a price to sell this lesson.", "حدّد سعرًا لبيع هذه الحصة."));
         RuleFor(x => x.Price).LessThanOrEqualTo(1_000_000).When(x => x.Price is not null);
+        RuleFor(x => x.OnlinePrice).GreaterThan(0).LessThanOrEqualTo(1_000_000).When(x => x.OnlinePrice is not null);
         RuleFor(x => x.AccessDays).InclusiveBetween(1, 3650).When(x => x.AccessDays is not null);
     }
 }

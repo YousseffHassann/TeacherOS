@@ -1631,6 +1631,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("LessonDateUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("OnlinePrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
                     b.Property<string>("PosterContentType")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");

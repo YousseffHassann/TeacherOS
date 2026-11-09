@@ -183,7 +183,8 @@ public sealed class StudentPortalQueries(
                 l.PosterStoragePath,
                 l.CreatedAtUtc,
                 l.AccessMode,
-                l.Price
+                l.Price,
+                l.OnlinePrice
             })
             .ToListAsync(ct);
         var list = rows.Select(x => x.Item with
@@ -193,7 +194,8 @@ public sealed class StudentPortalQueries(
             IsNew = x.CreatedAtUtc >= newSince,
             IsOwned = scope.Owned.ContainsKey(x.Item.Id),
             AccessExpiresAtUtc = scope.Owned.GetValueOrDefault(x.Item.Id),
-            Price = x.AccessMode == LessonAccessMode.Groups ? null : x.Price
+            Price = x.AccessMode == LessonAccessMode.Groups ? null
+                : student.IsOnlineOnly && x.OnlinePrice is not null ? x.OnlinePrice : x.Price
         }).ToList();
         var purchaseLocked = rows
             .Where(x => x.AccessMode == LessonAccessMode.PurchaseOnly && !scope.Owned.ContainsKey(x.Item.Id))

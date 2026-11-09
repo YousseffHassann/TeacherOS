@@ -685,13 +685,17 @@ export interface LessonBuyer {
   expiresAtUtc: string | null;
   revokedAtUtc: string | null;
   isActive: boolean;
+  isOnlineOnly: boolean;
 }
 
 /** Staff: one lesson sold as a course of its own. */
 export interface LessonSales {
   lessonId: string;
   accessMode: LessonAccessMode;
+  /** What center students pay. */
   price: number | null;
+  /** What online-only students pay instead; null = the same price. */
+  onlinePrice: number | null;
   accessDays: number | null;
   currencyCode: string;
   canSellOnline: boolean;
