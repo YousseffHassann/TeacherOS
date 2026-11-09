@@ -58,6 +58,9 @@ public class PaymentTransaction : AuditableEntity, ITenantOwned
     public Guid TenantId { get; set; }
     public Guid StudentId { get; set; }
     public Guid? StudentSubscriptionId { get; set; }
+    /// <summary>A payment for one lesson bought on its own. Such rows are revenue, but never
+    /// settle tuition: balances and the paid-through window skip them.</summary>
+    public Guid? LessonId { get; set; }
     public decimal Amount { get; set; }
     public string CurrencyCode { get; set; } = "EGP";
     public DateTime PaymentDateUtc { get; set; }
@@ -74,4 +77,5 @@ public class PaymentTransaction : AuditableEntity, ITenantOwned
     public string? GatewayTransactionId { get; set; }
 
     public Student? Student { get; set; }
+    public TeacherOS.Domain.Lessons.Lesson? Lesson { get; set; }
 }

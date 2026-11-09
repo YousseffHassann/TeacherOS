@@ -64,7 +64,7 @@ public class AttendanceServiceTests : IDisposable
 
         var lessonWatch = new LessonWatchService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork,
+            TestEntitlements.Create(_db, _clock), _db.Repo<Student>(), _db.UnitOfWork,
             new FakeCurrentUser { TenantId = _tenantId }, _clock);
 
         _service = new AttendanceService(
@@ -78,7 +78,8 @@ public class AttendanceServiceTests : IDisposable
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
                 _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
-            new CreateAttendanceSessionRequestValidator());
+            new CreateAttendanceSessionRequestValidator(),
+            _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<TeacherOS.Domain.Students.Student>(), TestEntitlements.Create(_db, _clock));
     }
 
     private Task<AttendanceSessionDto> NewSession() =>

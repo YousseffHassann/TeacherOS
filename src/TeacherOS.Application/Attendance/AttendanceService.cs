@@ -9,22 +9,29 @@ using TeacherOS.Application.Students;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Lessons;
+using TeacherOS.Domain.Students;
 
 namespace TeacherOS.Application.Attendance;
 
-public sealed record CreateAttendanceSessionRequest(Guid GroupId, DateTime? SessionDateUtc, string? Notes, Guid? LessonId);
+/// <summary>A group sheet names its group (and optionally the lesson taught); a lesson sheet names
+/// only the lesson. At least one of the two is required.</summary>
+public sealed record CreateAttendanceSessionRequest(Guid? GroupId, DateTime? SessionDateUtc, string? Notes, Guid? LessonId);
 
 public sealed record AttendanceSessionDto(
-    Guid Id, Guid GroupId, string GroupName, string CourseTitle,
-    DateTime SessionDateUtc, string? Notes, int PresentCount, int TotalMarked);
+    Guid Id, Guid? GroupId, string? GroupName, string CourseTitle,
+    DateTime SessionDateUtc, string? Notes, int PresentCount, int TotalMarked,
+    Guid? LessonId = null, string? LessonTitle = null);
 
 public sealed record MarkRecordItem(Guid StudentId, AttendanceStatus Status, string? Note);
 public sealed record MarkRecordsRequest(IReadOnlyList<MarkRecordItem> Records);
 
-/// <summary>Roster row for the take-attendance screen: every active student + current mark.</summary>
+/// <summary>Roster row for the take-attendance screen: everyone who belongs on the sheet + current mark.</summary>
 public sealed record SessionRosterEntry(
     Guid StudentId, string FullName, string? FullNameAr, string? GradeLevel,
-    AttendanceStatus? Status, string? Note, CheckinMethod? Method);
+    AttendanceStatus? Status, string? Note, CheckinMethod? Method,
+    // Why they are on the sheet: their group (null when in none of the lesson's groups), and
+    // whether they enrolled in the lesson on their own.
+    string? GroupName = null, bool EnrolledInLesson = false);
 
 public sealed record SessionDetailDto(
     AttendanceSessionDto Session,
@@ -41,7 +48,10 @@ public sealed record StudentAttendanceSummaryDto(
 public interface IAttendanceService
 {
     Task<AttendanceSessionDto> CreateSessionAsync(CreateAttendanceSessionRequest request, CancellationToken ct = default);
-    Task<PagedResult<AttendanceSessionDto>> GetSessionsAsync(int page, int pageSize, Guid? groupId, CancellationToken ct = default);
+    /// <summary>Newest first. <paramref name="groupId"/> also matches lesson sheets its members
+    /// were marked on; <paramref name="lessonId"/> lists every sheet of one lesson.</summary>
+    Task<PagedResult<AttendanceSessionDto>> GetSessionsAsync(
+        int page, int pageSize, Guid? groupId, Guid? lessonId = null, CancellationToken ct = default);
     Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default);
     Task<SessionDetailDto> MarkRecordsAsync(Guid sessionId, MarkRecordsRequest request, CancellationToken ct = default);
     Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default);
@@ -49,12 +59,13 @@ public interface IAttendanceService
     Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default);
 
     /// <summary>
-    /// Marks the students who followed a lesson's live broadcast as present, each on the
-    /// sheet of their own group, and credits the lesson's videos as watched — the same
-    /// outcome as sitting the class. Joins the lesson's attendance session of that day when
-    /// one exists (a class held in the room and online at once shares one sheet), else opens
-    /// one. Never overwrites a mark that already counts as attended. Returns the students
-    /// newly marked. <paramref name="lesson"/> must have its Sessions loaded.
+    /// Marks the students who followed a lesson's live broadcast as present and credits the
+    /// lesson's videos as watched — the same outcome as sitting the class. Group members go on
+    /// the sheet of their own group; students who are in none of the lesson's groups (they
+    /// enrolled in the lesson on their own) go on the lesson's own sheet. Each joins that day's
+    /// sheet when one exists (a class held in the room and online at once shares one sheet),
+    /// else opens one. Never overwrites a mark that already counts as attended. Returns the
+    /// students newly marked. <paramref name="lesson"/> must have its Sessions loaded.
     /// </summary>
     Task<IReadOnlyCollection<Guid>> RecordOnlineAttendanceAsync(
         Lesson lesson, DateTime sessionDateUtc, IReadOnlyCollection<Guid> studentIds, CancellationToken ct = default);
@@ -73,19 +84,28 @@ public sealed class AttendanceService(
     ICurrentUser currentUser,
     IClock clock,
     WhatsAppContactsBuilder whatsAppContacts,
-    IValidator<CreateAttendanceSessionRequest> createValidator) : IAttendanceService
+    IValidator<CreateAttendanceSessionRequest> createValidator,
+    IRepository<Lesson> lessons,
+    IRepository<Student> students,
+    ILessonEntitlements entitlements) : IAttendanceService
 {
+    /// <summary>Who may be marked on a sheet, and through what: the group they attended through
+    /// (null when in none of the sheet's groups) and whether the lesson is theirs by enrollment.</summary>
+    private sealed record Seat(Guid? GroupId, bool ViaLessonEnrollment);
+
     public async Task<AttendanceSessionDto> CreateSessionAsync(CreateAttendanceSessionRequest request, CancellationToken ct = default)
     {
         await createValidator.ValidateAndThrowAsync(request, ct);
 
-        var group = await groups.GetByIdAsync(request.GroupId, ct)
-            ?? throw new NotFoundException(nameof(Group), request.GroupId);
+        if (request.GroupId is { } groupId && await groups.GetByIdAsync(groupId, ct) is null)
+            throw new NotFoundException(nameof(Group), groupId);
+        if (request.LessonId is { } lessonId && await lessons.GetByIdAsync(lessonId, ct) is null)
+            throw new NotFoundException(nameof(Lesson), lessonId);
 
         var session = new AttendanceSession
         {
             TenantId = currentUser.TenantId ?? throw new ForbiddenAccessException(ValidationMessages.L("A tenant context is required.", "هذه العملية تتطلب حسابًا مرتبطًا بسنتر.")),
-            GroupId = group.Id,
+            GroupId = request.GroupId,
             LessonId = request.LessonId,
             SessionDateUtc = request.SessionDateUtc ?? clock.UtcNow,
             Notes = request.Notes
@@ -96,59 +116,112 @@ public sealed class AttendanceService(
     }
 
     public async Task<PagedResult<AttendanceSessionDto>> GetSessionsAsync(
-        int page, int pageSize, Guid? groupId, CancellationToken ct = default)
+        int page, int pageSize, Guid? groupId, Guid? lessonId = null, CancellationToken ct = default)
     {
         var query = sessions.Query();
-        if (groupId is not null) query = query.Where(s => s.GroupId == groupId);
+        if (groupId is not null)
+            query = query.Where(s => s.GroupId == groupId ||
+                (s.GroupId == null && s.Records.Any(r => r.GroupId == groupId)));
+        if (lessonId is not null) query = query.Where(s => s.LessonId == lessonId);
 
-        return await query
-            .OrderByDescending(s => s.SessionDateUtc)
-            .Select(s => new AttendanceSessionDto(
-                s.Id, s.GroupId, s.Group!.Name, s.Group.Course!.Title,
-                s.SessionDateUtc, s.Notes,
-                s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
-                s.Records.Count))
-            .ToPagedResultAsync(page, pageSize, ct);
+        return await Project(query.OrderByDescending(s => s.SessionDateUtc)).ToPagedResultAsync(page, pageSize, ct);
+    }
+
+    /// <summary>The sheet's summary row. A lesson sheet takes its course from the lesson.</summary>
+    private IQueryable<AttendanceSessionDto> Project(IQueryable<AttendanceSession> query)
+    {
+        var lessonQuery = lessons.Query();
+        return query.Select(s => new AttendanceSessionDto(
+            s.Id, s.GroupId, s.Group != null ? s.Group.Name : null,
+            s.Group != null
+                ? s.Group.Course!.Title
+                : lessonQuery.Where(l => l.Id == s.LessonId).Select(l => l.Course!.Title).FirstOrDefault() ?? "",
+            s.SessionDateUtc, s.Notes,
+            s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
+            s.Records.Count,
+            s.LessonId,
+            lessonQuery.Where(l => l.Id == s.LessonId).Select(l => l.Title).FirstOrDefault()));
     }
 
     public async Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default)
     {
-        var session = await sessions.Query()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new AttendanceSessionDto(
-                s.Id, s.GroupId, s.Group!.Name, s.Group.Course!.Title,
-                s.SessionDateUtc, s.Notes,
-                s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
-                s.Records.Count))
-            .FirstOrDefaultAsync(ct)
+        var entity = await sessions.GetByIdAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+        var session = await Project(sessions.Query().Where(s => s.Id == sessionId)).FirstAsync(ct);
 
-        // Full active roster merged with any existing marks: optimized for fast entry.
-        // Online-only students follow the group remotely and never appear on the sheet —
-        // listing them would only accrue "absent" marks and parent alerts.
-        var roster = await enrollments.Query()
-            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active
-                        && !e.Student!.IsOnlineOnly)
-            .OrderBy(e => e.Student!.FirstName).ThenBy(e => e.Student!.LastName)
-            .Select(e => new SessionRosterEntry(
-                e.StudentId,
-                e.Student!.FirstName + " " + e.Student.LastName,
-                e.Student.FirstNameAr + " " + e.Student.LastNameAr,
-                e.Student.GradeLevel,
-                null, null, null))
+        // Everyone who belongs on the sheet, merged with any existing marks: optimized for fast
+        // entry. Online-only group members follow remotely and stay off a group sheet — listing
+        // them would only accrue "absent" marks and parent alerts.
+        var seats = await SeatsAsync(entity, forRoster: true, ct);
+        var ids = seats.Keys.ToList();
+        var people = await students.Query()
+            .Where(s => ids.Contains(s.Id))
+            .OrderBy(s => s.FirstName).ThenBy(s => s.LastName)
+            .Select(s => new { s.Id, Name = s.FirstName + " " + s.LastName, NameAr = s.FirstNameAr + " " + s.LastNameAr, s.GradeLevel })
             .ToListAsync(ct);
+        var groupIds = seats.Values.Where(v => v.GroupId != null).Select(v => v.GroupId!.Value).Distinct().ToList();
+        var groupNames = await groups.Query()
+            .Where(g => groupIds.Contains(g.Id))
+            .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
         var marks = await records.Query()
             .Where(r => r.AttendanceSessionId == sessionId)
             .ToDictionaryAsync(r => r.StudentId, ct);
 
-        var merged = roster
-            .Select(entry => marks.TryGetValue(entry.StudentId, out var record)
+        var roster = people.Select(p =>
+        {
+            var seat = seats[p.Id];
+            var entry = new SessionRosterEntry(
+                p.Id, p.Name, p.NameAr, p.GradeLevel, null, null, null,
+                seat.GroupId is { } g ? groupNames.GetValueOrDefault(g) : null,
+                seat.ViaLessonEnrollment);
+            return marks.TryGetValue(p.Id, out var record)
                 ? entry with { Status = record.Status, Note = record.Note, Method = record.Method }
-                : entry)
-            .ToList();
+                : entry;
+        }).ToList();
 
-        return new SessionDetailDto(session, merged);
+        return new SessionDetailDto(session, roster);
+    }
+
+    /// <summary>
+    /// Who may be marked on <paramref name="session"/>. A group sheet seats its group's active
+    /// members; a lesson sheet seats the members of every group the lesson reaches (unless it is
+    /// purchase-only). Both also seat the lesson's own enrollees. <paramref name="forRoster"/>
+    /// leaves online-only group members off a group sheet.
+    /// </summary>
+    private async Task<Dictionary<Guid, Seat>> SeatsAsync(AttendanceSession session, bool forRoster, CancellationToken ct)
+    {
+        var owners = session.LessonId is { } ownedLesson
+            ? (await entitlements.OwnersOfAsync(ownedLesson, ct)).ToHashSet()
+            : [];
+        var seats = new Dictionary<Guid, Seat>();
+
+        if (session.GroupId is { } groupId)
+        {
+            var members = await enrollments.Query()
+                .Where(e => e.GroupId == groupId && e.Status == GroupStudentStatus.Active &&
+                    (!forRoster || !e.Student!.IsOnlineOnly))
+                .Select(e => e.StudentId)
+                .ToListAsync(ct);
+            foreach (var id in members) seats[id] = new Seat(groupId, owners.Contains(id));
+        }
+        else if (session.LessonId is { } lessonId)
+        {
+            var lesson = await lessons.Query().Include(l => l.Sessions).FirstOrDefaultAsync(l => l.Id == lessonId, ct);
+            if (lesson is { AccessMode: not LessonAccessMode.PurchaseOnly })
+            {
+                // A student in two of the lesson's groups sits in the first.
+                var members = await enrollments.Query()
+                    .Where(LessonAudience.AudienceOf(lesson))
+                    .OrderBy(e => e.GroupId)
+                    .Select(e => new { e.StudentId, e.GroupId })
+                    .ToListAsync(ct);
+                foreach (var m in members) seats.TryAdd(m.StudentId, new Seat(m.GroupId, owners.Contains(m.StudentId)));
+            }
+        }
+
+        foreach (var id in owners) seats.TryAdd(id, new Seat(null, true));
+        return seats;
     }
 
     /// <summary>Bulk upsert: one call marks the whole class. Existing marks are overwritten.</summary>
@@ -157,12 +230,8 @@ public sealed class AttendanceService(
         var session = await sessions.GetByIdAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
 
-        var enrolledIds = await enrollments.Query()
-            .Where(e => e.GroupId == session.GroupId && e.Status == GroupStudentStatus.Active)
-            .Select(e => e.StudentId)
-            .ToHashSetAsync(ct);
-
-        var invalid = request.Records.FirstOrDefault(r => !enrolledIds.Contains(r.StudentId));
+        var seats = await SeatsAsync(session, forRoster: false, ct);
+        var invalid = request.Records.FirstOrDefault(r => !seats.ContainsKey(r.StudentId));
         if (invalid is not null)
             throw new NotFoundException("Enrolled student", invalid.StudentId);
 
@@ -174,16 +243,13 @@ public sealed class AttendanceService(
         var newlyAttended = new List<Guid>();
         foreach (var item in request.Records)
         {
+            var seat = seats[item.StudentId];
             if (existing.TryGetValue(item.StudentId, out var record))
             {
                 if (item.Status == AttendanceStatus.Absent && record.Status != AttendanceStatus.Absent)
                     newlyAbsent.Add(item.StudentId);
                 if (IsAttended(item.Status) && !IsAttended(record.Status))
                     newlyAttended.Add(item.StudentId);
-                record.Status = item.Status;
-                record.Note = item.Note;
-                record.Method = CheckinMethod.Manual;
-                record.RecordedAtUtc = clock.UtcNow;
             }
             else
             {
@@ -191,16 +257,14 @@ public sealed class AttendanceService(
                     newlyAbsent.Add(item.StudentId);
                 if (IsAttended(item.Status))
                     newlyAttended.Add(item.StudentId);
-                await records.AddAsync(new AttendanceRecord
-                {
-                    AttendanceSessionId = sessionId,
-                    StudentId = item.StudentId,
-                    Status = item.Status,
-                    Note = item.Note,
-                    Method = CheckinMethod.Manual,
-                    RecordedAtUtc = clock.UtcNow
-                }, ct);
+                record = new AttendanceRecord { AttendanceSessionId = sessionId, StudentId = item.StudentId };
+                await records.AddAsync(record, ct);
             }
+            record.Status = item.Status;
+            record.Note = item.Note;
+            record.Method = CheckinMethod.Manual;
+            record.RecordedAtUtc = clock.UtcNow;
+            Place(record, seat);
         }
 
         await unitOfWork.SaveChangesAsync(ct);
@@ -242,15 +306,12 @@ public sealed class AttendanceService(
         if (!scan.IsValid || scan.StudentId is null)
             return new QrSessionCheckinResult(false, scan.Reason, null, null, null, false);
 
-        var enrolled = await enrollments.Query().AnyAsync(e =>
-            e.GroupId == session.GroupId &&
-            e.StudentId == scan.StudentId &&
-            e.Status == GroupStudentStatus.Active, ct);
-        if (!enrolled)
-            return new QrSessionCheckinResult(false, "Student is not enrolled in this group.", scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
+        var seats = await SeatsAsync(session, forRoster: false, ct);
+        if (!seats.TryGetValue(scan.StudentId.Value, out var seat))
+            return new QrSessionCheckinResult(false, NotOnSheetMessage(session), scan.StudentId, scan.StudentName, scan.StudentNameAr, false);
 
         return await MarkPresentAsync(
-            session, scan.StudentId.Value, scan.StudentName, scan.StudentNameAr, CheckinMethod.Qr, ct);
+            session, seat, scan.StudentId.Value, scan.StudentName, scan.StudentNameAr, CheckinMethod.Qr, ct);
     }
 
     /// <summary>Use the student's center-issued external code when their QR pass is unavailable.</summary>
@@ -266,25 +327,25 @@ public sealed class AttendanceService(
                 ValidationMessages.L("Enter the student's external code.", "أدخل الكود الخارجي للطالب."),
                 null, null, null, false);
 
-        // Resolve through this session's active roster. This prevents a valid code from
-        // another group being used to bypass the same enrollment rule as QR check-in.
-        var matches = await enrollments.Query()
-            .Where(e => e.GroupId == session.GroupId &&
-                        e.Status == GroupStudentStatus.Active &&
-                        !e.Student!.IsOnlineOnly &&
-                        e.Student.ExternalCode == code)
-            .Select(e => new
+        // Resolve through this sheet's own seats, so a valid code from another group cannot
+        // bypass the same rule as QR check-in. Online-only group members are not in the room.
+        var seats = await SeatsAsync(session, forRoster: true, ct);
+        var ids = seats.Keys.ToList();
+        var matches = await students.Query()
+            .Where(s => ids.Contains(s.Id) && s.ExternalCode == code)
+            .Select(s => new
             {
-                e.StudentId,
-                StudentName = e.Student!.FirstName + " " + e.Student.LastName,
-                StudentNameAr = e.Student.FirstNameAr + " " + e.Student.LastNameAr
+                StudentId = s.Id,
+                StudentName = s.FirstName + " " + s.LastName,
+                StudentNameAr = s.FirstNameAr + " " + s.LastNameAr
             })
             .Take(2)
             .ToListAsync(ct);
 
         if (matches.Count == 0)
-            return new QrSessionCheckinResult(false,
-                ValidationMessages.L("No student in this group has that external code.", "لا يوجد طالب في هذه المجموعة يحمل هذا الكود الخارجي."),
+            return new QrSessionCheckinResult(false, session.GroupId is not null
+                    ? ValidationMessages.L("No student in this group has that external code.", "لا يوجد طالب في هذه المجموعة يحمل هذا الكود الخارجي.")
+                    : ValidationMessages.L("No student of this lesson has that external code.", "لا يوجد طالب في هذه الحصة يحمل هذا الكود الخارجي."),
                 null, null, null, false);
 
         if (matches.Count > 1)
@@ -294,12 +355,17 @@ public sealed class AttendanceService(
 
         var student = matches[0];
         return await MarkPresentAsync(
-            session, student.StudentId, student.StudentName, student.StudentNameAr,
+            session, seats[student.StudentId], student.StudentId, student.StudentName, student.StudentNameAr,
             CheckinMethod.ExternalCode, ct);
     }
 
+    private static string NotOnSheetMessage(AttendanceSession session) => session.GroupId is not null
+        ? ValidationMessages.L("Student is not enrolled in this group.", "الطالب غير مسجّل في هذه المجموعة.")
+        : ValidationMessages.L("Student is not enrolled in this lesson.", "الطالب غير مشترك في هذه الحصة.");
+
     private async Task<QrSessionCheckinResult> MarkPresentAsync(
         AttendanceSession session,
+        Seat seat,
         Guid studentId,
         string? studentName,
         string? studentNameAr,
@@ -311,9 +377,11 @@ public sealed class AttendanceService(
 
         // Per-session plans are charged for the session being entered: a student who has
         // used up their paid sessions is refused now (not one session later), unless this
-        // is a re-scan of a session they're already marked present for.
+        // is a re-scan of a session they're already marked present for. A student who
+        // enrolled in the lesson on their own paid for it already.
         var alreadyAttended = record is { Status: AttendanceStatus.Present or AttendanceStatus.Late };
-        if (!await payments.CanAttendSessionAsync(studentId, session.GroupId, alreadyAttended, ct))
+        if (!seat.ViaLessonEnrollment && seat.GroupId is { } billedGroup &&
+            !await payments.CanAttendSessionAsync(studentId, billedGroup, alreadyAttended, ct))
             return new QrSessionCheckinResult(false, ValidationMessages.L(
                 "This session isn't paid for yet — settle the per-session fee, then try again.",
                 "لم يتم دفع رسوم هذه الحصة — سدّد رسوم الحصة ثم حاول مرة أخرى."),
@@ -321,21 +389,13 @@ public sealed class AttendanceService(
 
         if (record is null)
         {
-            await records.AddAsync(new AttendanceRecord
-            {
-                AttendanceSessionId = session.Id,
-                StudentId = studentId,
-                Status = AttendanceStatus.Present,
-                Method = method,
-                RecordedAtUtc = clock.UtcNow
-            }, ct);
+            record = new AttendanceRecord { AttendanceSessionId = session.Id, StudentId = studentId };
+            await records.AddAsync(record, ct);
         }
-        else
-        {
-            record.Status = AttendanceStatus.Present;
-            record.Method = method;
-            record.RecordedAtUtc = clock.UtcNow;
-        }
+        record.Status = AttendanceStatus.Present;
+        record.Method = method;
+        record.RecordedAtUtc = clock.UtcNow;
+        Place(record, seat);
 
         await unitOfWork.SaveChangesAsync(ct);
 
@@ -351,69 +411,36 @@ public sealed class AttendanceService(
     {
         var ids = studentIds.Distinct().ToList();
         if (ids.Count == 0) return [];
+        var owners = (await entitlements.OwnersOfAsync(lesson.Id, ct)).ToHashSet();
 
         // A student enrolled in two of the lesson's groups is marked once, in the first.
-        var placements = await enrollments.Query()
-            .Where(LessonAudience.AudienceOf(lesson))
-            .Where(e => ids.Contains(e.StudentId))
-            .OrderBy(e => e.GroupId)
-            .Select(e => new { e.StudentId, e.GroupId })
-            .ToListAsync(ct);
-        var studentsByGroup = placements
+        var placements = (await enrollments.Query()
+                .Where(LessonAudience.AudienceOf(lesson))
+                .Where(e => ids.Contains(e.StudentId))
+                .OrderBy(e => e.GroupId)
+                .Select(e => new { e.StudentId, e.GroupId })
+                .ToListAsync(ct))
             .GroupBy(p => p.StudentId)
             .Select(g => g.First())
-            .GroupBy(p => p.GroupId, p => p.StudentId);
+            .ToList();
+        var placed = placements.Select(p => p.StudentId).ToHashSet();
+        // Students in none of the lesson's groups are there on their own enrollment.
+        var enrolledOnly = ids.Where(id => !placed.Contains(id) && owners.Contains(id)).ToList();
 
         var dayStart = sessionDateUtc.Date;
         var dayEnd = dayStart.AddDays(1);
-        var now = clock.UtcNow;
         var newlyAttended = new List<Guid>();
-        foreach (var group in studentsByGroup)
-        {
-            var session = await sessions.Query()
-                .Where(s => s.GroupId == group.Key && s.LessonId == lesson.Id
-                            && s.SessionDateUtc >= dayStart && s.SessionDateUtc < dayEnd)
-                .OrderBy(s => s.SessionDateUtc)
-                .FirstOrDefaultAsync(ct);
-            if (session is null)
-            {
-                session = new AttendanceSession
-                {
-                    TenantId = lesson.TenantId,
-                    GroupId = group.Key,
-                    LessonId = lesson.Id,
-                    SessionDateUtc = sessionDateUtc,
-                    Notes = ValidationMessages.L("Live lesson", "حصة مباشرة")
-                };
-                await sessions.AddAsync(session, ct);
-            }
 
-            var groupStudentIds = group.ToList();
-            var existing = await records.Query()
-                .Where(r => r.AttendanceSessionId == session.Id && groupStudentIds.Contains(r.StudentId))
-                .ToDictionaryAsync(r => r.StudentId, ct);
-            foreach (var studentId in groupStudentIds)
-            {
-                if (existing.TryGetValue(studentId, out var record))
-                {
-                    if (IsAttended(record.Status)) continue;
-                    record.Status = AttendanceStatus.Present;
-                    record.Method = CheckinMethod.Online;
-                    record.RecordedAtUtc = now;
-                }
-                else
-                {
-                    await records.AddAsync(new AttendanceRecord
-                    {
-                        AttendanceSessionId = session.Id,
-                        StudentId = studentId,
-                        Status = AttendanceStatus.Present,
-                        Method = CheckinMethod.Online,
-                        RecordedAtUtc = now
-                    }, ct);
-                }
-                newlyAttended.Add(studentId);
-            }
+        foreach (var group in placements.GroupBy(p => p.GroupId, p => p.StudentId))
+        {
+            var groupId = group.Key;
+            var sheet = await DaySheetAsync(lesson, groupId, sessionDateUtc, dayStart, dayEnd, ct);
+            await MarkOnlineAsync(sheet, group.Select(id => (id, new Seat(groupId, owners.Contains(id)))), newlyAttended, ct);
+        }
+        if (enrolledOnly.Count > 0)
+        {
+            var sheet = await DaySheetAsync(lesson, null, sessionDateUtc, dayStart, dayEnd, ct);
+            await MarkOnlineAsync(sheet, enrolledOnly.Select(id => (id, new Seat(null, true))), newlyAttended, ct);
         }
 
         await unitOfWork.SaveChangesAsync(ct);
@@ -422,6 +449,64 @@ public sealed class AttendanceService(
         if (newlyAttended.Count > 0)
             await lessonWatch.MarkLessonWatchedAsync(lesson.Id, newlyAttended, ct);
         return newlyAttended;
+    }
+
+    /// <summary>That day's sheet of the lesson for one group (or the lesson's own sheet when
+    /// <paramref name="groupId"/> is null), opened as a "Live lesson" sheet when none exists.</summary>
+    private async Task<AttendanceSession> DaySheetAsync(
+        Lesson lesson, Guid? groupId, DateTime sessionDateUtc, DateTime dayStart, DateTime dayEnd, CancellationToken ct)
+    {
+        var sheet = await sessions.Query()
+            .Where(s => s.GroupId == groupId && s.LessonId == lesson.Id
+                        && s.SessionDateUtc >= dayStart && s.SessionDateUtc < dayEnd)
+            .OrderBy(s => s.SessionDateUtc)
+            .FirstOrDefaultAsync(ct);
+        if (sheet is not null) return sheet;
+
+        sheet = new AttendanceSession
+        {
+            TenantId = lesson.TenantId,
+            GroupId = groupId,
+            LessonId = lesson.Id,
+            SessionDateUtc = sessionDateUtc,
+            Notes = ValidationMessages.L("Live lesson", "حصة مباشرة")
+        };
+        await sessions.AddAsync(sheet, ct);
+        return sheet;
+    }
+
+    private async Task MarkOnlineAsync(
+        AttendanceSession sheet, IEnumerable<(Guid StudentId, Seat Seat)> attendees, List<Guid> newlyAttended, CancellationToken ct)
+    {
+        var list = attendees.ToList();
+        var studentIds = list.Select(a => a.StudentId).ToList();
+        var existing = await records.Query()
+            .Where(r => r.AttendanceSessionId == sheet.Id && studentIds.Contains(r.StudentId))
+            .ToDictionaryAsync(r => r.StudentId, ct);
+        var now = clock.UtcNow;
+        foreach (var (studentId, seat) in list)
+        {
+            if (existing.TryGetValue(studentId, out var record))
+            {
+                if (IsAttended(record.Status)) continue;
+            }
+            else
+            {
+                record = new AttendanceRecord { AttendanceSessionId = sheet.Id, StudentId = studentId };
+                await records.AddAsync(record, ct);
+            }
+            record.Status = AttendanceStatus.Present;
+            record.Method = CheckinMethod.Online;
+            record.RecordedAtUtc = now;
+            Place(record, seat);
+            newlyAttended.Add(studentId);
+        }
+    }
+
+    private static void Place(AttendanceRecord record, Seat seat)
+    {
+        record.GroupId = seat.GroupId;
+        record.ViaLessonEnrollment = seat.ViaLessonEnrollment;
     }
 
     /// <summary>Present and Late both mean the student was at the lesson.</summary>
@@ -451,7 +536,10 @@ public sealed class CreateAttendanceSessionRequestValidator : AbstractValidator<
 {
     public CreateAttendanceSessionRequestValidator()
     {
-        RuleFor(x => x.GroupId).NotEmpty();
+        RuleFor(x => x)
+            .Must(x => x.GroupId is not null || x.LessonId is not null)
+            .WithName("GroupId")
+            .WithMessage(_ => ValidationMessages.L("Choose a group or a lesson.", "اختر مجموعة أو حصة."));
         RuleFor(x => x.Notes).MaximumLength(1000);
     }
 }

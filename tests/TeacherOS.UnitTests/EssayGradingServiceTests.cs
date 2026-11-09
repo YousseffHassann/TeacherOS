@@ -88,7 +88,7 @@ public class EssayGradingServiceTests : IDisposable
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.AnswerPhotos(studentUser), _db.UnitOfWork,
             studentUser,
             new FakeStreamTokenService(),
-            lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
+            lessonGates, TestEntitlements.Create(_db, _clock, gates: lessonGates), _notifications, _clock, Options.Create(new AppOptions()));
         _grading = new EssayGradingService(
             _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _db.AnswerPhotos(studentUser), _ai, _notifications, _db.UnitOfWork, _clock,
             NullLogger<EssayGradingService>.Instance);

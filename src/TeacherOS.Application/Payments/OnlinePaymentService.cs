@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
+using TeacherOS.Application.Lessons;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Parents;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Domain.Students;
@@ -21,6 +23,9 @@ public sealed record PayableContextDto(
 /// always charges the whole outstanding balance, so a payer can never set or shrink the charge.</summary>
 public sealed record CreateCheckoutRequest(Guid? StudentId, bool ConsentAcknowledged);
 
+/// <summary>Enroll in one lesson sold on its own. Again no amount: the lesson's own price is charged.</summary>
+public sealed record CreateLessonCheckoutRequest(Guid LessonId, Guid? StudentId, bool ConsentAcknowledged);
+
 public sealed record PaymentInitiationDto(
     string Reference,
     string CheckoutUrl,
@@ -34,7 +39,9 @@ public sealed record PaymentStatusDto(
     string Status,
     decimal Amount,
     string CurrencyCode,
-    DateTime? PaidAtUtc);
+    DateTime? PaidAtUtc,
+    // Set when the payment enrolls the student in one lesson, so the return page can open it.
+    Guid? LessonId = null);
 
 /// <summary>Payer-facing payment overview: live status plus the recorded transactions, so a
 /// student/parent can see what is owed and what has already been paid — not just pay.</summary>
@@ -62,6 +69,8 @@ public interface IOnlinePaymentService
 {
     Task<PayableContextDto> GetPayableContextAsync(Guid? studentId, CancellationToken ct = default);
     Task<PaymentInitiationDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default);
+    /// <summary>Checkout for one lesson sold on its own; the verified payment enrolls the student in it.</summary>
+    Task<PaymentInitiationDto> CreateLessonCheckoutAsync(CreateLessonCheckoutRequest request, CancellationToken ct = default);
     Task<PaymentStatusDto> GetStatusAsync(string reference, CancellationToken ct = default);
     /// <summary>Status + per-subscription breakdown + transaction history for the payer's student,
     /// behind the same payer-authorization gate as the checkout endpoints.</summary>
@@ -74,6 +83,8 @@ public sealed class OnlinePaymentService(
     IRepository<StudentParent> links,
     IRepository<PaymobAccount> paymobAccounts,
     IRepository<PaymentIntent> intents,
+    IRepository<Lesson> lessons,
+    ILessonEntitlements entitlements,
     IPaymentService paymentService,
     IPaymentGateway gateway,
     IPaymentGatewayCredentialProvider credentialProvider,
@@ -93,13 +104,7 @@ public sealed class OnlinePaymentService(
 
     public async Task<PaymentInitiationDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default)
     {
-        // Egypt PDPL: the payer's name/phone are forwarded to Paymob — require an explicit
-        // privacy-notice acknowledgement before we transmit anything (§9.18).
-        if (!request.ConsentAcknowledged)
-            throw new ConflictException(ValidationMessages.L(
-                "Please accept the payment privacy notice to continue.",
-                "يرجى الموافقة على إشعار خصوصية الدفع للمتابعة."));
-
+        RequireConsent(request.ConsentAcknowledged);
         var student = await ResolveAndAuthorizePayerAsync(request.StudentId, ct);
 
         // The whole outstanding balance — never a client-supplied amount (§9 / design D2).
@@ -109,6 +114,37 @@ public sealed class OnlinePaymentService(
             throw new ConflictException(ValidationMessages.L(
                 "There is nothing due to pay right now.", "لا توجد مصاريف مستحقة حاليًا."));
 
+        return await StartCheckoutAsync(student, balance, $"Tuition — {student.FullName}", lessonId: null, ct);
+    }
+
+    public async Task<PaymentInitiationDto> CreateLessonCheckoutAsync(CreateLessonCheckoutRequest request, CancellationToken ct = default)
+    {
+        RequireConsent(request.ConsentAcknowledged);
+        var student = await ResolveAndAuthorizePayerAsync(request.StudentId, ct);
+        if (!student.IsActive)
+            throw new ForbiddenAccessException(ValidationMessages.L(
+                "This account is inactive — contact your center.", "هذا الحساب غير نشط — تواصل مع السنتر."));
+
+        // The lesson's own price, read here — never one the payer sent.
+        var lesson = await lessons.Query()
+            .Where(l => l.Id == request.LessonId && l.IsPublished &&
+                l.AccessMode != LessonAccessMode.Groups && l.Price > 0)
+            .Select(l => new { l.Title, Price = l.Price!.Value })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new ConflictException(ValidationMessages.L(
+                "This lesson is not for sale.", "هذه الحصة غير معروضة للبيع."));
+        if (await entitlements.OwnsAsync(student.Id, request.LessonId, ct))
+            throw new ConflictException(ValidationMessages.L(
+                "You are already enrolled in this lesson.", "أنت مشترك في هذه الحصة بالفعل."));
+
+        return await StartCheckoutAsync(student, lesson.Price, $"Lesson — {lesson.Title}", request.LessonId, ct);
+    }
+
+    /// <summary>Opens the gateway checkout and persists the intent before the payer is redirected;
+    /// the stored amount is the only one the webhook will credit.</summary>
+    private async Task<PaymentInitiationDto> StartCheckoutAsync(
+        Student student, decimal amount, string itemName, Guid? lessonId, CancellationToken ct)
+    {
         var account = await ActiveAccountAsync(ct)
             ?? throw new ConflictException(ValidationMessages.L(
                 "Online payments are not available for this center yet.",
@@ -119,14 +155,14 @@ public sealed class OnlinePaymentService(
                 "الدفع الإلكتروني غير متاح لهذا السنتر حاليًا."));
 
         var reference = Guid.NewGuid().ToString("N");
-        var amountCents = (long)decimal.Round(balance * 100, MidpointRounding.AwayFromZero);
+        var amountCents = (long)decimal.Round(amount * 100, MidpointRounding.AwayFromZero);
         var baseUrl = appOptions.Value.PublicWebUrl.TrimEnd('/');
 
         var gatewayRequest = new CreatePaymentIntentRequest(
             AmountCents: amountCents,
             CurrencyCode: "EGP",
             SpecialReference: reference,
-            ItemName: $"Tuition — {student.FullName}",
+            ItemName: itemName,
             Billing: new PaymentBillingData(
                 student.FirstName, student.LastName,
                 Email: "billing@teacheros.app",          // billing metadata only; not the login identity
@@ -143,10 +179,11 @@ public sealed class OnlinePaymentService(
         {
             TenantId = student.TenantId,
             StudentId = student.Id,
+            LessonId = lessonId,
             SpecialReference = reference,
             GatewayIntentionId = gatewayResult.GatewayIntentionId,
             GatewayOrderId = gatewayResult.GatewayOrderId,
-            Amount = balance,
+            Amount = amount,
             IntendedAmountCents = amountCents,
             CurrencyCode = "EGP",
             Provider = PaymentProvider.Paymob,
@@ -158,7 +195,7 @@ public sealed class OnlinePaymentService(
         await unitOfWork.SaveChangesAsync(ct);
 
         return new PaymentInitiationDto(
-            reference, gatewayResult.CheckoutUrl, balance, "EGP", intent.Status.ToString(), expiresAt);
+            reference, gatewayResult.CheckoutUrl, amount, "EGP", intent.Status.ToString(), expiresAt);
     }
 
     public async Task<PaymentStatusDto> GetStatusAsync(string reference, CancellationToken ct = default)
@@ -168,7 +205,8 @@ public sealed class OnlinePaymentService(
         // Re-authorize on the intent's student so a guessed reference can't read another family's status.
         await ResolveAndAuthorizePayerAsync(intent.StudentId, ct);
         return new PaymentStatusDto(
-            intent.SpecialReference, intent.Status.ToString(), intent.Amount, intent.CurrencyCode, intent.PaidAtUtc);
+            intent.SpecialReference, intent.Status.ToString(), intent.Amount, intent.CurrencyCode, intent.PaidAtUtc,
+            intent.LessonId);
     }
 
     public async Task<PayerPaymentsDto> GetPayerPaymentsAsync(Guid? studentId, CancellationToken ct = default)
@@ -181,6 +219,16 @@ public sealed class OnlinePaymentService(
             student.Id, student.FullName, student.FullNameAr,
             status.ExpectedTotal, status.PaidTotal, status.Balance, status.Status,
             "EGP", canPay, status.Subscriptions, transactions.Items);
+    }
+
+    /// <summary>Egypt PDPL: the payer's name/phone are forwarded to Paymob — require an explicit
+    /// privacy-notice acknowledgement before we transmit anything (§9.18).</summary>
+    private static void RequireConsent(bool acknowledged)
+    {
+        if (!acknowledged)
+            throw new ConflictException(ValidationMessages.L(
+                "Please accept the payment privacy notice to continue.",
+                "يرجى الموافقة على إشعار خصوصية الدفع للمتابعة."));
     }
 
     /// <summary>The single authorization gate for every payer entry point. Returns the student the

@@ -89,9 +89,10 @@ public sealed class LessonGateService(
         var groupIds = scope.Select(s => s.GroupId).ToHashSet();
         var courseIds = scope.Select(s => s.CourseId).ToHashSet();
 
+        // A lesson sold on its own is a course of its own: it is never gated and never gates.
         var candidates = await lessons.Query()
-            .Where(l => l.IsPublished)
-            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
+            .Where(l => l.IsPublished && l.AccessMode == LessonAccessMode.Groups)
+            .Where(LessonAudience.ReachesGroups(groupIds, courseIds))
             .Select(l => new { l.Id, l.CourseId, l.Title, SortKey = l.LessonDateUtc ?? l.CreatedAtUtc, l.CreatedAtUtc })
             .ToListAsync(ct);
         if (candidates.Count == 0) return Empty;
@@ -181,6 +182,7 @@ public sealed class LessonGateService(
         var quizzes = await exams.Query()
             .Where(e => e.LessonId != null &&
                 e.Lesson != null && // a (soft-)deleted lesson takes its gate with it
+                e.Lesson.AccessMode == LessonAccessMode.Groups && // a sold lesson never gates the course
                 e.Status == AssessmentStatus.Published &&
                 (e.AvailableToUtc == null || e.AvailableToUtc > now) &&
                 (e.GroupId == null ? courseIds.Contains(e.CourseId) : groupIds.Contains(e.GroupId.Value)) &&

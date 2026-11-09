@@ -69,15 +69,12 @@ public sealed class LessonCommentService(
     IRepository<LessonComment> comments,
     IRepository<LessonCommentReaction> reactions,
     IRepository<Student> students,
-    IRepository<GroupStudent> enrollments,
     IRepository<User> users,
     IRepository<UserRole> userRoles,
-    IPaymentService payments,
-    ILessonGateService lessonGates,
+    ILessonEntitlements entitlements,
     INotificationService notifications,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
-    IClock clock,
     IValidator<AddLessonCommentRequest> addValidator,
     IValidator<SetReactionRequest> reactionValidator,
     ILogger<LessonCommentService> logger) : ILessonCommentService
@@ -272,8 +269,8 @@ public sealed class LessonCommentService(
         return await BuildDtoAsync(lessonId, commentId, ct);
     }
 
-    /// <summary>Staff pass on tenant scope; students must be actively enrolled in the published
-    /// lesson's group (or course when group-less) — the same rules the resource grants enforce.</summary>
+    /// <summary>Staff pass on tenant scope; students must be able to open the published lesson —
+    /// through its group or their own enrollment — the same rules the resource grants enforce.</summary>
     private async Task<Lesson> RequireLessonAccessAsync(Guid lessonId, CancellationToken ct)
     {
         var lesson = await lessons.Query().Include(l => l.Sessions).FirstOrDefaultAsync(l => l.Id == lessonId, ct)
@@ -295,23 +292,8 @@ public sealed class LessonCommentService(
                 "Your account is inactive — contact your center.",
                 "حسابك غير نشط — تواصل مع السنتر."));
 
-        // Payment lapse locks materials newer than the paid period.
-        var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
-        if (paidThrough is { } limit && clock.UtcNow > limit
-            && (lesson.LessonDateUtc ?? lesson.CreatedAtUtc) > limit)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "This lesson is locked until the fees are settled.",
-                "هذا الدرس مقفول حتى سداد المصاريف."));
-
-        // Same progression gate the lesson page and resource grants enforce.
-        await lessonGates.EnsureNotLockedAsync(student.Id, lesson.Id, ct);
-
-        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
-        if (!enrolled)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "You are not enrolled in this lesson's group.",
-                "أنت غير مسجّل في مجموعة هذا الدرس."));
-
+        // The same rule the lesson page and resource grants enforce.
+        await entitlements.EnsureStudentCanOpenAsync(lesson, student.Id, ct);
         return lesson;
     }
 

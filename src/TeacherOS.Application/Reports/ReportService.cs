@@ -45,10 +45,14 @@ public sealed class ReportService(
                 .Select(e => e.StudentId)
                 .ToListAsync(ct);
 
-            var sessionCount = await sessions.Query().CountAsync(s => s.GroupId == group.Id, ct);
+            // The group's own sheets plus lesson sheets its members were marked on; marks count
+            // by the group the student attended through (enrollees from outside stay out).
+            var sessionCount = await sessions.Query().CountAsync(s => s.GroupId == group.Id ||
+                (s.GroupId == null && s.Records.Any(r => r.GroupId == group.Id)), ct);
 
             var marks = await attendanceRecords.Query()
-                .Where(r => r.Session!.GroupId == group.Id)
+                .Where(r => r.GroupId == group.Id ||
+                    (r.GroupId == null && !r.ViaLessonEnrollment && r.Session!.GroupId == group.Id))
                 .GroupBy(r => 1)
                 .Select(g2 => new
                 {

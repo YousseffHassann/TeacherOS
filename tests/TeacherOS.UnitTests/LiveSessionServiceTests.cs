@@ -72,11 +72,11 @@ public class LiveSessionServiceTests : IDisposable
         var gates = new LessonGateService(
             _db.Repo<GroupStudent>(), _db.Repo<Lesson>(), _db.Repo<LessonResource>(),
             _db.Repo<LessonResourceWatch>(), _db.Repo<Exam>(), _db.Repo<ExamAttempt>(), _clock);
+        var entitlements = TestEntitlements.Create(_db, _clock, payments, gates);
         var watch = new LessonWatchService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork, _user, _clock);
-        var access = new LessonAccessService(
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), payments, gates, _user, _clock);
+            entitlements, _db.Repo<Student>(), _db.UnitOfWork, _user, _clock);
+        var access = new LessonAccessService(_db.Repo<Student>(), entitlements, _user);
         var qrCodes = new StudentQrCodeService(
             _db.Repo<Student>(), _db.Repo<StudentQrCode>(), _db.Repo<Group>(), _db.UnitOfWork,
             new QrCoderImageGenerator(), payments,
@@ -93,13 +93,14 @@ public class LiveSessionServiceTests : IDisposable
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
                 _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new AppOptions())),
-            new CreateAttendanceSessionRequestValidator());
+            new CreateAttendanceSessionRequestValidator(),
+            _db.Repo<Lesson>(), _db.Repo<Student>(), entitlements);
 
         _service = new LiveSessionService(
             _db.Repo<LiveSession>(), _db.Repo<LiveSessionViewer>(), _db.Repo<LiveChannel>(),
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<GroupStudent>(),
             _db.Repo<Student>(), _db.Repo<Tenant>(), _db.UnitOfWork,
-            _gateway, access, gates, watch, attendance, payments, _notifications,
+            _gateway, access, gates, entitlements, watch, attendance, payments, _notifications,
             _user, _clock, NullLogger<LiveSessionService>.Instance);
     }
 

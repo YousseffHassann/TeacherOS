@@ -50,7 +50,7 @@ public class AiToolsServiceTests : IDisposable
                 _db.Repo<TeacherOS.Domain.Lessons.Lesson>(),
                 _db.Repo<TeacherOS.Domain.Lessons.LessonResource>(),
                 _db.Repo<TeacherOS.Domain.Lessons.LessonResourceWatch>(),
-                _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock),
+                TestEntitlements.Create(_db, _clock), _db.Repo<Student>(), _db.UnitOfWork, currentUser, _clock),
             currentUser, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<Student>(),
@@ -58,7 +58,8 @@ public class AiToolsServiceTests : IDisposable
                 _db.Repo<TeacherOS.Domain.Parents.Parent>(),
                 _db.Repo<TeacherOS.Domain.Tenancy.Tenant>(),
                 Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Common.AppOptions())),
-            new CreateAttendanceSessionRequestValidator());
+            new CreateAttendanceSessionRequestValidator(),
+            _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), _db.Repo<Student>(), TestEntitlements.Create(_db, _clock));
         var grades = new GradeService(_db.Repo<Student>(), _db.Repo<AssignmentSubmission>(), _db.Repo<ExamAttempt>());
 
         _service = new AiToolsService(
