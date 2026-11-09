@@ -125,11 +125,12 @@ public sealed class OnlinePaymentService(
             throw new ForbiddenAccessException(ValidationMessages.L(
                 "This account is inactive — contact your center.", "هذا الحساب غير نشط — تواصل مع السنتر."));
 
-        // The lesson's own price, read here — never one the payer sent.
+        // The lesson's own price for this student (online-only students may pay a different one),
+        // read here — never one the payer sent.
         var lesson = await lessons.Query()
             .Where(l => l.Id == request.LessonId && l.IsPublished &&
                 l.AccessMode != LessonAccessMode.Groups && l.Price > 0)
-            .Select(l => new { l.Title, Price = l.Price!.Value })
+            .Select(l => new { l.Title, l.Price, l.OnlinePrice })
             .FirstOrDefaultAsync(ct)
             ?? throw new ConflictException(ValidationMessages.L(
                 "This lesson is not for sale.", "هذه الحصة غير معروضة للبيع."));
@@ -137,7 +138,8 @@ public sealed class OnlinePaymentService(
             throw new ConflictException(ValidationMessages.L(
                 "You are already enrolled in this lesson.", "أنت مشترك في هذه الحصة بالفعل."));
 
-        return await StartCheckoutAsync(student, lesson.Price, $"Lesson — {lesson.Title}", request.LessonId, ct);
+        var price = student.IsOnlineOnly && lesson.OnlinePrice is { } online ? online : lesson.Price!.Value;
+        return await StartCheckoutAsync(student, price, $"Lesson — {lesson.Title}", request.LessonId, ct);
     }
 
     /// <summary>Opens the gateway checkout and persists the intent before the payer is redirected;

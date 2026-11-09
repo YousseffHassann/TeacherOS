@@ -1433,8 +1433,14 @@ export class LessonSalesApi {
     return this.http.get<LessonSales>(this.url(lessonId));
   }
 
-  update(lessonId: string, accessMode: LessonAccessMode, price: number | null, accessDays: number | null): Observable<LessonSales> {
-    return this.http.put<LessonSales>(this.url(lessonId), { accessMode, price, accessDays });
+  update(
+    lessonId: string,
+    accessMode: LessonAccessMode,
+    price: number | null,
+    accessDays: number | null,
+    onlinePrice: number | null,
+  ): Observable<LessonSales> {
+    return this.http.put<LessonSales>(this.url(lessonId), { accessMode, price, accessDays, onlinePrice });
   }
 
   enroll(lessonId: string, studentId: string, amountPaid: number | null, paymentMethod: string | null): Observable<LessonSales> {

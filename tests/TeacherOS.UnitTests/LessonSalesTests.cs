@@ -274,6 +274,33 @@ public class LessonSalesTests : IDisposable
     }
 
     [Fact]
+    public async Task Store_OnlineOnlyStudentsSeeTheOnlinePrice()
+    {
+        var sales = await Sales().UpdateAsync(_lesson.Id,
+            new UpdateLessonSaleRequest(LessonAccessMode.PurchaseOnly, 80m, null, 55m));
+        Assert.Equal(80m, sales.Price);
+        Assert.Equal(55m, sales.OnlinePrice);
+
+        Assert.Equal(80m, Assert.Single(await StoreFor(_outsider).GetOffersAsync()).Price);
+        _outsider.IsOnlineOnly = true;
+        _db.Context.SaveChanges();
+        Assert.Equal(55m, Assert.Single(await StoreFor(_outsider).GetOffersAsync()).Price);
+        Assert.Equal(55m, (await StoreFor(_outsider).GetOfferAsync(_lesson.Id)).Price);
+
+        // Cleared: one price for everyone again.
+        sales = await Sales().UpdateAsync(_lesson.Id, new UpdateLessonSaleRequest(LessonAccessMode.PurchaseOnly, 80m, null));
+        Assert.Null(sales.OnlinePrice);
+        Assert.Equal(80m, Assert.Single(await StoreFor(_outsider).GetOffersAsync()).Price);
+    }
+
+    [Fact]
+    public async Task OnlinePrice_MustBePositive()
+    {
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Sales().UpdateAsync(_lesson.Id, new UpdateLessonSaleRequest(LessonAccessMode.PurchaseOnly, 80m, null, 0m)));
+    }
+
+    [Fact]
     public async Task Store_HidesOtherGrades()
     {
         SetMode(LessonAccessMode.PurchaseOnly);

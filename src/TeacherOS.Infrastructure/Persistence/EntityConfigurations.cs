@@ -285,6 +285,7 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.Property(x => x.PosterStoragePath).HasMaxLength(500);
         b.Property(x => x.PosterContentType).HasMaxLength(50);
         b.Property(x => x.Price).HasPrecision(12, 2);
+        b.Property(x => x.OnlinePrice).HasPrecision(12, 2);
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => x.CourseId);
         b.HasIndex(x => x.GroupId);

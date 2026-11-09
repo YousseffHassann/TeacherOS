@@ -77,7 +77,7 @@ public sealed class LessonStoreService(
             .Where(l => grade == null || l.Course!.GradeLevel == null || l.Course.GradeLevel == grade)
             .Select(l => l.Id)
             .ToListAsync(ct);
-        return await ToDtosAsync(ids, scope, ct);
+        return await ToDtosAsync(ids, scope, student.IsOnlineOnly, ct);
     }
 
     public async Task<LessonOfferDto> GetOfferAsync(Guid lessonId, CancellationToken ct = default)
@@ -85,7 +85,7 @@ public sealed class LessonStoreService(
         var student = await RequireStudentAsync(ct);
         var scope = await entitlements.ScopeOfAsync(student.Id, ct);
         var ids = await OffersQuery().Where(l => l.Id == lessonId).Select(l => l.Id).ToListAsync(ct);
-        return (await ToDtosAsync(ids, scope, ct, keepOpen: true)).FirstOrDefault()
+        return (await ToDtosAsync(ids, scope, student.IsOnlineOnly, ct, keepOpen: true)).FirstOrDefault()
             ?? throw new NotFoundException(nameof(Lesson), lessonId);
     }
 
@@ -151,10 +151,10 @@ public sealed class LessonStoreService(
     /// <summary>
     /// The offers for <paramref name="ids"/>. A groups-or-purchase lesson the student already
     /// reaches through a group is dropped (they have it), unless <paramref name="keepOpen"/>
-    /// asks for that one lesson by id.
+    /// asks for that one lesson by id. Prices are the ones this student pays (online-only or center).
     /// </summary>
     private async Task<List<LessonOfferDto>> ToDtosAsync(
-        List<Guid> ids, LessonScope scope, CancellationToken ct, bool keepOpen = false)
+        List<Guid> ids, LessonScope scope, bool onlineOnly, CancellationToken ct, bool keepOpen = false)
     {
         if (ids.Count == 0) return [];
         IReadOnlyCollection<Guid> groupIds = scope.GroupIds;
@@ -165,7 +165,7 @@ public sealed class LessonStoreService(
             .Select(l => new
             {
                 l.Id, l.Title, l.Topic, l.Description, CourseTitle = l.Course!.Title, l.LessonDateUtc,
-                Price = l.Price ?? 0, l.AccessDays, l.AccessMode, l.PosterStoragePath,
+                Price = (onlineOnly && l.OnlinePrice != null ? l.OnlinePrice : l.Price) ?? 0, l.AccessDays, l.AccessMode, l.PosterStoragePath,
                 SortKey = l.LessonDateUtc ?? l.CreatedAtUtc,
                 Videos = l.Resources.Count(r => r.ResourceType == LessonResourceType.Video),
                 Files = l.Resources.Count(r => r.ResourceType != LessonResourceType.Video)
