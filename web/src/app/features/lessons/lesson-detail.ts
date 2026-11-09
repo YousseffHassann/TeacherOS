@@ -10,12 +10,14 @@ import { ApiProblem, Lesson, LessonPoster, LessonResource, LessonWatchReport } f
 import { LessonComments } from './lesson-comments';
 import { LessonPosterEditor } from './lesson-poster-editor';
 import { LinkEmbed } from './link-embed';
+import { LessonAttendancePanel } from './lesson-attendance';
+import { LessonSalesPanel } from './lesson-sales';
 import { LivePanel } from './live-panel';
 import { ProtectedPlayer } from './protected-player';
 
 @Component({
   selector: 'app-lesson-detail',
-  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor, LivePanel],
+  imports: [ResponsiveTable, RouterLink, DatePipe, FormsModule, TPipe, ProtectedPlayer, LinkEmbed, LessonComments, LessonPosterEditor, LivePanel, LessonSalesPanel, LessonAttendancePanel],
   template: `
     @if (lesson(); as l) {
       <div class="page-head">
@@ -39,6 +41,8 @@ import { ProtectedPlayer } from './protected-player';
         <app-lesson-poster [lesson]="l" (changed)="onPoster($event)" />
       </div>
 
+      <app-lesson-sales class="no-print" [lessonId]="l.id" [lessonTitle]="l.title" [published]="l.isPublished" />
+
       @if (l.summary) {
         <div class="card section"><strong>{{ 'lessons.summary' | t }}:</strong> {{ l.summary }}</div>
       }
@@ -48,6 +52,8 @@ import { ProtectedPlayer } from './protected-player';
       }
 
       <app-live-panel class="no-print" [lessonId]="l.id" [published]="l.isPublished" (materialsChanged)="onMaterialsChanged()" />
+
+      <app-lesson-attendance class="no-print" [lesson]="l" />
 
       <div class="card section">
         <h3>{{ 'lessons.resources' | t }} <span class="badge badge-warn">{{ 'lessons.protected' | t }}</span></h3>

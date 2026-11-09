@@ -78,6 +78,7 @@ public class OnlinePaymentServiceTests : IDisposable
     private OnlinePaymentService ServiceAs(FakeCurrentUser user) => new(
         _db.Repo<Student>(), _db.Repo<Parent>(), _db.Repo<StudentParent>(),
         _db.Repo<PaymobAccount>(), _db.Repo<PaymentIntent>(),
+        _db.Repo<TeacherOS.Domain.Lessons.Lesson>(), TestEntitlements.Create(_db, _clock),
         _payments, _gateway, new FakeCredProvider(),
         user, _clock, _db.UnitOfWork,
         Options.Create(new AppOptions { PublicWebUrl = "https://center.example" }));

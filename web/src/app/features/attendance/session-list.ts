@@ -48,7 +48,10 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
             @for (session of r.items; track session.id) {
               <tr>
                 <td>{{ session.sessionDateUtc | date: 'medium' }}</td>
-                <td>{{ session.courseTitle }} — {{ session.groupName }}</td>
+                <td>
+                  {{ session.courseTitle }} — {{ session.groupName ?? ('latt.lessonSheet' | t) }}
+                  @if (session.lessonTitle) { <div class="muted small">📘 {{ session.lessonTitle }}</div> }
+                </td>
                 <td>{{ session.presentCount }}</td>
                 <td>{{ session.totalMarked }}</td>
                 <td><a [routerLink]="['/attendance', session.id]">{{ 'attendance.take' | t }}</a></td>
@@ -80,6 +83,7 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
     .start-card { margin-bottom: 1rem; }
     .start-row { display: flex; gap: 0.6rem; margin-top: 0.5rem; flex-wrap: wrap; }
     .start-row select, .start-row input { flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .small { font-size: 0.82rem; }
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
   `,
 })

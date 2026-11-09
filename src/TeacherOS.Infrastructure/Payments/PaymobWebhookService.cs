@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Payments;
+using TeacherOS.Domain.Lessons;
 using TeacherOS.Domain.Payments;
 using TeacherOS.Infrastructure.Persistence;
 
@@ -123,6 +124,7 @@ public sealed class PaymobWebhookService(
             TenantId = intent.TenantId,
             StudentId = intent.StudentId,
             StudentSubscriptionId = intent.StudentSubscriptionId,
+            LessonId = intent.LessonId,
             Amount = result.AmountCents / 100m,
             CurrencyCode = intent.CurrencyCode,
             PaymentDateUtc = clock.UtcNow,
@@ -139,6 +141,10 @@ public sealed class PaymobWebhookService(
         intent.Method = MapMethod(result.SourceSubType);
 
         db.PaymentGatewayEvents.Add(BuildEvent(intent, result, PaymentEventOutcome.Credited, transaction.Id));
+
+        // A lesson purchase enrolls the student in the same save as the credit: paid means open.
+        if (intent.LessonId is { } lessonId)
+            await EnrollAsync(intent, lessonId, transaction, ct);
 
         try
         {
@@ -165,6 +171,29 @@ public sealed class PaymobWebhookService(
         return WebhookProcessResult.Credited;
     }
 
+    /// <summary>Starts or renews the student's enrollment in the lesson they just paid for.</summary>
+    private async Task EnrollAsync(PaymentIntent intent, Guid lessonId, PaymentTransaction transaction, CancellationToken ct)
+    {
+        // The window is the lesson's current one; a since-deleted lesson still honours the payment.
+        var accessDays = await db.Lessons.IgnoreQueryFilters()
+            .Where(l => l.Id == lessonId)
+            .Select(l => l.AccessDays)
+            .FirstOrDefaultAsync(ct);
+        var enrollment = await db.LessonEnrollments
+            .FirstOrDefaultAsync(e => e.LessonId == lessonId && e.StudentId == intent.StudentId, ct);
+        if (enrollment is null)
+        {
+            enrollment = new LessonEnrollment
+            {
+                TenantId = intent.TenantId, LessonId = lessonId, StudentId = intent.StudentId
+            };
+            db.LessonEnrollments.Add(enrollment);
+        }
+        enrollment.Grant(LessonEnrollmentSource.Online, accessDays, clock.UtcNow);
+        enrollment.AmountPaid = transaction.Amount;
+        enrollment.PaymentTransactionId = transaction.Id;
+    }
+
     private async Task<WebhookProcessResult> RecordReversalAsync(
         PaymentIntent intent, GatewayCallbackResult result, CancellationToken ct)
     {
@@ -175,6 +204,7 @@ public sealed class PaymobWebhookService(
             TenantId = intent.TenantId,
             StudentId = intent.StudentId,
             StudentSubscriptionId = intent.StudentSubscriptionId,
+            LessonId = intent.LessonId,
             Amount = -(result.AmountCents / 100m),
             CurrencyCode = intent.CurrencyCode,
             PaymentDateUtc = clock.UtcNow,
@@ -186,6 +216,15 @@ public sealed class PaymobWebhookService(
         db.PaymentTransactions.Add(reversal);
 
         intent.Status = PaymentIntentStatus.Refunded;
+
+        // A refunded lesson purchase closes the lesson again.
+        if (intent.PaymentTransactionId is { } creditId)
+        {
+            var bought = await db.LessonEnrollments
+                .FirstOrDefaultAsync(e => e.PaymentTransactionId == creditId && e.RevokedAtUtc == null, ct);
+            if (bought is not null) bought.RevokedAtUtc = clock.UtcNow;
+        }
+
         db.PaymentGatewayEvents.Add(BuildEvent(intent, result,
             result.Kind == GatewayCallbackKind.Void ? PaymentEventOutcome.Void : PaymentEventOutcome.Refund,
             reversal.Id));

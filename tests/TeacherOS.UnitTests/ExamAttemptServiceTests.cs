@@ -90,7 +90,7 @@ public class ExamAttemptServiceTests : IDisposable
             _db.Repo<Student>(), _db.Repo<GroupStudent>(), _photos, _db.UnitOfWork,
             studentUser,
             new FakeStreamTokenService(),
-            lessonGates, _notifications, _clock, Options.Create(new AppOptions()));
+            lessonGates, TestEntitlements.Create(_db, _clock, gates: lessonGates), _notifications, _clock, Options.Create(new AppOptions()));
     }
 
     [Fact]

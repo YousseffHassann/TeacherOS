@@ -113,6 +113,7 @@ public sealed class LiveSessionService(
     ILiveStreamGateway gateway,
     ILessonAccessService lessonAccess,
     ILessonGateService lessonGates,
+    ILessonEntitlements entitlements,
     ILessonWatchService lessonWatch,
     IAttendanceService attendance,
     IPaymentService payments,
@@ -230,11 +231,8 @@ public sealed class LiveSessionService(
         await sessions.AddAsync(session, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
-        var audience = await enrollments.Query()
-            .Where(LessonAudience.AudienceOf(lesson))
-            .Select(e => e.StudentId)
-            .Distinct()
-            .ToListAsync(ct);
+        // Its groups and every student who enrolled in the lesson on their own.
+        var audience = await entitlements.AudienceAsync(lesson, ct);
         await notifications.NotifyLiveLessonStartedAsync(lesson.Id, lesson.Title, audience, ct);
 
         return await ToStaffDtoAsync(session, ct);
@@ -362,17 +360,12 @@ public sealed class LiveSessionService(
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
         if (!student.IsActive) return [];
 
-        var scope = await enrollments.Query()
-            .Where(e => e.StudentId == student.Id && e.Status == GroupStudentStatus.Active)
-            .Select(e => new { e.GroupId, e.Group!.CourseId })
-            .ToListAsync(ct);
-        if (scope.Count == 0) return [];
-        var groupIds = scope.Select(s => s.GroupId).ToHashSet();
-        var courseIds = scope.Select(s => s.CourseId).ToHashSet();
+        var scope = await entitlements.ScopeOfAsync(student.Id, ct);
+        if (scope.GroupIds.Count == 0 && scope.OwnedLessonIds.Count == 0) return [];
 
         var delivered = lessons.Query()
             .Where(l => l.IsPublished)
-            .Where(LessonAudience.DeliveredTo(groupIds, courseIds));
+            .Where(LessonAudience.OpenTo(scope));
         var live = await sessions.Query()
             .Where(s => s.Status == LiveSessionStatus.Live)
             .Join(delivered, s => s.LessonId, l => l.Id,
@@ -472,16 +465,20 @@ public sealed class LiveSessionService(
         }
 
         // A live lesson is a session like one in the room, so the fee rule of the QR pass at
-        // the door applies — once, on the way in.
-        var groupId = await enrollments.Query()
-            .Where(LessonAudience.EnrolledIn(session.Lesson!, student.Id))
-            .OrderBy(e => e.GroupId)
-            .Select(e => e.GroupId)
-            .FirstAsync(ct);
-        if (!await payments.CanAttendSessionAsync(student.Id, groupId, sessionAlreadyAttended: false, ct))
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "This live lesson is locked until the fees are settled.",
-                "هذه الحصة المباشرة مقفولة حتى سداد المصاريف."));
+        // the door applies — once, on the way in. A student who enrolled in this lesson on
+        // their own already paid for it, live part included.
+        if (!await entitlements.OwnsAsync(student.Id, session.LessonId, ct))
+        {
+            var groupId = await enrollments.Query()
+                .Where(LessonAudience.EnrolledIn(session.Lesson!, student.Id))
+                .OrderBy(e => e.GroupId)
+                .Select(e => e.GroupId)
+                .FirstAsync(ct);
+            if (!await payments.CanAttendSessionAsync(student.Id, groupId, sessionAlreadyAttended: false, ct))
+                throw new ForbiddenAccessException(ValidationMessages.L(
+                    "This live lesson is locked until the fees are settled.",
+                    "هذه الحصة المباشرة مقفولة حتى سداد المصاريف."));
+        }
 
         await viewers.AddAsync(new LiveSessionViewer
         {

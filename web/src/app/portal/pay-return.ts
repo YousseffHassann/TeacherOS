@@ -41,6 +41,9 @@ import { PaymentStatusInfo } from '../core/models';
         <h1>{{ 'opay.failed' | t }}</h1>
       }
 
+      @if (status()?.status === 'Paid' && status()?.lessonId; as lessonId) {
+        <a class="btn" [routerLink]="['/portal/lessons', lessonId]">{{ 'opay.openLesson' | t }}</a>
+      }
       <a class="btn btn-outline" [routerLink]="auth.homeUrl()">{{ 'opay.back' | t }}</a>
     </div>
   `,

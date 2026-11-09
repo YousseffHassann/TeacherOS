@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { StudentPortalApi } from '../core/api.services';
+import { LessonStoreApi, StudentPortalApi } from '../core/api.services';
 import { DialogService } from '../core/dialog';
 import { I18n, TPipe } from '../core/i18n';
 import { ApiProblem, Lesson, LessonListItem, LessonResource, ResourceWatch } from '../core/models';
@@ -22,9 +22,12 @@ import { LiveNowStrip } from './live-now';
  */
 @Component({
   selector: 'app-portal-lessons',
-  imports: [RouterLink, DatePipe, TPipe, LessonCover, LiveNowStrip],
+  imports: [RouterLink, DatePipe, DecimalPipe, TPipe, LessonCover, LiveNowStrip],
   template: `
-    <h1>{{ 'sportal.myLessons' | t }}</h1>
+    <div class="head">
+      <h1>{{ 'sportal.myLessons' | t }}</h1>
+      <a class="btn btn-outline btn-small" routerLink="/portal/store">🛒 {{ 'store.browse' | t }}</a>
+    </div>
     <app-live-now />
     @if (lessons(); as list) {
       <div class="lesson-grid">
@@ -48,7 +51,12 @@ import { LiveNowStrip } from './live-now';
                   <span class="course-chip">{{ lesson.courseTitle }}</span>
                   @if (lesson.topic) { {{ lesson.topic }} }
                 </p>
-                @if (lesson.lockKind === 'Payment') {
+                @if (lesson.lockKind === 'Purchase') {
+                  <p class="muted small">{{ 'sportal.enrollHint' | t }}</p>
+                  <a class="btn btn-small" [routerLink]="['/portal/store', lesson.id]">
+                    {{ 'store.enroll' | t }}@if (lesson.price) { · {{ lesson.price | number: '1.0-2' }} EGP }
+                  </a>
+                } @else if (lesson.lockKind === 'Payment') {
                   <p class="muted small">{{ 'sportal.lockedByPaymentHint' | t }}</p>
                   <a class="btn btn-small" routerLink="/portal/pay">{{ 'sportal.payToUnlock' | t }}</a>
                 } @else if (lesson.lockKind === 'Videos') {
@@ -93,6 +101,12 @@ import { LiveNowStrip } from './live-now';
                     </span>
                   }
                 </p>
+                @if (lesson.isOwned) {
+                  <p class="small owned">
+                    ✓ {{ 'store.owned' | t }}
+                    @if (lesson.accessExpiresAtUtc) { · {{ 'store.accessUntil' | t }} {{ lesson.accessExpiresAtUtc | date: 'mediumDate' }} }
+                  </p>
+                }
               </div>
             </a>
           }
@@ -105,6 +119,8 @@ import { LiveNowStrip } from './live-now';
     }
   `,
   styles: `
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+    .owned { color: var(--ok, #1a7f37); font-weight: 600; }
     .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 1rem; margin-top: 1rem; }
     .lesson {
       color: inherit; display: flex; flex-direction: column; padding: 0; overflow: hidden;
@@ -286,6 +302,7 @@ export class PortalLessonViewPage implements OnDestroy {
   private static readonly LIVE_CHECK_MS = 30_000;
 
   private readonly api = inject(StudentPortalApi);
+  private readonly storeApi = inject(LessonStoreApi);
   private readonly liveApi = inject(LiveApi);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
@@ -306,9 +323,15 @@ export class PortalLessonViewPage implements OnDestroy {
         // Locked (quiz gate / payment) or unavailable: explain, then back to the list.
         error: (response: HttpErrorResponse) => {
           const problem = response.error as ApiProblem | null;
-          void this.dialog
-            .alert({ message: problem?.detail ?? this.i18n.t('common.error') })
-            .then(() => this.router.navigateByUrl('/portal/lessons'));
+          const explain = () =>
+            void this.dialog
+              .alert({ message: problem?.detail ?? this.i18n.t('common.error') })
+              .then(() => this.router.navigateByUrl('/portal/lessons'));
+          // A lesson sold on its own (e.g. a shared link) opens its enroll page instead.
+          this.storeApi.offer(this.id()).subscribe({
+            next: (offer) => (offer.isOwned ? explain() : void this.router.navigate(['/portal/store', offer.lessonId])),
+            error: explain,
+          });
         },
       }),
     );

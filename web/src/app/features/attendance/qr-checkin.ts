@@ -31,7 +31,7 @@ import { QrCameraScanner } from './qr-camera';
           <option value="">{{ 'checkin.identityMode' | t }}</option>
           @for (session of sessions(); track session.id) {
             <option [value]="session.id">
-              {{ session.courseTitle }} — {{ session.groupName }} ({{ session.sessionDateUtc | date: 'shortDate' }})
+              {{ session.courseTitle }} — {{ session.groupName ?? session.lessonTitle }} ({{ session.sessionDateUtc | date: 'shortDate' }})
             </option>
           }
         </select>
