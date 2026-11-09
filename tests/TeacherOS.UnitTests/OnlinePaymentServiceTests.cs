@@ -191,5 +191,31 @@ public class OnlinePaymentServiceTests : IDisposable
         Assert.Equal(1200, status.Amount);
     }
 
+    [Fact]
+    public async Task LessonCheckout_ChargesOnlineOnlyStudentsTheOnlinePrice()
+    {
+        var lesson = new TeacherOS.Domain.Lessons.Lesson
+        {
+            TenantId = _tenantId, CourseId = Guid.NewGuid(), Title = "Newton's laws", IsPublished = true,
+            AccessMode = TeacherOS.Domain.Lessons.LessonAccessMode.PurchaseOnly, Price = 80m, OnlinePrice = 60m
+        };
+        _db.Context.Add(lesson);
+        _db.Context.SaveChanges();
+
+        var center = await ServiceAs(Student()).CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(lesson.Id, null, true));
+        Assert.Equal(80m, center.Amount);
+
+        _studentA.IsOnlineOnly = true;
+        _db.Context.SaveChanges();
+        var online = await ServiceAs(Student()).CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(lesson.Id, null, true));
+        Assert.Equal(60m, online.Amount);
+        Assert.Equal(6000, _gateway.LastRequest!.AmountCents);
+
+        // No online price: everyone pays the center price.
+        lesson.OnlinePrice = null;
+        _db.Context.SaveChanges();
+        Assert.Equal(80m, (await ServiceAs(Student()).CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(lesson.Id, null, true))).Amount);
+    }
+
     public void Dispose() => _db.Dispose();
 }

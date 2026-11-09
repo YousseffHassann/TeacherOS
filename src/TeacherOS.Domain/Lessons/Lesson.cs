@@ -33,6 +33,9 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     public LessonAccessMode AccessMode { get; set; } = LessonAccessMode.Groups;
     /// <summary>The price of enrolling in this lesson alone; set whenever it is sold.</summary>
     public decimal? Price { get; set; }
+    /// <summary>What an online-only student (<see cref="Students.Student.IsOnlineOnly"/>) pays instead
+    /// of <see cref="Price"/>; null means the same price for everyone.</summary>
+    public decimal? OnlinePrice { get; set; }
     /// <summary>How long one purchase opens the lesson; null means for good.</summary>
     public int? AccessDays { get; set; }
     public bool IsDeleted { get; set; }
