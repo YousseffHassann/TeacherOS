@@ -54,7 +54,13 @@ public sealed record LessonListItemDto(
     bool HasPoster = false,
     string? PosterUrl = null,
     // Student portal only: published within the last week, for the "new" ribbon.
-    bool IsNew = false);
+    bool IsNew = false,
+    // Student portal only: the student enrolled in this lesson on their own, and until when
+    // (null = for good). LockKind "Purchase" marks a purchase-only lesson still to buy.
+    bool IsOwned = false,
+    DateTime? AccessExpiresAtUtc = null,
+    // The price of enrolling in the lesson alone; null when it is not sold separately.
+    decimal? Price = null);
 
 public sealed record LessonDto(
     Guid Id,

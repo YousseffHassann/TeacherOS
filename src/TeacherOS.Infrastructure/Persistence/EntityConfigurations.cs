@@ -284,6 +284,7 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.Property(x => x.Topic).HasMaxLength(200);
         b.Property(x => x.PosterStoragePath).HasMaxLength(500);
         b.Property(x => x.PosterContentType).HasMaxLength(50);
+        b.Property(x => x.Price).HasPrecision(12, 2);
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => x.CourseId);
         b.HasIndex(x => x.GroupId);
@@ -291,6 +292,38 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Resources).WithOne(r => r.Lesson).HasForeignKey(r => r.LessonId);
         b.HasMany(x => x.Sessions).WithOne(s => s.Lesson).HasForeignKey(s => s.LessonId);
+    }
+}
+
+public class LessonEnrollmentConfiguration : IEntityTypeConfiguration<LessonEnrollment>
+{
+    public void Configure(EntityTypeBuilder<LessonEnrollment> b)
+    {
+        b.Property(x => x.AmountPaid).HasPrecision(12, 2);
+        b.HasIndex(x => x.TenantId);
+        // One enrollment per student and lesson: a renewal extends it.
+        b.HasIndex(x => new { x.LessonId, x.StudentId }).IsUnique();
+        b.HasIndex(x => x.StudentId);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<PaymentTransaction>().WithMany().HasForeignKey(x => x.PaymentTransactionId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<LessonCode>().WithMany().HasForeignKey(x => x.LessonCodeId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class LessonCodeConfiguration : IEntityTypeConfiguration<LessonCode>
+{
+    public void Configure(EntityTypeBuilder<LessonCode> b)
+    {
+        b.Property(x => x.Code).HasMaxLength(20);
+        b.Property(x => x.Label).HasMaxLength(100);
+        // Two students redeeming the same card at once: the second UPDATE finds it taken.
+        b.Property(x => x.RedeemedAtUtc).IsConcurrencyToken();
+        // Codes are unique within a center; the redeem lookup is by (center, code).
+        b.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+        b.HasIndex(x => x.LessonId);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.RedeemedBy).WithMany().HasForeignKey(x => x.RedeemedByStudentId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -427,6 +460,7 @@ public class AttendanceSessionConfiguration : IEntityTypeConfiguration<Attendanc
         b.Property(x => x.Notes).HasMaxLength(1000);
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => new { x.GroupId, x.SessionDateUtc });
+        b.HasIndex(x => new { x.LessonId, x.SessionDateUtc });
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Records).WithOne(r => r.Session).HasForeignKey(r => r.AttendanceSessionId);
     }
@@ -441,6 +475,7 @@ public class AttendanceRecordConfiguration : IEntityTypeConfiguration<Attendance
         b.Property(x => x.Note).HasMaxLength(500);
         b.HasIndex(x => new { x.AttendanceSessionId, x.StudentId }).IsUnique();
         b.HasIndex(x => x.StudentId);
+        b.HasIndex(x => x.GroupId);
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
     }
 }
@@ -630,6 +665,8 @@ public class PaymentTransactionConfiguration : IEntityTypeConfiguration<PaymentT
         b.HasIndex(x => x.PaymentIntentId).IsUnique()
             .HasFilter("[PaymentIntentId] IS NOT NULL AND [Amount] > 0");
         b.HasOne<PaymentIntent>().WithMany().HasForeignKey(x => x.PaymentIntentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.LessonId);
+        b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -674,6 +711,7 @@ public class PaymentIntentConfiguration : IEntityTypeConfiguration<PaymentIntent
         b.HasIndex(x => x.Status);
         b.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<StudentSubscription>().WithMany().HasForeignKey(x => x.StudentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Lesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

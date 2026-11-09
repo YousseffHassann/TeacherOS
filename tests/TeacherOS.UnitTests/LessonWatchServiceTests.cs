@@ -51,7 +51,7 @@ public class LessonWatchServiceTests : IDisposable
         _currentUser = new FakeCurrentUser { UserId = _student.UserId, Roles = [RoleNames.Student] };
         _service = new LessonWatchService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.Repo<LessonResourceWatch>(),
-            _db.Repo<GroupStudent>(), _db.Repo<Student>(), _db.UnitOfWork, _currentUser, _clock);
+            TestEntitlements.Create(_db, _clock), _db.Repo<Student>(), _db.UnitOfWork, _currentUser, _clock);
     }
 
     private Task<ResourceWatchDto?> ReportAsync(double duration, double position, params (double Start, double End)[] ranges) =>

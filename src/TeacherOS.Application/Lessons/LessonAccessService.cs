@@ -25,12 +25,9 @@ public interface ILessonAccessService
 /// direct API calls.
 /// </summary>
 public sealed class LessonAccessService(
-    IRepository<GroupStudent> enrollments,
     IRepository<Student> students,
-    IPaymentService payments,
-    ILessonGateService lessonGates,
-    ICurrentUser currentUser,
-    IClock clock) : ILessonAccessService
+    ILessonEntitlements entitlements,
+    ICurrentUser currentUser) : ILessonAccessService
 {
     public async Task<Student?> EnsureCanViewAsync(Lesson lesson, CancellationToken ct = default)
     {
@@ -51,21 +48,8 @@ public sealed class LessonAccessService(
                 "Your account is inactive — contact your center.",
                 "حسابك غير نشط — تواصل مع السنتر."));
 
-        // Payment lapse locks materials newer than the paid period.
-        var paidThrough = await payments.GetPaidThroughUtcAsync(student.Id, ct);
-        if (paidThrough is { } limit && clock.UtcNow > limit
-            && (lesson.LessonDateUtc ?? lesson.CreatedAtUtc) > limit)
-            throw new ForbiddenAccessException(ValidationMessages.L(
-                "This lesson is locked until the fees are settled.",
-                "هذا الدرس مقفول حتى سداد المصاريف."));
-
-        // Progression gate (quiz + video).
-        await lessonGates.EnsureNotLockedAsync(student.Id, lesson.Id, ct);
-
-        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
-
-        if (!enrolled)
-            throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));
+        // Owners, or group members past the tuition window, progression gates and membership.
+        await entitlements.EnsureStudentCanOpenAsync(lesson, student.Id, ct);
         return student;
     }
 }

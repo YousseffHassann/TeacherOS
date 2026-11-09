@@ -31,6 +31,11 @@ import {
   ParentDashboard,
   PayableContext,
   PaymentInitiation,
+  LessonAccessMode,
+  LessonCode,
+  LessonOffer,
+  LessonSales,
+  RedeemLessonCodeResult,
   PaymentPlan,
   PaymentStatusInfo,
   PaymobEnvironment,
@@ -446,18 +451,25 @@ export class AttendanceApi {
     return this.http.post<QrCheckinResult>(`${this.base}/qr-checkin`, { token });
   }
 
-  createSession(groupId: string, notes?: string | null): Observable<AttendanceSession> {
+  /** A group sheet (groupId), a group sheet for a lesson (both), or the lesson's own sheet (lessonId only). */
+  createSession(
+    groupId: string | null,
+    notes?: string | null,
+    lessonId?: string | null,
+    sessionDateUtc?: string | null,
+  ): Observable<AttendanceSession> {
     return this.http.post<AttendanceSession>(`${this.base}/sessions`, {
       groupId,
-      sessionDateUtc: null,
+      sessionDateUtc: sessionDateUtc ?? null,
       notes: notes ?? null,
-      lessonId: null,
+      lessonId: lessonId ?? null,
     });
   }
 
-  sessions(page: number, pageSize: number, groupId?: string): Observable<PagedResult<AttendanceSession>> {
+  sessions(page: number, pageSize: number, groupId?: string, lessonId?: string): Observable<PagedResult<AttendanceSession>> {
     let params = new HttpParams().set('page', page).set('pageSize', pageSize);
     if (groupId) params = params.set('groupId', groupId);
+    if (lessonId) params = params.set('lessonId', lessonId);
     return this.http.get<PagedResult<AttendanceSession>>(`${this.base}/sessions`, { params });
   }
 
@@ -1406,5 +1418,66 @@ export class LessonCommentsApi {
 
   unreact(lessonId: string, commentId: string): Observable<LessonComment> {
     return this.http.delete<LessonComment>(`${this.base}/${lessonId}/comments/${commentId}/reaction`);
+  }
+}
+
+/** Staff: selling one lesson as a course of its own — price, buyers, unlock codes. */
+@Injectable({ providedIn: 'root' })
+export class LessonSalesApi {
+  private readonly http = inject(HttpClient);
+  private url(lessonId: string): string {
+    return `${environment.apiUrl}/lessons/${lessonId}/sales`;
+  }
+
+  get(lessonId: string): Observable<LessonSales> {
+    return this.http.get<LessonSales>(this.url(lessonId));
+  }
+
+  update(lessonId: string, accessMode: LessonAccessMode, price: number | null, accessDays: number | null): Observable<LessonSales> {
+    return this.http.put<LessonSales>(this.url(lessonId), { accessMode, price, accessDays });
+  }
+
+  enroll(lessonId: string, studentId: string, amountPaid: number | null, paymentMethod: string | null): Observable<LessonSales> {
+    return this.http.post<LessonSales>(`${this.url(lessonId)}/enrollments`, { studentId, amountPaid, paymentMethod });
+  }
+
+  revoke(lessonId: string, enrollmentId: string): Observable<LessonSales> {
+    return this.http.delete<LessonSales>(`${this.url(lessonId)}/enrollments/${enrollmentId}`);
+  }
+
+  codes(lessonId: string): Observable<LessonCode[]> {
+    return this.http.get<LessonCode[]>(`${this.url(lessonId)}/codes`);
+  }
+
+  generateCodes(lessonId: string, count: number, label: string | null): Observable<LessonCode[]> {
+    return this.http.post<LessonCode[]>(`${this.url(lessonId)}/codes`, { count, label });
+  }
+
+  deleteCode(lessonId: string, codeId: string): Observable<void> {
+    return this.http.delete<void>(`${this.url(lessonId)}/codes/${codeId}`);
+  }
+}
+
+/** Student: the lessons on sale, enrolling online, and redeeming unlock codes. */
+@Injectable({ providedIn: 'root' })
+export class LessonStoreApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/student-portal/store`;
+
+  offers(): Observable<LessonOffer[]> {
+    return this.http.get<LessonOffer[]>(this.base);
+  }
+
+  offer(lessonId: string): Observable<LessonOffer> {
+    return this.http.get<LessonOffer>(`${this.base}/${lessonId}`);
+  }
+
+  /** Starts a checkout for the lesson's own price; returns the gateway checkout URL. */
+  checkout(lessonId: string, consentAcknowledged: boolean): Observable<PaymentInitiation> {
+    return this.http.post<PaymentInitiation>(`${this.base}/${lessonId}/checkout`, { consentAcknowledged });
+  }
+
+  redeem(code: string): Observable<RedeemLessonCodeResult> {
+    return this.http.post<RedeemLessonCodeResult>(`${this.base}/redeem`, { code });
   }
 }

@@ -66,7 +66,7 @@ public sealed class LessonWatchService(
     IRepository<Lesson> lessons,
     IRepository<LessonResource> resources,
     IRepository<LessonResourceWatch> watches,
-    IRepository<GroupStudent> enrollments,
+    ILessonEntitlements entitlements,
     IRepository<Student> students,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
@@ -108,8 +108,7 @@ public sealed class LessonWatchService(
         var student = await students.Query()
             .FirstOrDefaultAsync(s => s.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No student profile is linked to this account.", "لا يوجد ملف طالب مرتبط بهذا الحساب."));
-        var enrolled = await enrollments.Query().AnyAsync(LessonAudience.EnrolledIn(lesson, student.Id), ct);
-        if (!enrolled)
+        if (!await entitlements.CanAccessAsync(lesson, student.Id, ct))
             throw new ForbiddenAccessException(ValidationMessages.L("You are not enrolled in this lesson's group.", "أنت غير مسجّل في مجموعة هذا الدرس."));
 
         var duration = request.DurationSeconds;
@@ -170,11 +169,8 @@ public sealed class LessonWatchService(
             .ToListAsync(ct);
         if (videos.Count == 0) return new LessonWatchReportDto(lessonId, []);
 
-        var audienceIds = await enrollments.Query()
-            .Where(LessonAudience.AudienceOf(lesson))
-            .Select(e => e.StudentId)
-            .Distinct()
-            .ToListAsync(ct);
+        // Its groups and the students who enrolled in it on their own.
+        var audienceIds = await entitlements.AudienceAsync(lesson, ct);
         var names = await students.Query()
             .Where(s => audienceIds.Contains(s.Id))
             .Select(s => new { s.Id, s.FirstName, s.LastName, s.FirstNameAr, s.LastNameAr })
@@ -223,16 +219,11 @@ public sealed class LessonWatchService(
         var studentNameAr = NullIfEmpty($"{student.FirstNameAr} {student.LastNameAr}".Trim());
 
         // Same audience rule the portal applies: only the videos the student can actually open.
-        var scope = await enrollments.Query()
-            .Where(e => e.StudentId == studentId && e.Status == GroupStudentStatus.Active)
-            .Select(e => new { e.GroupId, e.Group!.CourseId })
-            .ToListAsync(ct);
-        var groupIds = scope.Select(s => s.GroupId).ToHashSet();
-        var courseIds = scope.Select(s => s.CourseId).ToHashSet();
+        var scope = await entitlements.ScopeOfAsync(studentId, ct);
 
         var delivered = await lessons.Query()
             .Where(l => l.IsPublished)
-            .Where(LessonAudience.DeliveredTo(groupIds, courseIds))
+            .Where(LessonAudience.OpenTo(scope))
             .Where(l => l.Resources.Any(r => r.ResourceType == LessonResourceType.Video))
             .OrderByDescending(l => l.LessonDateUtc ?? l.CreatedAtUtc)
             .Select(l => new

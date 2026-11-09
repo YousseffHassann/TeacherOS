@@ -35,6 +35,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
           <div class="menu-heading"><h2>{{ 'nav.menu' | t }}</h2><button #menuClose class="icon-btn" (click)="closeMenu()" [attr.aria-label]="'nav.closeMenu' | t"><app-nav-icon name="close" /></button></div>
           <a routerLink="/portal" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.home' | t }}</a>
           <a routerLink="/portal/lessons" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.myLessons' | t }}</a>
+          <a routerLink="/portal/store" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'store.title' | t }} 🛒</a>
           <a routerLink="/portal/assignments" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.myAssignments' | t }}</a>
           <a routerLink="/portal/exams" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.myExams' | t }}</a>
           <a routerLink="/portal/grades" routerLinkActive="active" ariaCurrentWhenActive="page">{{ 'sportal.myGrades' | t }}</a>

@@ -29,6 +29,12 @@ public class Lesson : AuditableEntity, ITenantOwned, ISoftDeletable
     /// <summary>Trusted content type of <see cref="PosterStoragePath"/>, derived from the
     /// validated extension at upload — never the client's header.</summary>
     public string? PosterContentType { get; set; }
+    /// <summary>Whether the lesson is sold on its own, as a course of its own (see <see cref="LessonEnrollment"/>).</summary>
+    public LessonAccessMode AccessMode { get; set; } = LessonAccessMode.Groups;
+    /// <summary>The price of enrolling in this lesson alone; set whenever it is sold.</summary>
+    public decimal? Price { get; set; }
+    /// <summary>How long one purchase opens the lesson; null means for good.</summary>
+    public int? AccessDays { get; set; }
     public bool IsDeleted { get; set; }
 
     public Course? Course { get; set; }

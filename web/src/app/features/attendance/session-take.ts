@@ -18,6 +18,8 @@ interface RosterRow {
   status: AttendanceStatus | null;
   note: string | null;
   method: string | null;
+  groupName?: string | null;
+  enrolledInLesson?: boolean;
 }
 
 /** Fast-entry attendance grid: one tap per student, QR quick-scan (camera or USB scanner), one save for the class. */
@@ -28,12 +30,17 @@ interface RosterRow {
     @if (detail(); as d) {
       <div class="page-head">
         <div>
-          <h1>{{ d.session.courseTitle }} — {{ d.session.groupName }}</h1>
+          <h1>{{ d.session.courseTitle }} — {{ d.session.groupName ?? ('latt.lessonSheet' | t) }}</h1>
+          @if (d.session.lessonTitle) { <p class="lesson-line">📘 {{ d.session.lessonTitle }}</p> }
           <p class="muted">{{ d.session.sessionDateUtc | date: 'medium' }}
             @if (d.session.notes) { · {{ d.session.notes }} }
           </p>
         </div>
-        <a class="btn btn-outline" routerLink="/attendance">{{ 'common.back' | t }}</a>
+        @if (d.session.lessonId) {
+          <a class="btn btn-outline" [routerLink]="['/lessons', d.session.lessonId]">{{ 'common.back' | t }}</a>
+        } @else {
+          <a class="btn btn-outline" routerLink="/attendance">{{ 'common.back' | t }}</a>
+        }
       </div>
 
       @if (message()) {
@@ -72,6 +79,8 @@ interface RosterRow {
               <tr>
                 <td>
                   {{ i18n.name(row.fullName, row.fullNameAr) }}
+                  @if (row.enrolledInLesson) { <span class="badge badge-warn" [title]="'latt.enrolledHint' | t">💳 {{ 'latt.enrolled' | t }}</span> }
+                  @if (!d.session.groupId && row.groupName) { <span class="badge">{{ row.groupName }}</span> }
                   @if (row.method === 'Qr') { <span class="badge badge-ok">QR</span> }
                   @if (row.method === 'ExternalCode') { <span class="badge">{{ 'checkin.studentCode' | t }}</span> }
                   @if (row.method === 'Online') { <span class="badge badge-ok">{{ 'checkin.online' | t }}</span> }
@@ -111,6 +120,7 @@ interface RosterRow {
     }
   `,
   styles: `
+    .lesson-line { margin: -0.3rem 0 0.2rem; font-weight: 600; }
     .scan-card { margin-bottom: 1rem; }
     .scan-row { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
     .scan-row input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }

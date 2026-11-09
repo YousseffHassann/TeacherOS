@@ -181,5 +181,46 @@ public class PaymobWebhookServiceTests : IDisposable
         Assert.Contains(rows, r => r.Amount == -50m);    // the reversal
     }
 
+    /// <summary>Puts the intent on a lesson sold with a 30-day window.</summary>
+    private TeacherOS.Domain.Lessons.Lesson SellLesson()
+    {
+        var lesson = new TeacherOS.Domain.Lessons.Lesson
+        {
+            TenantId = _tenantId, CourseId = Guid.NewGuid(), Title = "Optics", IsPublished = true,
+            AccessMode = TeacherOS.Domain.Lessons.LessonAccessMode.PurchaseOnly, Price = 50m, AccessDays = 30
+        };
+        _db.Context.Add(lesson);
+        _intent.LessonId = lesson.Id;
+        _db.Context.SaveChanges();
+        return lesson;
+    }
+
+    [Fact]
+    public async Task LessonPurchase_EnrollsTheStudent_AsLessonRevenue()
+    {
+        var lesson = SellLesson();
+
+        Assert.Equal(WebhookProcessResult.Credited, await Process(Success()));
+
+        var tx = Assert.Single(_db.Context.PaymentTransactions.IgnoreQueryFilters().ToList());
+        Assert.Equal(lesson.Id, tx.LessonId); // kept out of tuition balances
+        var enrollment = Assert.Single(_db.Context.LessonEnrollments.ToList());
+        Assert.Equal(_intent.StudentId, enrollment.StudentId);
+        Assert.Equal(TeacherOS.Domain.Lessons.LessonEnrollmentSource.Online, enrollment.Source);
+        Assert.Equal(tx.Id, enrollment.PaymentTransactionId);
+        Assert.Equal(_clock.UtcNow.AddDays(30), enrollment.ExpiresAtUtc);
+    }
+
+    [Fact]
+    public async Task LessonRefund_ClosesTheLessonAgain()
+    {
+        SellLesson();
+        await Process(Success(id: 111));
+
+        await Process(Success(id: 222) with { IsRefunded = true, HasParentTransaction = true });
+
+        Assert.NotNull(Assert.Single(_db.Context.LessonEnrollments.ToList()).RevokedAtUtc);
+    }
+
     public void Dispose() => _db.Dispose();
 }

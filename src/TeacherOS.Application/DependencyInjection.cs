@@ -49,6 +49,9 @@ public static class DependencyInjection
         services.AddScoped<ILessonPosterService, LessonPosterService>();
         services.AddScoped<ISignedImageUrls, SignedImageUrls>();
         services.AddScoped<ILessonGateService, LessonGateService>();
+        services.AddScoped<ILessonEntitlements, LessonEntitlements>();
+        services.AddScoped<ILessonStoreService, LessonStoreService>();
+        services.AddScoped<ILessonSalesService, LessonSalesService>();
         services.AddScoped<ILessonWatchService, LessonWatchService>();
         services.AddScoped<ILessonAccessService, LessonAccessService>();
         services.AddScoped<ILiveSessionService, LiveSessionService>();

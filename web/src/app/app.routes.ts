@@ -53,6 +53,8 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', loadComponent: () => import('./portal/portal-home').then((m) => m.PortalHomePage) },
       { path: 'lessons', loadComponent: () => import('./portal/portal-lessons').then((m) => m.PortalLessonsPage) },
       { path: 'lessons/:id', loadComponent: () => import('./portal/portal-lessons').then((m) => m.PortalLessonViewPage) },
+      { path: 'store', loadComponent: () => import('./portal/portal-store').then((m) => m.PortalStorePage) },
+      { path: 'store/:id', loadComponent: () => import('./portal/portal-store').then((m) => m.PortalLessonOfferPage) },
       { path: 'assignments', loadComponent: () => import('./portal/portal-assignments').then((m) => m.PortalAssignmentsPage) },
       { path: 'exams', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamsPage) },
       { path: 'exams/:id/take', loadComponent: () => import('./portal/portal-exams').then((m) => m.PortalExamTakePage) },
