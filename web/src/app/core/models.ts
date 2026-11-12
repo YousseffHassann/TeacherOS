@@ -267,14 +267,21 @@ export interface PlatformPayment {
   createdAtUtc: string;
   paidAtUtc: string | null;
   paidUntilUtc: string | null;
+  /** Billable students and per-student price when the fee was computed (null on old flat-price rows). */
+  studentCount: number | null;
+  pricePerStudent: number | null;
 }
 
 export interface TenantSubscription {
   subscription: SubscriptionState;
+  /** billableStudents × pricePerStudent. */
   monthlyPrice: number;
   currencyCode: string;
   canPayOnline: boolean;
   payments: PlatformPayment[];
+  pricePerStudent: number;
+  /** Active, approved, non-deleted students: the ones the center pays for. */
+  billableStudents: number;
 }
 
 export interface PlatformCheckout {
@@ -782,6 +789,8 @@ export interface AttendanceSession {
   notes: string | null;
   presentCount: number;
   totalMarked: number;
+  /** Null while the lesson is running: unmarked students are not absent yet. */
+  endedAtUtc?: string | null;
   lessonId?: string | null;
   lessonTitle?: string | null;
 }

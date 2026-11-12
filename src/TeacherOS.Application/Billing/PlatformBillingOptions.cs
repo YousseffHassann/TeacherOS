@@ -10,8 +10,9 @@ public sealed class PlatformBillingOptions
 {
     public const string SectionName = "PlatformBilling";
 
-    /// <summary>Fee for centers that have no per-tenant price set, in EGP.</summary>
-    public decimal DefaultMonthlyPriceEgp { get; set; } = 500;
+    /// <summary>Per-student monthly fee for centers that have no per-tenant price set, in EGP.
+    /// A center's monthly fee = its billable students × its per-student price.</summary>
+    public decimal DefaultPricePerStudentEgp { get; set; } = 10;
 
     /// <summary>Free trial granted when a center is approved.</summary>
     public int TrialDays { get; set; } = 30;

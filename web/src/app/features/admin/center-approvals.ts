@@ -19,7 +19,12 @@ export interface TenantAdminListItem {
   ownerEmail: string | null;
   subscribedUntilUtc: string | null;
   subscriptionState: 'Active' | 'Grace' | 'Expired';
+  /** billableStudents × pricePerStudent. */
   monthlyPrice: number;
+  /** Per-student monthly price (the center's own, or the platform default). */
+  pricePerStudent: number;
+  /** Active, approved, non-deleted students: the ones the center pays for. */
+  billableStudents: number;
   /** May broadcast live lessons through the protected streaming provider (billed to the platform). */
   protectedLiveEnabled: boolean;
 }
@@ -54,8 +59,8 @@ export class AdminTenantsApi {
     return this.http.post(`${this.base}/${id}/billing/payments`, { months, amount: null, note });
   }
 
-  setPrice(id: string, monthlyPriceEgp: number | null): Observable<void> {
-    return this.http.put<void>(`${this.base}/${id}/billing/price`, { monthlyPriceEgp });
+  setPrice(id: string, pricePerStudentEgp: number | null): Observable<void> {
+    return this.http.put<void>(`${this.base}/${id}/billing/price`, { pricePerStudentEgp });
   }
 
   setProtectedLive(id: string, enabled: boolean): Observable<void> {
@@ -126,7 +131,9 @@ export class AdminTenantsApi {
                         @if (center.subscribedUntilUtc) {
                           {{ 'billing.paidUntil' | t }} {{ center.subscribedUntilUtc | date: 'mediumDate' }} ·
                         }
-                        {{ center.monthlyPrice | number: '1.0-2' }} EGP/{{ 'billing.month' | t }}
+                        {{ center.billableStudents }} {{ 'billing.students' | t }} ×
+                        {{ center.pricePerStudent | number: '1.0-2' }} =
+                        <strong>{{ center.monthlyPrice | number: '1.0-2' }} EGP/{{ 'billing.month' | t }}</strong>
                       </div>
                     } @else { — }
                   </td>
@@ -147,7 +154,7 @@ export class AdminTenantsApi {
                                 (click)="recordPayment(center, months.value)">
                           {{ 'adminCenters.recordPayment' | t }}
                         </button>
-                        <input type="number" #price [value]="center.monthlyPrice" min="0"
+                        <input type="number" #price [value]="center.pricePerStudent" min="0" step="0.5"
                                [title]="'adminCenters.priceEgp' | t" />
                         <button class="btn btn-sm btn-outline" [disabled]="busy()"
                                 (click)="setPrice(center, price.value)">

@@ -36,7 +36,7 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.BrandAccentColor).HasMaxLength(9);
         b.Property(x => x.BrandTagline).HasMaxLength(200);
         b.Property(x => x.BrandTaglineAr).HasMaxLength(200);
-        b.Property(x => x.MonthlyPriceEgp).HasPrecision(12, 2);
+        b.Property(x => x.PricePerStudentEgp).HasPrecision(12, 2);
         b.HasIndex(x => x.Slug).IsUnique();
         // One NexusWa instance belongs to exactly one center — the send path resolves the
         // owning center from the instance id, so a shared id would misattribute opt-outs.
@@ -75,6 +75,7 @@ public class PlatformPaymentConfiguration : IEntityTypeConfiguration<PlatformPay
         b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Amount).HasPrecision(12, 2);
+        b.Property(x => x.PricePerStudent).HasPrecision(12, 2);
         b.Property(x => x.CurrencyCode).HasMaxLength(3);
         b.Property(x => x.Note).HasMaxLength(500);
         b.Property(x => x.SpecialReference).HasMaxLength(64);
@@ -462,6 +463,8 @@ public class AttendanceSessionConfiguration : IEntityTypeConfiguration<Attendanc
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => new { x.GroupId, x.SessionDateUtc });
         b.HasIndex(x => new { x.LessonId, x.SessionDateUtc });
+        // The auto-end sweep looks only at sheets still open.
+        b.HasIndex(x => x.SessionDateUtc).HasFilter("[EndedAtUtc] IS NULL");
         b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Records).WithOne(r => r.Session).HasForeignKey(r => r.AttendanceSessionId);
     }

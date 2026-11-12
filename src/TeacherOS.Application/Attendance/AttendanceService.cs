@@ -20,7 +20,9 @@ public sealed record CreateAttendanceSessionRequest(Guid? GroupId, DateTime? Ses
 public sealed record AttendanceSessionDto(
     Guid Id, Guid? GroupId, string? GroupName, string CourseTitle,
     DateTime SessionDateUtc, string? Notes, int PresentCount, int TotalMarked,
-    Guid? LessonId = null, string? LessonTitle = null);
+    Guid? LessonId = null, string? LessonTitle = null,
+    // Null while the lesson is still running: unmarked students are not absent yet.
+    DateTime? EndedAtUtc = null);
 
 public sealed record MarkRecordItem(Guid StudentId, AttendanceStatus Status, string? Note);
 public sealed record MarkRecordsRequest(IReadOnlyList<MarkRecordItem> Records);
@@ -54,6 +56,14 @@ public interface IAttendanceService
         int page, int pageSize, Guid? groupId, Guid? lessonId = null, CancellationToken ct = default);
     Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default);
     Task<SessionDetailDto> MarkRecordsAsync(Guid sessionId, MarkRecordsRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ends the lesson: saves <paramref name="finalMarks"/> (the taps not saved yet), then marks
+    /// everyone on the sheet who is still unmarked absent and alerts their parents — the one
+    /// moment "not here yet" becomes "absent". A student who already attended another sitting of
+    /// the same lesson is left unmarked. Ending twice changes nothing; marks stay editable.
+    /// </summary>
+    Task<SessionDetailDto> EndSessionAsync(Guid sessionId, MarkRecordsRequest? finalMarks = null, CancellationToken ct = default);
     Task<QrSessionCheckinResult> QrCheckinAsync(Guid sessionId, string qrToken, CancellationToken ct = default);
     Task<QrSessionCheckinResult> ExternalCodeCheckinAsync(Guid sessionId, string externalCode, CancellationToken ct = default);
     Task<StudentAttendanceSummaryDto> GetStudentSummaryAsync(Guid studentId, CancellationToken ct = default);
@@ -140,7 +150,8 @@ public sealed class AttendanceService(
             s.Records.Count(r => r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late),
             s.Records.Count,
             s.LessonId,
-            lessonQuery.Where(l => l.Id == s.LessonId).Select(l => l.Title).FirstOrDefault()));
+            lessonQuery.Where(l => l.Id == s.LessonId).Select(l => l.Title).FirstOrDefault(),
+            s.EndedAtUtc));
     }
 
     public async Task<SessionDetailDto> GetSessionAsync(Guid sessionId, CancellationToken ct = default)
@@ -230,8 +241,75 @@ public sealed class AttendanceService(
         var session = await sessions.GetByIdAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
 
+        var newlyAbsent = await ApplyMarksAsync(session, request.Records, ct);
+        return await AbsenceFollowUpAsync(session, newlyAbsent, ct);
+    }
+
+    public async Task<SessionDetailDto> EndSessionAsync(
+        Guid sessionId, MarkRecordsRequest? finalMarks = null, CancellationToken ct = default)
+    {
+        var session = await sessions.GetByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(nameof(AttendanceSession), sessionId);
+
+        var newlyAbsent = finalMarks is { Records.Count: > 0 }
+            ? await ApplyMarksAsync(session, finalMarks.Records, ct)
+            : [];
+        if (session.EndedAtUtc is null)
+            newlyAbsent.AddRange(await CloseAsync(session, ct));
+
+        return await AbsenceFollowUpAsync(session, newlyAbsent, ct);
+    }
+
+    /// <summary>Closes the sheet and marks the students still unmarked absent; returns them.</summary>
+    private async Task<List<Guid>> CloseAsync(AttendanceSession session, CancellationToken ct)
+    {
+        // The roster, not every seat: online-only group members follow remotely and are never
+        // absent from the room.
+        var seats = await SeatsAsync(session, forRoster: true, ct);
+        var marked = await records.Query()
+            .Where(r => r.AttendanceSessionId == session.Id)
+            .Select(r => r.StudentId)
+            .ToListAsync(ct);
+        var unmarked = seats.Keys.Except(marked).ToList();
+
+        // A lesson taught in several sittings: whoever sat another one did not miss the lesson.
+        if (session.LessonId is { } lessonId && unmarked.Count > 0)
+        {
+            var attendedElsewhere = await records.Query()
+                .Where(r => r.AttendanceSessionId != session.Id
+                            && r.Session!.LessonId == lessonId && !r.Session.IsDeleted
+                            && unmarked.Contains(r.StudentId)
+                            && (r.Status == AttendanceStatus.Present || r.Status == AttendanceStatus.Late))
+                .Select(r => r.StudentId)
+                .Distinct()
+                .ToListAsync(ct);
+            unmarked = unmarked.Except(attendedElsewhere).ToList();
+        }
+
+        var now = clock.UtcNow;
+        foreach (var studentId in unmarked)
+        {
+            var record = new AttendanceRecord
+            {
+                AttendanceSessionId = session.Id, StudentId = studentId,
+                Status = AttendanceStatus.Absent, Method = CheckinMethod.Manual, RecordedAtUtc = now
+            };
+            Place(record, seats[studentId]);
+            await records.AddAsync(record, ct);
+        }
+        session.EndedAtUtc = now;
+        await unitOfWork.SaveChangesAsync(ct);
+        return unmarked;
+    }
+
+    /// <summary>Upserts the marks and credits the lesson's videos to the students who newly
+    /// attended; returns the students who newly became absent.</summary>
+    private async Task<List<Guid>> ApplyMarksAsync(
+        AttendanceSession session, IReadOnlyList<MarkRecordItem> items, CancellationToken ct)
+    {
+        var sessionId = session.Id;
         var seats = await SeatsAsync(session, forRoster: false, ct);
-        var invalid = request.Records.FirstOrDefault(r => !seats.ContainsKey(r.StudentId));
+        var invalid = items.FirstOrDefault(r => !seats.ContainsKey(r.StudentId));
         if (invalid is not null)
             throw new NotFoundException("Enrolled student", invalid.StudentId);
 
@@ -241,7 +319,7 @@ public sealed class AttendanceService(
 
         var newlyAbsent = new List<Guid>();
         var newlyAttended = new List<Guid>();
-        foreach (var item in request.Records)
+        foreach (var item in items)
         {
             var seat = seats[item.StudentId];
             if (existing.TryGetValue(item.StudentId, out var record))
@@ -274,12 +352,19 @@ public sealed class AttendanceService(
         // recording online. Only transitions credit; re-saving the sheet re-marks nothing.
         if (session.LessonId is { } lessonId && newlyAttended.Count > 0)
             await lessonWatch.MarkLessonWatchedAsync(lessonId, newlyAttended, ct);
+        return newlyAbsent;
+    }
 
+    /// <summary>Alerts the parents of the newly absent and returns the refreshed sheet, with the
+    /// tap-to-send WhatsApp list for them.</summary>
+    private async Task<SessionDetailDto> AbsenceFollowUpAsync(
+        AttendanceSession session, IReadOnlyCollection<Guid> newlyAbsent, CancellationToken ct)
+    {
         // Alert parents only on transitions into Absent — re-saving the sheet doesn't spam.
         foreach (var studentId in newlyAbsent)
             await notificationService.NotifyAbsenceAsync(studentId, session.SessionDateUtc, ct);
 
-        var detail = await GetSessionAsync(sessionId, ct);
+        var detail = await GetSessionAsync(session.Id, ct);
         if (newlyAbsent.Count == 0) return detail;
 
         // Tap-to-send WhatsApp list for the parents of newly absent students, one
@@ -469,6 +554,9 @@ public sealed class AttendanceService(
             GroupId = groupId,
             LessonId = lesson.Id,
             SessionDateUtc = sessionDateUtc,
+            // Opened by the broadcast, not by a teacher taking attendance in a room: it records
+            // who followed online and is born closed, so nobody is ever marked absent on it.
+            EndedAtUtc = clock.UtcNow,
             Notes = ValidationMessages.L("Live lesson", "حصة مباشرة")
         };
         await sessions.AddAsync(sheet, ct);

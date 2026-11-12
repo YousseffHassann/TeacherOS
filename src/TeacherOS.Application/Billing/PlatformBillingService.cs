@@ -6,6 +6,7 @@ using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Common;
 using TeacherOS.Application.Payments;
 using TeacherOS.Domain.Payments;
+using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Billing;
@@ -38,13 +39,14 @@ public interface IPlatformBillingService
     Task<TenantSubscriptionDto> RecordManualPaymentAsync(
         Guid tenantId, RecordPlatformPaymentRequest request, CancellationToken ct = default);
 
-    /// <summary>Platform admin: set (or clear, back to the default) a center's monthly price.</summary>
+    /// <summary>Platform admin: set (or clear, back to the default) a center's per-student price.</summary>
     Task SetPriceAsync(Guid tenantId, SetTenantPriceRequest request, CancellationToken ct = default);
 }
 
 public sealed class PlatformBillingService(
     IRepository<Tenant> tenants,
     IRepository<PlatformPayment> payments,
+    IRepository<Student> students,
     IPaymentGateway gateway,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
@@ -71,7 +73,12 @@ public sealed class PlatformBillingService(
                 "Online payment is not available right now — contact Muthabr to renew.",
                 "الدفع الإلكتروني غير متاح حاليًا — تواصل مع مثابر للتجديد."));
 
-        var price = ResolvePrice(tenant);
+        var fee = await ComputeFeeAsync(tenant, ct);
+        var price = fee.MonthlyPrice;
+        if (fee.BillableStudents == 0)
+            throw new ConflictException(ValidationMessages.L(
+                "This center has no active students yet, so there is nothing to pay.",
+                "لا يوجد طلاب نشطون في هذا السنتر بعد، لذلك لا يوجد مبلغ مستحق."));
         if (price <= 0)
             throw new ConflictException(ValidationMessages.L(
                 "No subscription price is set for this center — contact Muthabr.",
@@ -104,6 +111,8 @@ public sealed class PlatformBillingService(
             Amount = price,
             AmountCents = amountCents,
             Months = 1,
+            StudentCount = fee.BillableStudents,
+            PricePerStudent = fee.PricePerStudent,
             SpecialReference = reference,
             GatewayIntentionId = gatewayResult.GatewayIntentionId,
             GatewayOrderId = gatewayResult.GatewayOrderId,
@@ -121,16 +130,19 @@ public sealed class PlatformBillingService(
         var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
             ?? throw new NotFoundException(nameof(Tenant), tenantId);
 
+        var fee = await ComputeFeeAsync(tenant, ct);
+        var amount = request.Amount ?? fee.MonthlyPrice * request.Months;
         var paidUntil = ExtendSubscription(tenant, request.Months);
         await payments.AddAsync(new PlatformPayment
         {
             TenantId = tenant.Id,
             Method = PlatformPaymentMethod.Manual,
             Status = PlatformPaymentStatus.Paid,
-            Amount = request.Amount ?? ResolvePrice(tenant) * request.Months,
-            AmountCents = (long)decimal.Round((request.Amount ?? ResolvePrice(tenant) * request.Months) * 100,
-                MidpointRounding.AwayFromZero),
+            Amount = amount,
+            AmountCents = (long)decimal.Round(amount * 100, MidpointRounding.AwayFromZero),
             Months = request.Months,
+            StudentCount = fee.BillableStudents,
+            PricePerStudent = fee.PricePerStudent,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             RecordedByUserId = currentUser.UserId,
             PaidAtUtc = clock.UtcNow,
@@ -152,7 +164,7 @@ public sealed class PlatformBillingService(
         var tenant = await tenants.Query().FirstOrDefaultAsync(t => t.Id == tenantId, ct)
             ?? throw new NotFoundException(nameof(Tenant), tenantId);
 
-        tenant.MonthlyPriceEgp = request.MonthlyPriceEgp;
+        tenant.PricePerStudentEgp = request.PricePerStudentEgp;
         await unitOfWork.SaveChangesAsync(ct);
         statusCache.Invalidate(tenant.Id);
     }
@@ -210,8 +222,25 @@ public sealed class PlatformBillingService(
             options.PaymobIntegrationIds, ApiKey: null);
     }
 
-    private decimal ResolvePrice(Tenant tenant) =>
-        tenant.MonthlyPriceEgp ?? options.Value.DefaultMonthlyPriceEgp;
+    /// <summary>The students a center pays for: on the roster now (active, approved by the
+    /// teacher, not deleted). Pending self-signups and archived students are free.</summary>
+    public static IQueryable<Student> BillableStudents(IQueryable<Student> students) =>
+        students.IgnoreQueryFilters()
+            .Where(s => !s.IsDeleted && s.IsActive && s.RegistrationStatus == StudentRegistrationStatus.Approved);
+
+    public static decimal ResolvePricePerStudent(Tenant tenant, PlatformBillingOptions options) =>
+        tenant.PricePerStudentEgp ?? options.DefaultPricePerStudentEgp;
+
+    private sealed record Fee(int BillableStudents, decimal PricePerStudent)
+    {
+        public decimal MonthlyPrice => BillableStudents * PricePerStudent;
+    }
+
+    private async Task<Fee> ComputeFeeAsync(Tenant tenant, CancellationToken ct)
+    {
+        var count = await BillableStudents(students.Query()).CountAsync(s => s.TenantId == tenant.Id, ct);
+        return new Fee(count, ResolvePricePerStudent(tenant, options.Value));
+    }
 
     private async Task<TenantSubscriptionDto> BuildSubscriptionDtoAsync(Tenant tenant, CancellationToken ct)
     {
@@ -221,15 +250,19 @@ public sealed class PlatformBillingService(
             .Take(50)
             .Select(p => new PlatformPaymentDto(
                 p.Id, p.Method.ToString(), p.Status.ToString(), p.Amount, p.CurrencyCode,
-                p.Months, p.Note, p.CreatedAtUtc, p.PaidAtUtc, p.PaidUntilUtc))
+                p.Months, p.Note, p.CreatedAtUtc, p.PaidAtUtc, p.PaidUntilUtc,
+                p.StudentCount, p.PricePerStudent))
             .ToListAsync(ct);
 
+        var fee = await ComputeFeeAsync(tenant, ct);
         return new TenantSubscriptionDto(
             ComputeState(tenant.SubscribedUntilUtc, clock.UtcNow, options.Value.GraceDays),
-            ResolvePrice(tenant),
+            fee.MonthlyPrice,
             "EGP",
             BuildPlatformCredentials(options.Value) is not null,
-            history);
+            history,
+            fee.PricePerStudent,
+            fee.BillableStudents);
     }
 
     private async Task<Tenant> RequireTenantAsync(CancellationToken ct)
