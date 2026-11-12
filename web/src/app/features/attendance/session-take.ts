@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AttendanceApi } from '../../core/api.services';
+import { DialogService } from '../../core/dialog';
 import { GradeLevelPipe } from '../../core/grade-levels';
 import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppShareList } from '../notifications/whatsapp-share';
@@ -34,6 +35,11 @@ interface RosterRow {
           @if (d.session.lessonTitle) { <p class="lesson-line">📘 {{ d.session.lessonTitle }}</p> }
           <p class="muted">{{ d.session.sessionDateUtc | date: 'medium' }}
             @if (d.session.notes) { · {{ d.session.notes }} }
+            @if (d.session.endedAtUtc) {
+              <span class="badge">{{ 'attendance.endedBadge' | t }}</span>
+            } @else {
+              <span class="badge badge-warn">{{ 'attendance.openBadge' | t }}</span>
+            }
           </p>
         </div>
         @if (d.session.lessonId) {
@@ -110,6 +116,10 @@ interface RosterRow {
         </table>
 
         <div class="save-row no-print">
+          <p class="muted end-hint">{{ (d.session.endedAtUtc ? 'attendance.endedHint' : 'attendance.openHint') | t }}</p>
+          @if (!d.session.endedAtUtc) {
+            <button class="btn btn-outline" [disabled]="busy()" (click)="endLesson()">{{ 'attendance.endLesson' | t }}</button>
+          }
           <button class="btn" [disabled]="busy()" (click)="saveAll()">
             {{ (busy() ? 'common.saving' : 'attendance.saveMarks') | t }}
           </button>
@@ -134,7 +144,8 @@ interface RosterRow {
     .status-btn.selected.absent { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
     .status-btn.selected.late { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
     .status-btn.selected.excused { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
-    .save-row { margin-top: 1rem; display: flex; justify-content: flex-end; }
+    .save-row { margin-top: 1rem; display: flex; justify-content: flex-end; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+    .end-hint { flex: 1 1 16rem; margin: 0; font-size: 0.82rem; }
   `,
 })
 export class SessionTakePage {
@@ -142,6 +153,7 @@ export class SessionTakePage {
 
   private readonly api = inject(AttendanceApi);
   protected readonly i18n = inject(I18n);
+  private readonly dialog = inject(DialogService);
 
   protected readonly detail = signal<SessionDetail | null>(null);
   protected readonly rows = signal<RosterRow[]>([]);
@@ -176,6 +188,31 @@ export class SessionTakePage {
         next: (detail) => {
           this.apply(detail);
           this.notify('attendance.saved', false);
+        },
+        error: () => this.notify('common.error', true),
+      });
+  }
+
+  /** Saves the taps not saved yet, then closes the sheet: whoever is still unmarked is absent. */
+  async endLesson(): Promise<void> {
+    const unmarked = this.rows().filter((r) => r.status === null).length;
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('attendance.endTitle'),
+      message: unmarked
+        ? this.i18n.t('attendance.endConfirm').replace('{n}', String(unmarked))
+        : this.i18n.t('attendance.endConfirmNone'),
+      confirmText: this.i18n.t('attendance.endLesson'),
+      danger: unmarked > 0,
+    });
+    if (!confirmed) return;
+    this.busy.set(true);
+    const marked = this.rows().filter((r) => r.status !== null);
+    this.api
+      .end(this.id(), marked.map((r) => ({ studentId: r.studentId, status: r.status!, note: r.note })))
+      .subscribe({
+        next: (detail) => {
+          this.apply(detail);
+          this.notify('attendance.ended', false);
         },
         error: () => this.notify('common.error', true),
       });

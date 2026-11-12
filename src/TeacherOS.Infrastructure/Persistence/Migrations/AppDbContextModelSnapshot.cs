@@ -17,7 +17,7 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1195,6 +1195,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1221,6 +1224,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SessionDateUtc")
+                        .HasFilter("[EndedAtUtc] IS NULL");
 
                     b.HasIndex("TenantId");
 
@@ -4049,6 +4055,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("PaidUntilUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("PricePerStudent")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
                     b.Property<Guid?>("RecordedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -4060,6 +4070,9 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("StudentCount")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
@@ -4134,10 +4147,6 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                     b.Property<int>("MaxTeachers")
                         .HasColumnType("int");
 
-                    b.Property<decimal?>("MonthlyPriceEgp")
-                        .HasPrecision(12, 2)
-                        .HasColumnType("decimal(12,2)");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -4157,6 +4166,10 @@ namespace TeacherOS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(5)
                         .HasColumnType("nvarchar(5)")
                         .HasDefaultValue("ar");
+
+                    b.Property<decimal?>("PricePerStudentEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
 
                     b.Property<bool>("ProtectedLiveEnabled")
                         .HasColumnType("bit");

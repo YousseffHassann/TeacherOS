@@ -19,6 +19,7 @@ public class AttendanceServiceTests : IDisposable
 {
     private readonly TestDb _db;
     private readonly FakeClock _clock = new();
+    private readonly FakeNotificationService _notifications = new();
     private readonly AttendanceService _service;
     private readonly StudentQrCodeService _qrService;
     private readonly PaymentService _payments;
@@ -70,7 +71,7 @@ public class AttendanceServiceTests : IDisposable
         _service = new AttendanceService(
             _db.Repo<AttendanceSession>(), _db.Repo<AttendanceRecord>(),
             _db.Repo<Group>(), _db.Repo<GroupStudent>(), _db.UnitOfWork,
-            _qrService, new FakeNotificationService(), _payments, lessonWatch,
+            _qrService, _notifications, _payments, lessonWatch,
             new FakeCurrentUser { TenantId = _tenantId }, _clock,
             new TeacherOS.Application.Notifications.WhatsAppContactsBuilder(
                 _db.Repo<TeacherOS.Domain.Students.Student>(),
@@ -307,6 +308,8 @@ public class AttendanceServiceTests : IDisposable
         Assert.Equal(new[] { _students[0].Id }, marked);
         var sheet = _db.Context.AttendanceSessions.Single();
         Assert.Equal((_group.Id, (Guid?)lesson.Id, liveStart), (sheet.GroupId, sheet.LessonId, sheet.SessionDateUtc));
+        // Opened by the broadcast, so born ended: it must never mark the rest of the group absent.
+        Assert.NotNull(sheet.EndedAtUtc);
         var record = _db.Context.AttendanceRecords.Single();
         Assert.Equal((_students[0].Id, AttendanceStatus.Present, CheckinMethod.Online), (record.StudentId, record.Status, record.Method));
         var watch = _db.Context.LessonResourceWatches.Single();
@@ -512,6 +515,95 @@ public class AttendanceServiceTests : IDisposable
         var result = await _service.QrCheckinAsync((await NewSession()).Id, pass.Token);
         Assert.True(result.IsValid);
         Assert.True(result.Marked);
+    }
+
+    [Fact]
+    public async Task Save_LeavesUnmarkedStudentsUnmarked_UntilTheLessonEnds()
+    {
+        var session = await NewSession();
+
+        var saved = await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null)
+        ]));
+
+        // Saving mid-lesson: the two who are not here yet are late at worst, not absent.
+        Assert.Null(saved.Session.EndedAtUtc);
+        Assert.Equal(2, saved.Roster.Count(r => r.Status is null));
+        Assert.Empty(_notifications.AbsenceAlerts);
+    }
+
+    [Fact]
+    public async Task EndSession_MarksUnmarkedAbsent_AndAlertsParentsOnce()
+    {
+        var session = await NewSession();
+        await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null)
+        ]));
+
+        var ended = await _service.EndSessionAsync(session.Id);
+
+        var marks = ended.Roster.ToDictionary(r => r.StudentId, r => r.Status);
+        Assert.Equal(_clock.UtcNow, ended.Session.EndedAtUtc);
+        Assert.Equal(AttendanceStatus.Present, marks[_students[0].Id]);
+        Assert.Equal(AttendanceStatus.Absent, marks[_students[1].Id]);
+        Assert.Equal(AttendanceStatus.Absent, marks[_students[2].Id]);
+        Assert.Equal(
+            new[] { _students[1].Id, _students[2].Id }.OrderBy(id => id),
+            _notifications.AbsenceAlerts.Select(a => a.StudentId).OrderBy(id => id));
+
+        // Ending again (the auto-end sweep after the teacher, a double click) changes nothing.
+        await _service.EndSessionAsync(session.Id);
+        Assert.Equal(2, _notifications.AbsenceAlerts.Count);
+        Assert.Equal(3, _db.Context.AttendanceRecords.Count());
+    }
+
+    [Fact]
+    public async Task EndSession_SavesTheFinalMarksFirst_SoALateArrivalIsNotAbsent()
+    {
+        var session = await NewSession();
+
+        var ended = await _service.EndSessionAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null),
+            new MarkRecordItem(_students[1].Id, AttendanceStatus.Late, null)
+        ]));
+
+        var marks = ended.Roster.ToDictionary(r => r.StudentId, r => r.Status);
+        Assert.Equal(AttendanceStatus.Late, marks[_students[1].Id]);
+        Assert.Equal(AttendanceStatus.Absent, marks[_students[2].Id]);
+        Assert.Equal(_students[2].Id, Assert.Single(_notifications.AbsenceAlerts).StudentId);
+    }
+
+    [Fact]
+    public async Task EndSession_MarkCanStillBeCorrectedAfterwards()
+    {
+        var session = await NewSession();
+        await _service.EndSessionAsync(session.Id);
+
+        var corrected = await _service.MarkRecordsAsync(session.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Late, null)
+        ]));
+
+        Assert.Equal(AttendanceStatus.Late, corrected.Roster.Single(r => r.StudentId == _students[0].Id).Status);
+        Assert.NotNull(corrected.Session.EndedAtUtc);
+    }
+
+    [Fact]
+    public async Task EndSession_SkipsStudentsWhoAttendedAnotherSittingOfTheLesson()
+    {
+        var (lesson, _) = NewLessonWithVideos();
+        var first = await _service.CreateSessionAsync(new CreateAttendanceSessionRequest(_group.Id, null, "Part 1", lesson.Id));
+        var second = await _service.CreateSessionAsync(new CreateAttendanceSessionRequest(_group.Id, null, "Part 2", lesson.Id));
+        await _service.MarkRecordsAsync(first.Id, new MarkRecordsRequest([
+            new MarkRecordItem(_students[0].Id, AttendanceStatus.Present, null)
+        ]));
+
+        var ended = await _service.EndSessionAsync(second.Id);
+
+        // Student 0 sat the lesson in the other sitting: not absent from the lesson.
+        var marks = ended.Roster.ToDictionary(r => r.StudentId, r => r.Status);
+        Assert.Null(marks[_students[0].Id]);
+        Assert.Equal(AttendanceStatus.Absent, marks[_students[1].Id]);
+        Assert.DoesNotContain(_notifications.AbsenceAlerts, a => a.StudentId == _students[0].Id);
     }
 
     public void Dispose() => _db.Dispose();

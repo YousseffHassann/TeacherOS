@@ -484,6 +484,14 @@ export class AttendanceApi {
     return this.http.post<SessionDetail>(`${this.base}/sessions/${sessionId}/records`, { records });
   }
 
+  /** Ends the lesson: saves `records`, then everyone still unmarked becomes absent. */
+  end(
+    sessionId: string,
+    records: { studentId: string; status: AttendanceStatus; note: string | null }[],
+  ): Observable<SessionDetail> {
+    return this.http.post<SessionDetail>(`${this.base}/sessions/${sessionId}/end`, { records });
+  }
+
   qrSessionCheckin(sessionId: string, token: string): Observable<QrSessionCheckinResult> {
     return this.http.post<QrSessionCheckinResult>(`${this.base}/sessions/${sessionId}/qr-checkin`, { token });
   }

@@ -49,6 +49,11 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
           {{ d.monthlyPrice | number: '1.0-2' }} {{ d.currencyCode }}
           <span class="muted">/ {{ 'billing.month' | t }}</span>
         </div>
+        <p class="breakdown">
+          {{ d.billableStudents }} {{ 'billing.students' | t }} ×
+          {{ d.pricePerStudent | number: '1.0-2' }} {{ d.currencyCode }} {{ 'billing.perStudent' | t }}
+        </p>
+        <p class="muted basis">{{ 'billing.priceBasis' | t }}</p>
 
         @if (d.canPayOnline) {
           <button class="btn" [disabled]="paying()" (click)="pay()">
@@ -84,7 +89,12 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
                     @if (payment.note) { <span class="muted note">{{ payment.note }}</span> }
                   </td>
                   <td>{{ payment.months }}</td>
-                  <td>{{ payment.amount | number: '1.0-2' }} {{ payment.currencyCode }}</td>
+                  <td>
+                    {{ payment.amount | number: '1.0-2' }} {{ payment.currencyCode }}
+                    @if (payment.studentCount !== null && payment.pricePerStudent !== null) {
+                      <span class="muted note">{{ payment.studentCount }} {{ 'billing.students' | t }} × {{ payment.pricePerStudent | number: '1.0-2' }}</span>
+                    }
+                  </td>
                   <td>
                     <span class="badge"
                           [class.badge-ok]="payment.status === 'Paid'"
@@ -108,7 +118,9 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
     .status-card { margin-bottom: 1rem; }
     .status-row { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
     .grace-note { color: var(--danger); font-weight: 600; }
-    .price { font-size: 2rem; font-weight: 800; margin: 0.8rem 0; }
+    .price { font-size: 2rem; font-weight: 800; margin: 0.8rem 0 0.2rem; }
+    .breakdown { margin: 0 0 0.2rem; font-weight: 600; }
+    .basis { margin: 0 0 0.8rem; font-size: 0.85rem; }
     .note { display: block; font-size: 0.8rem; }
     h3 { margin-bottom: 0.6rem; }
   `,
