@@ -64,6 +64,7 @@ interface GroupOption {
           <span>
             <strong>{{ s.sessionDateUtc | date: 'medium' }}</strong>
             <span class="badge">{{ s.groupName ?? ('latt.everyone' | t) }}</span>
+            @if (!s.endedAtUtc) { <span class="badge badge-warn">{{ 'attendance.openBadge' | t }}</span> }
             @if (s.notes) { <span class="muted"> · {{ s.notes }}</span> }
           </span>
           <span class="muted small">✓ {{ s.presentCount }} / {{ s.totalMarked }} · {{ 'latt.open' | t }} →</span>

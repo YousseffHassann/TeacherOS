@@ -40,6 +40,13 @@ public sealed class AttendanceController(
         Guid sessionId, MarkRecordsRequest request, CancellationToken ct) =>
         Ok(await attendanceService.MarkRecordsAsync(sessionId, request, ct));
 
+    /// <summary>End the lesson: saves any marks sent along, then marks everyone still unmarked
+    /// Absent and alerts their parents. Sheets left open end on their own after a few hours.</summary>
+    [HttpPost("sessions/{sessionId:guid}/end")]
+    public async Task<ActionResult<SessionDetailDto>> EndSession(
+        Guid sessionId, MarkRecordsRequest? request, CancellationToken ct) =>
+        Ok(await attendanceService.EndSessionAsync(sessionId, request, ct));
+
     /// <summary>Scan a student's monthly QR pass to mark them Present in this session.</summary>
     [HttpPost("sessions/{sessionId:guid}/qr-checkin")]
     public async Task<ActionResult<QrSessionCheckinResult>> QrSessionCheckin(

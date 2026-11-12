@@ -48,8 +48,10 @@ public class Tenant : AuditableEntity
     /// payment. Null = never approved under the billing model → treated as expired.</summary>
     public DateTime? SubscribedUntilUtc { get; set; }
 
-    /// <summary>This center's monthly platform fee in EGP. Null = the platform default.</summary>
-    public decimal? MonthlyPriceEgp { get; set; }
+    /// <summary>What this center pays per billable student per month, in EGP — the monthly
+    /// platform fee is this × the center's billable students (active, approved, not deleted).
+    /// Set by a platform admin; null = the platform default.</summary>
+    public decimal? PricePerStudentEgp { get; set; }
 
     /// <summary>WaPilot instance for this center's own WhatsApp number; the teacher
     /// links it by scanning a QR in Account settings. Null = channel off for the center

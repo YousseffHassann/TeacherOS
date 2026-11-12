@@ -111,7 +111,7 @@ filters always apply.
 ### Platform billing — monthly per-center subscription
 
 Every center pays Muthabr monthly (this replaced the serial-number license). The
-tenant carries `SubscribedUntilUtc` (+ optional `MonthlyPriceEgp`); each payment is a
+tenant carries `SubscribedUntilUtc` (+ optional `PricePerStudentEgp`; the monthly fee = billable students × that price); each payment is a
 `PlatformPayment` row. Approval grants a 30-day trial; `SubscriptionEnforcementMiddleware`
 (after authentication — the paying unit is the tenant from the caller's claims) answers
 **402** with a ProblemDetails once the paid period plus a 7-day grace window are over.
@@ -427,7 +427,7 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 |---|---|---|
 | `ConnectionStrings` | `Default` | SQL Server; dev default targets docker-compose |
 | `Jwt` | `Issuer`, `Audience`, `SigningKey` (≥32 chars, validated at start), `AccessTokenMinutes` | Signing key also derives the stream-token key |
-| `PlatformBilling` | `DefaultMonthlyPriceEgp`, `TrialDays`, `GraceDays`, `PaymobEnabled`, `PaymobSecretKey/PublicKey/HmacSecret/IntegrationIds/Environment` | Monthly per-center subscription; Paymob* is the platform's own merchant account |
+| `PlatformBilling` | `DefaultPricePerStudentEgp`, `TrialDays`, `GraceDays`, `PaymobEnabled`, `PaymobSecretKey/PublicKey/HmacSecret/IntegrationIds/Environment` | Monthly per-center subscription priced per billable student; Paymob* is the platform's own merchant account |
 | `Storage` | `RootPath` | Private content root — never expose statically |
 | `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |
