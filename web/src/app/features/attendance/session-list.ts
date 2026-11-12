@@ -47,7 +47,10 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
           <tbody>
             @for (session of r.items; track session.id) {
               <tr>
-                <td>{{ session.sessionDateUtc | date: 'medium' }}</td>
+                <td>
+                  {{ session.sessionDateUtc | date: 'medium' }}
+                  @if (!session.endedAtUtc) { <span class="badge badge-warn">{{ 'attendance.openBadge' | t }}</span> }
+                </td>
                 <td>
                   {{ session.courseTitle }} — {{ session.groupName ?? ('latt.lessonSheet' | t) }}
                   @if (session.lessonTitle) { <div class="muted small">📘 {{ session.lessonTitle }}</div> }

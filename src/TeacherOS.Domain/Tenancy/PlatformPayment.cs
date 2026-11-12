@@ -39,6 +39,12 @@ public class PlatformPayment : AuditableEntity, ITenantOwned
     /// <summary>How many months this payment buys.</summary>
     public int Months { get; set; } = 1;
 
+    /// <summary>Billable students when the fee was computed, with the per-student price that
+    /// applied — a snapshot, so history still explains the amount after the roster changes.
+    /// Null on rows from the flat-price era.</summary>
+    public int? StudentCount { get; set; }
+    public decimal? PricePerStudent { get; set; }
+
     /// <summary>Free text on manual rows ("InstaPay 12/3", receipt no., …).</summary>
     public string? Note { get; set; }
     /// <summary>The platform admin who recorded a manual payment.</summary>

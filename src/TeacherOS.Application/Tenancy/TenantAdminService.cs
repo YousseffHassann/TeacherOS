@@ -5,6 +5,7 @@ using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Billing;
 using TeacherOS.Application.Common;
 using TeacherOS.Domain.Identity;
+using TeacherOS.Domain.Students;
 using TeacherOS.Domain.Tenancy;
 
 namespace TeacherOS.Application.Tenancy;
@@ -13,7 +14,8 @@ public sealed record TenantAdminListItemDto(
     Guid Id, string Name, TenantApprovalStatus ApprovalStatus, bool IsActive, DateTime CreatedAtUtc,
     DateTime? ApprovedAtUtc, string? OwnerName, string? OwnerEmail,
     DateTime? SubscribedUntilUtc, string SubscriptionState, decimal MonthlyPrice,
-    bool ProtectedLiveEnabled = false);
+    bool ProtectedLiveEnabled = false,
+    decimal PricePerStudent = 0, int BillableStudents = 0);
 
 public sealed record SetTenantProtectedLiveRequest(bool Enabled);
 
@@ -56,6 +58,7 @@ public sealed class TenantAdminService(
     IRepository<Tenant> tenants,
     IRepository<User> users,
     IRepository<RefreshToken> refreshTokens,
+    IRepository<Student> students,
     IUnitOfWork unitOfWork,
     IClock clock,
     IEmailSender emailSender,
@@ -74,7 +77,7 @@ public sealed class TenantAdminService(
             .Select(t => new
             {
                 t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
-                t.SubscribedUntilUtc, t.MonthlyPriceEgp, t.ProtectedLiveEnabled,
+                t.SubscribedUntilUtc, t.PricePerStudentEgp, t.ProtectedLiveEnabled,
                 OwnerName = users.Query().Where(u => u.TenantId == t.Id)
                     .OrderBy(u => u.CreatedAtUtc).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
                 OwnerEmail = users.Query().Where(u => u.TenantId == t.Id)
@@ -82,15 +85,30 @@ public sealed class TenantAdminService(
             })
             .ToListAsync(ct);
 
+        // One grouped count for every listed center, instead of a subquery per row.
+        var tenantIds = rows.Select(t => t.Id).ToList();
+        var studentCounts = await PlatformBillingService.BillableStudents(students.Query())
+            .Where(s => tenantIds.Contains(s.TenantId))
+            .GroupBy(s => s.TenantId)
+            .Select(g => new { TenantId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TenantId, x => x.Count, ct);
+
         var now = clock.UtcNow;
         var billing = billingOptions.Value;
-        return rows.Select(t => new TenantAdminListItemDto(
-            t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
-            t.OwnerName, t.OwnerEmail,
-            t.SubscribedUntilUtc,
-            PlatformBillingService.ComputeState(t.SubscribedUntilUtc, now, billing.GraceDays).State,
-            t.MonthlyPriceEgp ?? billing.DefaultMonthlyPriceEgp,
-            t.ProtectedLiveEnabled)).ToList();
+        return rows.Select(t =>
+        {
+            var pricePerStudent = t.PricePerStudentEgp ?? billing.DefaultPricePerStudentEgp;
+            var billable = studentCounts.GetValueOrDefault(t.Id);
+            return new TenantAdminListItemDto(
+                t.Id, t.Name, t.ApprovalStatus, t.IsActive, t.CreatedAtUtc, t.ApprovedAtUtc,
+                t.OwnerName, t.OwnerEmail,
+                t.SubscribedUntilUtc,
+                PlatformBillingService.ComputeState(t.SubscribedUntilUtc, now, billing.GraceDays).State,
+                billable * pricePerStudent,
+                t.ProtectedLiveEnabled,
+                pricePerStudent,
+                billable);
+        }).ToList();
     }
 
     public async Task ApproveAsync(Guid tenantId, CancellationToken ct = default)

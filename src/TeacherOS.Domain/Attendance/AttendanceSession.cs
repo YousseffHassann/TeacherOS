@@ -19,6 +19,11 @@ public class AttendanceSession : AuditableEntity, ITenantOwned, ISoftDeletable
     public Guid? LessonId { get; set; }
     public DateTime SessionDateUtc { get; set; }
     public string? Notes { get; set; }
+    /// <summary>When the sheet was closed — by the teacher ending the lesson, or on its own a few
+    /// hours after the session. Closing marks everyone still unmarked absent, once; null while the
+    /// lesson is still running, so a student who is merely late is not absent yet. Marks can still
+    /// be corrected afterwards.</summary>
+    public DateTime? EndedAtUtc { get; set; }
     public bool IsDeleted { get; set; }
 
     public Group? Group { get; set; }

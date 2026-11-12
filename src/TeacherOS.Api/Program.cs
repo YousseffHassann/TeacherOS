@@ -85,6 +85,7 @@ try
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.WeeklyParentReportJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.AttendanceAutoEndJob>();
     // Match the REST API's JSON shape (camelCase + string enums) so hub payloads
     // deserialize into the same client models as the endpoints.
     builder.Services.AddSignalR().AddJsonProtocol(options =>
@@ -332,6 +333,17 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Could not schedule live-session maintenance; recordings are still collected when their lesson is opened.");
+    }
+
+    // Attendance: a sheet nobody ended closes on its own four hours after its session.
+    try
+    {
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.AttendanceAutoEndJob>(
+            "attendance-auto-end", j => j.RunAsync(CancellationToken.None), "*/10 * * * *");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Could not schedule attendance auto-end; teachers can still end each lesson themselves.");
     }
 
     // Weekly parent reports: Friday 16:00 Cairo time, for centers that turned them on.

@@ -33,7 +33,7 @@ public class TenantAdminServiceTests : IDisposable
         _db.Context.SaveChanges();
 
         _service = new TenantAdminService(
-            _db.Repo<Tenant>(), _db.Repo<User>(), _db.Repo<RefreshToken>(), _db.UnitOfWork, _clock, _email,
+            _db.Repo<Tenant>(), _db.Repo<User>(), _db.Repo<RefreshToken>(), _db.Repo<TeacherOS.Domain.Students.Student>(), _db.UnitOfWork, _clock, _email,
             Microsoft.Extensions.Options.Options.Create(new AppOptions()),
             Microsoft.Extensions.Options.Options.Create(new TeacherOS.Application.Billing.PlatformBillingOptions()),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TenantAdminService>.Instance);
@@ -85,6 +85,30 @@ public class TenantAdminServiceTests : IDisposable
         Assert.Equal("owner@example.com", pending.OwnerEmail);
         Assert.True(pending.IsActive);
         Assert.Empty(await _service.ListAsync(TenantApprovalStatus.Approved));
+    }
+
+    [Fact]
+    public async Task List_PricesEachCenterByItsBillableStudents()
+    {
+        _tenant.PricePerStudentEgp = 8;
+        var other = new Tenant { Name = "Other", Slug = "other", ApprovalStatus = TenantApprovalStatus.Pending };
+        TeacherOS.Domain.Students.Student Student(Guid tenantId, bool active = true) =>
+            new() { TenantId = tenantId, FirstName = "S", LastName = "T", IsActive = active };
+        _db.Context.AddRange(other,
+            Student(_tenant.Id), Student(_tenant.Id), Student(_tenant.Id), Student(_tenant.Id, active: false),
+            Student(other.Id));
+        await _db.Context.SaveChangesAsync();
+
+        var list = await _service.ListAsync(null);
+
+        var mine = list.Single(t => t.Id == _tenant.Id);
+        Assert.Equal(3, mine.BillableStudents);
+        Assert.Equal(8, mine.PricePerStudent);
+        Assert.Equal(24, mine.MonthlyPrice);
+
+        var theirs = list.Single(t => t.Id == other.Id);
+        Assert.Equal(1, theirs.BillableStudents);
+        Assert.Equal(new TeacherOS.Application.Billing.PlatformBillingOptions().DefaultPricePerStudentEgp, theirs.PricePerStudent);
     }
 
     [Fact]

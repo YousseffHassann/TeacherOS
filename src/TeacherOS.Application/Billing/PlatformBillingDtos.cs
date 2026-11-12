@@ -20,15 +20,20 @@ public sealed record PlatformPaymentDto(
     string? Note,
     DateTime CreatedAtUtc,
     DateTime? PaidAtUtc,
-    DateTime? PaidUntilUtc);
+    DateTime? PaidUntilUtc,
+    int? StudentCount = null,
+    decimal? PricePerStudent = null);
 
-/// <summary>The center-facing billing screen: state + price + how to pay + history.</summary>
+/// <summary>The center-facing billing screen: state + price + how to pay + history.
+/// <see cref="MonthlyPrice"/> = <see cref="BillableStudents"/> × <see cref="PricePerStudent"/>.</summary>
 public sealed record TenantSubscriptionDto(
     SubscriptionStateDto Subscription,
     decimal MonthlyPrice,
     string CurrencyCode,
     bool CanPayOnline,
-    IReadOnlyList<PlatformPaymentDto> Payments);
+    IReadOnlyList<PlatformPaymentDto> Payments,
+    decimal PricePerStudent,
+    int BillableStudents);
 
 public sealed record PlatformCheckoutDto(
     string Reference,
@@ -37,10 +42,11 @@ public sealed record PlatformCheckoutDto(
     string CurrencyCode);
 
 /// <summary>Platform admin records money received outside the app. Amount defaults to
-/// months × the tenant's monthly price when omitted.</summary>
+/// months × the tenant's current monthly fee (billable students × per-student price) when omitted.</summary>
 public sealed record RecordPlatformPaymentRequest(int Months, decimal? Amount, string? Note);
 
-public sealed record SetTenantPriceRequest(decimal? MonthlyPriceEgp);
+/// <summary>Sets (or clears, back to the platform default) a center's per-student monthly price.</summary>
+public sealed record SetTenantPriceRequest(decimal? PricePerStudentEgp);
 
 public sealed class RecordPlatformPaymentRequestValidator : AbstractValidator<RecordPlatformPaymentRequest>
 {
@@ -59,8 +65,8 @@ public sealed class SetTenantPriceRequestValidator : AbstractValidator<SetTenant
 {
     public SetTenantPriceRequestValidator()
     {
-        RuleFor(x => x.MonthlyPriceEgp).InclusiveBetween(0, 1_000_000).When(x => x.MonthlyPriceEgp is not null)
+        RuleFor(x => x.PricePerStudentEgp).InclusiveBetween(0, 100_000).When(x => x.PricePerStudentEgp is not null)
             .WithMessage(_ => ValidationMessages.L(
-                "The monthly price is out of range.", "السعر الشهري خارج النطاق المسموح."));
+                "The price per student is out of range.", "سعر الطالب خارج النطاق المسموح."));
     }
 }
