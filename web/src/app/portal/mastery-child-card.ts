@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { I18n, TPipe } from '../core/i18n';
 import { ChildProgress, ChildProgressApi } from '../core/mastery';
 
@@ -70,6 +70,7 @@ import { ChildProgress, ChildProgressApi } from '../core/mastery';
       </section>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .progress { margin-top: 1rem; padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--raised); display: grid; gap: 0.55rem; }
     .head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; }

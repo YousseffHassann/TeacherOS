@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ArenaApi } from '../core/arena.api';
 import { ArenaHub } from '../core/arena-hub';
@@ -126,6 +126,7 @@ import { MathText } from '../features/science/math-text';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .play { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; overflow: auto; }
     .top { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1rem; background: var(--card); border-bottom: 1px solid var(--line); }

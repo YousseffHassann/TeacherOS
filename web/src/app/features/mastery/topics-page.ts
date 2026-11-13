@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
 import { SubjectsApi } from '../../core/api.services';
@@ -109,6 +109,7 @@ import { ResponsiveTable } from '../../core/responsive-table';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .subject { display: inline-flex; align-items: center; gap: 0.5rem; }
     select { border: 1px solid var(--line-strong); border-radius: 8px; padding: 0.3rem 0.5rem; background: var(--card); color: var(--ink); font: inherit; }

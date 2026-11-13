@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { QuestionBankApi, SubjectsApi, mediaUrl } from '../../core/api.services';
@@ -151,6 +151,7 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .head-actions { display: inline-flex; gap: 0.5rem; }
     .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }

@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 
 export type NavIconName = 'home' | 'students' | 'book' | 'messages' | 'menu' | 'close' | 'bell' | 'settings';
 
@@ -9,6 +9,7 @@ export type NavIconName = 'home' | 'students' | 'book' | 'messages' | 'menu' | '
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     <path [attr.d]="paths[name()]" />
   </svg>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `:host { display: inline-flex; flex: none; width: 1.35rem; height: 1.35rem; } svg { width: 100%; height: 100%; }`,
 })
 export class NavIcon {

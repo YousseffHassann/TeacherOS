@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { PortalPaymentsApi } from '../core/api.services';
 import { I18n, TPipe } from '../core/i18n';
@@ -45,6 +45,7 @@ import { PayableContext } from '../core/models';
       <p class="err">{{ 'opay.unavailable' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pay { max-width: 480px; margin: 1.5rem auto; }
     .who { color: var(--muted); margin-top: -0.4rem; }

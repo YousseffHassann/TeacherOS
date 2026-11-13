@@ -1,4 +1,4 @@
-import { Component, computed, effect, ElementRef, inject, Injectable, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, Injectable, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { I18n } from './i18n';
 
 /** All texts arrive pre-translated; the service only fills button defaults. */
@@ -88,6 +88,7 @@ export class DialogService {
       </dialog>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .app-dialog {
       border: 1px solid var(--line);

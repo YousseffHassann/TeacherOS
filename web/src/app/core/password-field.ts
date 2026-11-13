@@ -1,4 +1,4 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from './i18n';
 
 /**
@@ -43,6 +43,7 @@ import { TPipe } from './i18n';
       }
     </button>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* Passwords are always typed left-to-right, so every projected input carries
        dir="ltr". Pinning the wrapper to match keeps the button's inset-inline-end

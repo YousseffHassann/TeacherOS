@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, output, signal } from '@angular/core';
+import { Component, inject, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { Observable } from 'rxjs';
 import { BrandingApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
@@ -47,6 +47,7 @@ import { ApiProblem, CenterBranding } from '../../core/models';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .logo-ctl { display: flex; gap: 1rem; align-items: flex-start; }
     .preview {

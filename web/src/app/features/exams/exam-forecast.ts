@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ExamForecast, ForecastApi } from '../../core/forecast';
 import { I18n, TPipe } from '../../core/i18n';
@@ -91,6 +91,7 @@ import { ResponsiveTable } from '../../core/responsive-table';
       </section>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .forecast { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
     .head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }

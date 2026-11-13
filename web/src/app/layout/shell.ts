@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { BillingApi } from '../core/api.services';
@@ -133,6 +133,7 @@ import { MobileNav } from './mobile-nav';
       ]" [hasMenu]="true" [menuOpen]="menuOpen()" (openMenu)="openMenu()" />
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* Two independent columns: the sidebar and the content each scroll on their
        own, so each scrollbar sits on its own column's edge and follows the writing

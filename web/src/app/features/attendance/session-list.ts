@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -82,6 +82,7 @@ import { AttendanceSession, Group, PagedResult } from '../../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .start-card { margin-bottom: 1rem; }
     .start-row { display: flex; gap: 0.6rem; margin-top: 0.5rem; flex-wrap: wrap; }

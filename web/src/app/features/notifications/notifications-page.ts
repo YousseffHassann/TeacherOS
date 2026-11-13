@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { NotificationsApi } from '../../core/api.services';
@@ -58,6 +58,7 @@ const PAGE_SIZE = 20;
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .list { display: grid; gap: 0.35rem; }
     /* A <button> so rows are keyboard-reachable; clicking a read row is a no-op unless it opens something. */

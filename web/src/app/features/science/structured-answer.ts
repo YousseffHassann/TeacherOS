@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { mediaUrl } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
 import { AnswerReview, QuestionType } from '../../core/models';
@@ -61,6 +61,7 @@ export function isStructured(type: QuestionType): boolean {
       }
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: grid; gap: 0.5rem; margin: 0.4rem 0; }
     .rows { margin: 0; padding: 0; list-style: none; counter-reset: row; display: grid; gap: 0.3rem; }

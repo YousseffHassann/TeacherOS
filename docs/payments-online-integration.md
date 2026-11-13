@@ -24,7 +24,7 @@ The platform must **never receive, hold, pool, or route** tuition funds, and mus
 
 ## 2. How it fits the existing architecture
 
-Muthabr is .NET 10 Clean Architecture (`Domain` → `Application` → `Infrastructure` → `Api`). The integration follows the existing **port/adapter** convention exactly:
+Muthabr is .NET 11 Clean Architecture (`Domain` → `Application` → `Infrastructure` → `Api`). The integration follows the existing **port/adapter** convention exactly:
 
 - **Ports** (interfaces) live in `src/Muthabr.Application/Abstractions/` — like `IEmailSender`, `IWhatsAppSender`.
 - **Adapters** (HTTP/crypto) live in `src/Muthabr.Infrastructure/` and are wired in `DependencyInjection.cs`.

@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ArenaApi } from '../core/arena.api';
 import { BADGE_ICONS, StudentXp } from '../core/arena.models';
 import { TPipe } from '../core/i18n';
@@ -43,6 +43,7 @@ import { TPipe } from '../core/i18n';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .arena-card { display: flex; gap: 0.9rem; margin-top: 1rem; padding: 0.8rem 1rem; border-radius: var(--radius-sm); background: var(--brand-soft); border: 1px solid transparent; }
     .lvl { width: 3rem; height: 3rem; border-radius: 50%; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: var(--on-brand); font-weight: 900; font-size: 1.4rem; display: flex; align-items: center; justify-content: center; flex: none; }

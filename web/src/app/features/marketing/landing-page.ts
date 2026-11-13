@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Brand } from '../../core/brand';
 import { I18n } from '../../core/i18n';
@@ -164,6 +164,7 @@ import { LandingStage } from './landing-stage';
       </footer>
     </main>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; }
     .wrap { width: min(1140px, calc(100% - 3rem)); margin-inline: auto; }

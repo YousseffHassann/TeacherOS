@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnDestroy, effect, inject, input, signal } from '@angular/core';
+import { Component, OnDestroy, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { LessonStoreApi, StudentPortalApi } from '../core/api.services';
@@ -118,6 +118,7 @@ import { LiveNowStrip } from './live-now';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .head { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
     .owned { color: var(--ok, #1a7f37); font-weight: 600; }
@@ -255,6 +256,7 @@ export class PortalLessonsPage {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .hero { position: relative; padding: 0; overflow: hidden; margin-bottom: 1rem; }
     .hero-scrim {

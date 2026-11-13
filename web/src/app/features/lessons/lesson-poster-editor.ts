@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, inject, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { LessonsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
 import { ApiProblem, Lesson, LessonPoster } from '../../core/models';
@@ -66,6 +66,7 @@ import { LessonCover } from './lesson-cover';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .poster-ctl {
       display: grid;

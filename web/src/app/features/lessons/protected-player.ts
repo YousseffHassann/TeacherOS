@@ -9,6 +9,7 @@ import {
   output,
   signal,
   viewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -78,6 +79,7 @@ import { PdfViewer } from './pdf-viewer';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .player-wrap { position: relative; }
     video, img, iframe { width: 100%; max-height: 480px; border-radius: 8px; background: #000; border: 0; }

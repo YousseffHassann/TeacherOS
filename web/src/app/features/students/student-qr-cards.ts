@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { GroupsApi, StudentsApi } from '../../core/api.services';
@@ -105,6 +105,7 @@ import { CenterLogo } from './center-logo';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .toolbar { display: grid; gap: 0.9rem; margin-bottom: 1.2rem; }

@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { LessonsApi } from '../../core/api.services';
@@ -88,6 +88,7 @@ import { LessonCover } from './lesson-cover';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
     .thumb-col { width: 84px; }

@@ -8,6 +8,7 @@ import {
   input,
   signal,
   viewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BrandingApi } from '../../core/api.services';
@@ -136,6 +137,7 @@ const DEFAULT_ACCENT = '#2757c7';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .ident-form {
       display: grid;
