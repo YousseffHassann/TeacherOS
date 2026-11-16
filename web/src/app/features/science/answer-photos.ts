@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, model, output, signal } from '@angular/core';
+import { Component, inject, input, model, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { mediaUrl } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
@@ -66,6 +66,7 @@ import { SketchDialog } from './sketch-dialog';
       <app-sketch-dialog (saved)="drawing.set(false); add([$event])" (closed)="drawing.set(false)" />
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: grid; gap: 0.45rem; min-width: 0; }
     .thumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; }

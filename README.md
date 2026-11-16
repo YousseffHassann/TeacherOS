@@ -1,7 +1,7 @@
 # Muthabr
 
 Multi-tenant SaaS for private teachers and small education centers.
-**Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · EF Core.
+**Stack:** ASP.NET Core Web API (.NET 11) · Angular 22 · SQL Server · EF Core.
 
 **Documentation:** [technical docs](docs/TECHNICAL.md) ·
 [teacher manual](docs/manuals/teacher-manual.md) ·

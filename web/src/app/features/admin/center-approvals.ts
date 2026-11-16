@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
@@ -186,6 +186,7 @@ export class AdminTenantsApi {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .page-head select { border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; }
     .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }

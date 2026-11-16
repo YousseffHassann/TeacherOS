@@ -1,4 +1,4 @@
-import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
@@ -81,6 +81,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
       ]" [hasMenu]="true" [menuOpen]="menuOpen()" [moreActive]="moreActive()" menuControls="student-menu" (openMenu)="openMenu()" />
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pshell { min-height: 100dvh; }
     .topbar {

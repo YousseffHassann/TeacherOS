@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ReportsApi } from '../../core/api.services';
 import { TPipe } from '../../core/i18n';
@@ -56,6 +56,7 @@ import { GroupReport } from '../../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .rate { font-weight: 650; }
     .rate.good { color: var(--ok); }

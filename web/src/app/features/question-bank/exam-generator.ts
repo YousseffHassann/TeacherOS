@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -61,6 +61,7 @@ import { ApiProblem, Course, Subject } from '../../core/models';
       @if (error()) { <p class="field-error">{{ error() }}</p> }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .form-card { display: flex; flex-direction: column; gap: 0.5rem; }
     .form-card label { font-weight: 600; margin-top: 0.5rem; }

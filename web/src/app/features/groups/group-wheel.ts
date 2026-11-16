@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AttendanceApi, GroupsApi } from '../../core/api.services';
 import { Group, GroupStudent, SessionRosterEntry } from '../../core/models';
@@ -264,6 +264,7 @@ interface Particle {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; }
     .head-actions { display: flex; gap: 0.5rem; }

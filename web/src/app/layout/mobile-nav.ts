@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { TPipe } from '../core/i18n';
 import { NavIcon, NavIconName } from '../core/nav-icon';
@@ -22,6 +22,7 @@ import { NavIcon, NavIconName } from '../core/nav-icon';
       }
     </nav>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: none; }
     @media (max-width: 900px) {

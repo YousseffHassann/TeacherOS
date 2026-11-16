@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -87,6 +87,7 @@ interface Row {
       </button>
     </form>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* Fills whatever card holds it: messages scroll, the composer stays in view. */
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }

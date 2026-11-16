@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable } from 'rxjs';
@@ -223,6 +223,7 @@ import { ApiProblem, Group, PaymentPlan, PendingSignup, RegistrationLink } from 
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .card { margin-bottom: 1.2rem; }
     .card h2 { margin-bottom: 0.8rem; font-size: 1.05rem; }

@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { StudentImportApi } from '../../core/api.services';
 import { DialogService } from '../../core/dialog';
@@ -169,6 +169,7 @@ type Tab = 'ready' | 'problems' | 'duplicates';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .import-card {
       border: 1px solid var(--brand); border-inline-start-width: 3px;

@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StudentPortalApi } from '../core/api.services';
 import { ArenaApi } from '../core/arena.api';
@@ -107,6 +107,7 @@ import { MyRematch, RematchApi } from '../core/rematch';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .hero {
       display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.4rem; align-items: center;

@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { I18n, TPipe } from '../../core/i18n';
 import { GroupParentReports, ParentReportLanguage, ParentReportsApi, SendParentReportsResult } from '../../core/mastery';
@@ -80,6 +80,7 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     </section>
     <app-whatsapp-share [contacts]="result()?.whatsAppContacts ?? []" />
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .panel { margin-top: 1rem; display: grid; gap: 0.7rem; }
     .head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }

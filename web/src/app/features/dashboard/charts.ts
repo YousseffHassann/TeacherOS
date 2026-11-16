@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked, ChangeDetectionStrategy } from '@angular/core';
 import { I18n, TPipe } from '../../core/i18n';
 import { CourseEnrollment, MonthlyRevenuePoint, RevenuePoint } from '../../core/models';
 
@@ -91,6 +91,7 @@ function reducedMotion(): boolean {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .stat-tile {
       display: flex; flex-direction: column; gap: 0.3rem;
@@ -369,6 +370,7 @@ interface DayColumn {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: CHART_BASE_STYLES + DAILY_CHART_STYLES,
 })
 export class DailyRevenueChart {
@@ -553,6 +555,7 @@ export class DailyRevenueChart {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: CHART_BASE_STYLES + MONTHLY_CHART_STYLES,
 })
 export class MonthlyRevenueChart {
@@ -689,6 +692,7 @@ export class MonthlyRevenueChart {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .chart-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
     .chart-head h3 { margin: 0; font-size: 1.02rem; flex: 1; }

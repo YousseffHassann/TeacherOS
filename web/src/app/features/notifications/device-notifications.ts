@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { AppInstall } from '../../core/install';
 import { TPipe } from '../../core/i18n';
 import { PushNotifications } from '../../core/push';
@@ -64,6 +64,7 @@ import { PushNotifications } from '../../core/push';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .device { margin-bottom: 1rem; display: grid; gap: 1rem; }
     h2 { font-size: 1.05rem; margin-bottom: 0.4rem; }

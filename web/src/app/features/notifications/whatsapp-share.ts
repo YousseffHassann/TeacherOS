@@ -1,4 +1,4 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { I18n, TPipe } from '../../core/i18n';
 import { WhatsAppContact } from '../../core/models';
 
@@ -25,6 +25,7 @@ import { WhatsAppContact } from '../../core/models';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .wa-card { max-width: 640px; margin-top: 1rem; }
     .wa-card h2 { font-size: 1.02rem; margin-bottom: 0.3rem; }

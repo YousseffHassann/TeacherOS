@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { PaymobSettingsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
@@ -145,6 +145,7 @@ import { PasswordField } from '../../core/password-field';
       </form>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .lead { max-width: 640px; margin-bottom: 1rem; }
     .form-card {  margin-bottom: 1rem; }

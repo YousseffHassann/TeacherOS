@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiProblem } from '../../core/models';
@@ -52,6 +52,7 @@ import { ThemeService } from '../../core/theme';
       </form>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: max(2rem, env(safe-area-inset-top)) 1rem max(2rem, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 15% 10%, var(--brand-soft), transparent 55%), radial-gradient(ellipse at 85% 90%, var(--brand-soft), transparent 50%); }
     .login-card {

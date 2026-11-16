@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { StudentsApi } from '../../core/api.services';
@@ -103,6 +103,7 @@ import { PagedResult, StudentListItem } from '../../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .student-cards { display: none; list-style: none; padding: 0; margin: 0; }
     @media (max-width: 600px) {

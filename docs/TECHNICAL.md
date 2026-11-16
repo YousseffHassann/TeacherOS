@@ -1,7 +1,7 @@
 # Muthabr — Technical Documentation
 
 **Audience:** developers and operators.
-**Stack:** ASP.NET Core Web API (.NET 10) · Angular 21 · SQL Server · Entity Framework Core.
+**Stack:** ASP.NET Core Web API (.NET 11) · Angular 22 · SQL Server · Entity Framework Core.
 **Architecture:** clean-architecture modular monolith, multi-tenant SaaS.
 
 ---

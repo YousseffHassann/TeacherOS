@@ -1,6 +1,6 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { LessonStoreApi } from '../core/api.services';
@@ -33,6 +33,7 @@ function problemText(response: HttpErrorResponse, fallback: string): string {
       @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
     </form>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .redeem { display: grid; gap: 0.45rem; }
     .inline { display: flex; gap: 0.5rem; flex-wrap: wrap; }
@@ -100,6 +101,7 @@ export class RedeemCodeForm {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .code-card { margin: 1rem 0; border-style: dashed; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 1rem; }
@@ -182,6 +184,7 @@ export class PortalStorePage {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .hero { padding: 0; overflow: hidden; margin-bottom: 1rem; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1rem; align-items: start; }

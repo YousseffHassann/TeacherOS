@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, effect, input, model, signal, untracked, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, input, model, signal, untracked, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TPipe } from '../../core/i18n';
 import { SketchLayer } from './sketch-layer';
@@ -105,6 +105,7 @@ const HISTORY_LIMIT = 60;
       }
     </svg>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: grid; gap: 0.4rem; min-width: 0; }
     .bar { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }

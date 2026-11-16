@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnDestroy, effect, inject, input, signal } from '@angular/core';
+import { Component, OnDestroy, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -113,6 +113,7 @@ const NO_PHOTOS: AnswerPhoto[] = [];
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .exam { margin-top: 0.8rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .exam h3 { margin: 0; }
@@ -203,6 +204,7 @@ export class PortalExamsPage {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .score-line { margin-top: -0.5rem; }
     .review-answer { margin-bottom: 0.8rem; border-inline-start: 4px solid var(--line); }
@@ -374,6 +376,7 @@ export class PortalExamReviewPage {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .sticky { position: sticky; top: 0; background: var(--bg); padding: 0.6rem 0; z-index: 5; }
     .timer { font-weight: 700; font-size: 1.05rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.9rem; }

@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from '../../core/i18n';
 import { MathText } from './math-text';
 
@@ -38,6 +38,7 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
       }
     </ol>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
     .item { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line);
