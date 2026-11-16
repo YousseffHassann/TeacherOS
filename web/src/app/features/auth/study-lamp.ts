@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 
 /** Code-drawn illustration controlled by the accessible lamp switch on the login page. */
 @Component({
@@ -35,8 +35,12 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       <ellipse cx="256" cy="158" rx="41" ry="13" transform="rotate(17 256 158)" fill="#cfa660"/>
       <ellipse class="light" cx="256" cy="156" rx="35" ry="9" transform="rotate(17 256 156)" fill="#ffe8b2"/>
       <ellipse class="bulb" cx="256" cy="159" rx="13" ry="7" fill="#fff4d6"/>
-      <path d="M275 180V223" stroke="#e7ba6c" stroke-width="2"/>
-      <circle cx="275" cy="227" r="5" fill="#e7ba6c"/>
+      <g class="pull-cord" (pointerdown)="startPull($event)" (pointermove)="movePull($event)"
+         (pointerup)="endPull($event)" (pointercancel)="cancelPull()" (lostpointercapture)="cancelPull()">
+        <rect x="239" y="178" width="72" [attr.height]="92 + cordPull()" fill="transparent" />
+        <path [attr.d]="'M275 180V' + (223 + cordPull())" stroke="#e7ba6c" stroke-width="2"/>
+        <circle cx="275" [attr.cy]="227 + cordPull()" r="7" fill="#e7ba6c" stroke="#a87836" stroke-width="2"/>
+      </g>
       <path d="M250 308 332 294 375 311 293 325Z" fill="url(#lamp-book)"/>
       <path d="M250 308V317L293 334V325Z" fill="#29456d"/>
       <path d="M293 325 375 311V320L293 334Z" fill="#e7e5dc"/>
@@ -51,6 +55,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
     :host { display: block; width: min(100%, 440px); color: var(--ink); }
     svg { display: block; width: 100%; overflow: visible; }
     .bulb { filter: drop-shadow(0 0 10px #ffda8a); }
+    .pull-cord { cursor: ns-resize; touch-action: none; }
     .light, .bulb { transition: opacity 250ms ease; }
     :host(.is-off) .light, :host(.is-off) .bulb { opacity: 0; }
     @media (prefers-reduced-motion: reduce) { .light, .bulb { transition: none; } }
@@ -58,4 +63,44 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 })
 export class StudyLamp {
   readonly on = input(true);
+  readonly pulled = output<void>();
+  protected readonly cordPull = signal(0);
+  private pointerId: number | null = null;
+  private startY = 0;
+  private pullPixels = 0;
+
+  protected startPull(event: PointerEvent): void {
+    if (!event.isPrimary || event.button !== 0 || this.pointerId !== null) return;
+    event.preventDefault();
+    this.pointerId = event.pointerId;
+    this.startY = event.clientY;
+    this.pullPixels = 0;
+    (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  }
+
+  protected movePull(event: PointerEvent): void {
+    if (event.pointerId !== this.pointerId) return;
+    this.updatePull(event);
+  }
+
+  protected endPull(event: PointerEvent): void {
+    if (event.pointerId !== this.pointerId) return;
+    this.updatePull(event);
+    const shouldToggle = this.pullPixels >= 14;
+    this.cancelPull();
+    if (shouldToggle) this.pulled.emit();
+  }
+
+  protected cancelPull(): void {
+    this.pointerId = null;
+    this.pullPixels = 0;
+    this.cordPull.set(0);
+  }
+
+  private updatePull(event: PointerEvent): void {
+    this.pullPixels = Math.max(0, event.clientY - this.startY);
+    const svg = (event.currentTarget as SVGElement).ownerSVGElement;
+    const height = svg?.getBoundingClientRect().height ?? 390;
+    this.cordPull.set(Math.min(65, this.pullPixels * 390 / Math.max(1, height)));
+  }
 }
