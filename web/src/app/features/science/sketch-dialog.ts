@@ -1,4 +1,4 @@
-import { Component, output, signal, viewChild } from '@angular/core';
+import { Component, output, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from '../../core/i18n';
 import { SketchPad } from './sketch-pad';
 
@@ -22,6 +22,7 @@ import { SketchPad } from './sketch-pad';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(10, 16, 28, 0.55); display: grid;
                 place-items: center; padding: 0.75rem; overflow-y: auto; }

@@ -1,4 +1,4 @@
-import { Component, Injectable, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, Injectable, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 /** A run of question text: plain, or a LaTeX formula (`display` = its own centered line). */
@@ -125,6 +125,7 @@ interface RenderedSegment extends MathSegment {
 @Component({
   selector: 'app-math-text',
   template: `@for (seg of rendered(); track $index) {@if (seg.html) {<span class="formula" [class.display]="seg.display" [innerHTML]="seg.html"></span>} @else {<span>{{ seg.math ? '$' + seg.text + '$' : seg.text }}</span>}}`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { white-space: pre-wrap; overflow-wrap: anywhere; }
     /* Formulas always read left-to-right, even inside Arabic text. */

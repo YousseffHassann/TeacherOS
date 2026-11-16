@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -79,6 +79,7 @@ import { ApiProblem, DocumentProcessingUpdate, DocumentUpload, Subject } from '.
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .form-card {  display: flex; flex-direction: column; gap: 0.5rem; }
     .form-card label { font-weight: 600; margin-top: 0.5rem; }

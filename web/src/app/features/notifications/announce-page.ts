@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { GroupsApi, NotificationsApi } from '../../core/api.services';
 import { I18n, TPipe } from '../../core/i18n';
@@ -9,6 +9,7 @@ import { WhatsAppShareList } from './whatsapp-share';
 @Component({
   selector: 'app-announce-page',
   imports: [FormsModule, TPipe, WhatsAppShareList],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="page-head">
       <h1>{{ 'notif.announce' | t }}</h1>

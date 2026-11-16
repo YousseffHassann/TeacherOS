@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ArenaApi } from '../../core/arena.api';
 import { ArenaResults, OPTION_STYLES } from '../../core/arena.models';
@@ -83,6 +83,7 @@ import { MathText } from '../science/math-text';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
     .stat .v { font-size: 2rem; font-weight: 800; }

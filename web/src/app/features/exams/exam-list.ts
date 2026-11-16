@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ExamsApi } from '../../core/api.services';
@@ -61,6 +61,7 @@ import { ExamListItem, PagedResult } from '../../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
   `,

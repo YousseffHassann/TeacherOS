@@ -1,4 +1,4 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { Brand } from '../core/brand';
 import { monogram } from '../core/brand-accent';
 import { CenterIdentity } from '../core/center-identity';
@@ -33,6 +33,7 @@ import { PortalBranding } from '../core/models';
       <app-brand size="sm" />
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host {
       display: inline-block;

@@ -1,4 +1,4 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { absoluteApiUrl } from '../../core/api-host';
 import { hashHue, monogram } from '../../core/brand-accent';
 
@@ -37,6 +37,7 @@ import { hashHue, monogram } from '../../core/brand-accent';
       <ng-content />
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host {
       display: block;

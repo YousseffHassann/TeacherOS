@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ArenaApi } from '../core/arena.api';
 import { GroupLeaderboard } from '../core/arena.models';
@@ -30,6 +30,7 @@ import { I18n, TPipe } from '../core/i18n';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .sub { font-size: 1rem; font-weight: 500; }
     .board { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }

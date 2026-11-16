@@ -1,4 +1,4 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnDestroy, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TPipe } from '../core/i18n';
 import { LiveApi } from '../core/live.api';
@@ -25,6 +25,7 @@ import { LiveNow } from '../core/live.models';
       </a>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .live {
       display: flex; align-items: center; gap: 0.8rem; color: inherit; margin-bottom: 1rem;

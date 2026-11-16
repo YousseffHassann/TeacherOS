@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -214,6 +214,7 @@ type Panel = 'none' | 'exam' | 'bank' | 'ai';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .code { letter-spacing: 0.15em; color: var(--brand); }
     .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }

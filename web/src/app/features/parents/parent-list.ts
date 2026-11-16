@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ParentsApi } from '../../core/api.services';
@@ -58,6 +58,7 @@ import { PagedResult, Parent } from '../../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .search { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }

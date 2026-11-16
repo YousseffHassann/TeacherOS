@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { concatMap, from, map } from 'rxjs';
@@ -417,6 +417,7 @@ const isPin = (option: OptionDraft) => option.pinX != null && option.pinY != nul
       <app-sketch-dialog (saved)="addPendingFile(target, $event); sketchFor.set(null)" (closed)="sketchFor.set(null)" />
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
      
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 1rem; }

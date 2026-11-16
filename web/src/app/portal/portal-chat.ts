@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ChatApi } from '../core/api.services';
 import { ChatThread } from '../core/chat-thread';
 import { ChatUnread } from '../core/chat-unread';
@@ -22,6 +22,7 @@ import { ApiProblem, Conversation } from '../core/models';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* Fills the screen below the portal's top bar, so the composer is always in view. */
     .chat-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100dvh - 12rem); min-height: 22rem; }

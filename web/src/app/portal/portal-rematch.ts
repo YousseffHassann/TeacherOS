@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n';
@@ -73,6 +73,7 @@ const problemText = (response: HttpErrorResponse, fallback: string) => {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .courses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
     .course { display: grid; gap: 0.7rem; align-content: start; }
@@ -217,6 +218,7 @@ export class PortalRematchPage {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; max-width: 720px; margin-inline: auto; }
     .play-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.6rem; }

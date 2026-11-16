@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { CoursesApi, GroupsApi, LessonsApi } from '../../core/api.services';
@@ -88,6 +88,7 @@ import { ApiProblem, Course, Group } from '../../core/models';
       </button>
     </form>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
      
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 1rem; }

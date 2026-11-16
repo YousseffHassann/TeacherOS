@@ -5,7 +5,7 @@
 # "disconnected / reversed letters" symptom).
 
 # ---- Stage 1: build the Angular SPA -----------------------------------------------------
-FROM node:22-bookworm-slim AS web
+FROM node:24-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -13,7 +13,7 @@ COPY web/ ./
 RUN npx ng build --configuration production
 
 # ---- Stage 2: publish the .NET API ------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY . .
 RUN dotnet publish src/TeacherOS.Api/TeacherOS.Api.csproj -c Release -o /publish
@@ -21,7 +21,7 @@ RUN dotnet publish src/TeacherOS.Api/TeacherOS.Api.csproj -c Release -o /publish
 COPY --from=web /web/dist/muthabr-web/browser/ /publish/wwwroot/
 
 # ---- Stage 3: runtime + LibreOffice + Arabic fonts --------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 
 # libreoffice-writer/impress -> .docx/.pptx conversion filters.
 # fonts-noto-core -> Noto Sans/Naskh/Kufi Arabic (the shaping fix, verified) + Latin.

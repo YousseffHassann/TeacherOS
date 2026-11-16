@@ -10,6 +10,7 @@ import {
   inject,
   input,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -143,6 +144,7 @@ const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* A tapped comment alert scrolls here; clear the sticky mobile bar. */
     :host { display: block; scroll-margin-top: 4rem; }

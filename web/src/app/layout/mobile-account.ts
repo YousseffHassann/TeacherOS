@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { I18n, TPipe } from '../core/i18n';
@@ -24,6 +24,7 @@ import { ThemeService } from '../core/theme';
       </div>
     </details>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: none; }
     @media (max-width: 900px) { :host { display: block; position: relative; flex: none; } }

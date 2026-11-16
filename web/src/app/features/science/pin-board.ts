@@ -1,4 +1,4 @@
-import { Component, ElementRef, input, output, viewChild } from '@angular/core';
+import { Component, ElementRef, input, output, viewChild, ChangeDetectionStrategy } from '@angular/core';
 
 export interface BoardPin {
   number: number;
@@ -34,6 +34,7 @@ const clampPercent = (value: number) => Math.round(Math.max(0, Math.min(100, val
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; min-width: 0; }
     /* Pin coordinates are physical (left/top), whatever the page direction. */

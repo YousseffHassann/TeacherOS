@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnDestroy, effect, inject, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, effect, inject, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
@@ -138,6 +138,7 @@ import { LivePlayer } from './live-player';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .section { margin-bottom: 1rem; }
     .hint { font-size: 0.85rem; }

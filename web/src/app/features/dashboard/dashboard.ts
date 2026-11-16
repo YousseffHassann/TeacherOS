@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { DashboardApi } from '../../core/api.services';
@@ -83,6 +83,7 @@ import { NavIcon } from '../../core/nav-icon';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .dashboard-head { padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: var(--radius); background: radial-gradient(ellipse at top right, var(--brand-soft), transparent 70%), var(--card); margin-bottom: 1rem; }
     .dashboard-head h1 { color: var(--ink); }

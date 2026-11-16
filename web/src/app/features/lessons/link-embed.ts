@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { TPipe } from '../../core/i18n';
 
@@ -104,6 +104,7 @@ export function toEmbedTarget(raw: string): EmbedTarget | null {
       <div class="alert alert-danger">{{ 'lessons.badLink' | t }}</div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     iframe {
       display: block; width: 100%; height: 480px; border: 1px solid var(--line);

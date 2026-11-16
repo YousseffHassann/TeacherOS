@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnDestroy, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PortalPaymentsApi } from '../core/api.services';
 import { AuthService } from '../core/auth.service';
@@ -47,6 +47,7 @@ import { PaymentStatusInfo } from '../core/models';
       <a class="btn btn-outline" [routerLink]="auth.homeUrl()">{{ 'opay.back' | t }}</a>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .result { max-width: 440px; margin: 2.5rem auto; text-align: center; }
     .icon { font-size: 3rem; font-weight: 800; line-height: 1; }

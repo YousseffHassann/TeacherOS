@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Observable } from 'rxjs';
 import { StudentPortalApi } from '../core/api.services';
@@ -88,6 +88,7 @@ const MAX_HOMEWORK_PHOTOS = 8; // mirrors AnswerPhotoStore.MaxPerAssignment
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .assignment { margin-top: 0.8rem; }
     .a-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; cursor: pointer; }

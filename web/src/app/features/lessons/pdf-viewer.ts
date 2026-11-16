@@ -6,6 +6,7 @@ import {
   inject,
   input,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 // Legacy build on purpose: the modern pdf.js 6 build calls ES2026 APIs such as
 // Map.prototype.getOrInsertComputed natively, which iOS Safari lacks ("getOrInsertComputed
@@ -49,6 +50,7 @@ const STANDARD_FONT_DATA_URL = 'standard_fonts/';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* Force LTR: pdf.js paints into a <canvas> whose 2D context inherits the
        element's direction. Under the app's Arabic (dir=rtl) shell the canvas would

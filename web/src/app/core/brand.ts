@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from './i18n';
 
 /**
@@ -36,6 +36,7 @@ import { TPipe } from './i18n';
       </span>
     </span>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: inline-block; line-height: 1; }
     .lockup { display: inline-flex; align-items: center; gap: 0.6rem; --mark: 36px; }

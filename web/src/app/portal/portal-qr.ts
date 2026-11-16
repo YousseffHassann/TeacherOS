@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { StudentPortalApi } from '../core/api.services';
 import { I18n, TPipe } from '../core/i18n';
@@ -30,6 +30,7 @@ import { StudentQrCode } from '../core/models';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pass-card {
       max-width: 420px; margin: 0 auto; text-align: center; padding: 1.6rem;

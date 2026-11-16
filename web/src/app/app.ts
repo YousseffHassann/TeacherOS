@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AppUpdate } from './core/app-update';
 import { DialogHost } from './core/dialog';
@@ -9,6 +9,7 @@ import { PushNotifications } from './core/push';
   selector: 'app-root',
   imports: [RouterOutlet, DialogHost],
   templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './app.scss'
 })
 export class App {

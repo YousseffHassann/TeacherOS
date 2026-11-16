@@ -1,4 +1,4 @@
-import { Component, output, signal } from '@angular/core';
+import { Component, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from '../../core/i18n';
 import { SYMBOL_GROUPS, SymbolGroupId, SymbolKey } from './science-symbols';
 
@@ -23,6 +23,7 @@ import { SYMBOL_GROUPS, SymbolGroupId, SymbolKey } from './science-symbols';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); padding: 0.4rem; }
     .tabs { display: flex; gap: 0.25rem; overflow-x: auto; padding-bottom: 0.35rem; scrollbar-width: thin; }

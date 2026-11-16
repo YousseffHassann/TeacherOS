@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BillingApi } from '../../core/api.services';
@@ -114,6 +114,7 @@ import { ApiProblem, TenantSubscription } from '../../core/models';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .status-card { margin-bottom: 1rem; }
     .status-row { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
