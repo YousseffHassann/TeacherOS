@@ -104,6 +104,76 @@ public static class DbSeeder
             logger.LogInformation("Seeded demo tenant with teacher teacher@demo.local");
         }
 
+        // 4) Dr. Hussein Youssef's center (every environment)
+        await SeedHusseinCenterAsync(context, roles, logger);
+
         await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// The first live center, carried over from the hosted database so a freshly created
+    /// database comes up with it: same ids (student rows, QR cards and the NexusWa link all
+    /// point at them), same password hash (the owner keeps his password), same branding.
+    /// Skipped as soon as the tenant or the owner's email exists, so it never overwrites
+    /// anything the owner changed later. The logo file itself lives in private storage and
+    /// has to be copied separately.
+    /// </summary>
+    private static async Task SeedHusseinCenterAsync(
+        AppDbContext context, Dictionary<string, Role> roles, ILogger logger)
+    {
+        var tenantId = Guid.Parse("688493c1-20ef-40ab-933b-5e26bf63af66");
+        var userId = Guid.Parse("6e8b3ff4-9b67-449a-b9b6-3cbe4ce17760");
+        const string slug = "dr-hussein-youssef";
+        const string email = "husseinyoussef007@gmail.com";
+
+        if (await context.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == tenantId || t.Slug == slug)
+            || await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == userId || u.Email == email))
+            return;
+
+        context.Tenants.Add(new Tenant
+        {
+            Id = tenantId,
+            Name = "Dr.hussein Youssef",
+            NameAr = "منصة دكتور حسين يوسف",
+            Slug = slug,
+            Type = TenantType.SoloTeacher,
+            IsActive = true,
+            MaxStudents = 10000,
+            MaxTeachers = 5,
+            ApprovalStatus = TenantApprovalStatus.Approved,
+            ApprovedAtUtc = new DateTime(2026, 11, 6, 15, 46, 1, DateTimeKind.Utc),
+            SubscribedUntilUtc = new DateTime(2026, 12, 6, 15, 46, 1, DateTimeKind.Utc),
+            WhatsAppGateway = TenantWhatsAppGateway.NexusWa,
+            NexusWaInstanceId = "01a1b1a1-f1d5-73b8-a4be-12d069e5fcf9",
+            LogoStoragePath = @"center-logos\c26d35f1c3b14a6d96a82a58e89ebe73.jpg",
+            LogoContentType = "image/jpeg",
+            BrandAccentColor = "#2cd093",
+            BrandTagline = "سنصبح يوماً  ما نريد",
+            BrandTaglineAr = "سنصبح يوماً  ما نريد",
+            ProtectedLiveEnabled = true,
+            WeeklyParentReportsEnabled = false,
+            ParentReportLanguage = "ar"
+        });
+
+        context.Users.Add(new User
+        {
+            Id = userId,
+            TenantId = tenantId,
+            FirstName = "Hussein",
+            LastName = "Youssef",
+            FirstNameAr = "حسين",
+            LastNameAr = "يوسف",
+            Email = email,
+            // The hash from the hosted database, not a known password.
+            PasswordHash = "AQAAAAIAAYagAAAAEKcMdiQA1oGcjC1W8bGiQqrljfzFkMEh5xyoUJQEr58rGjOaKZhZq6SbUCNawiRv8Q==",
+            IsActive = true,
+            MustChangePassword = false
+        });
+        context.UserRoles.AddRange(
+            new UserRole { UserId = userId, RoleId = roles[RoleNames.Teacher].Id },
+            new UserRole { UserId = userId, RoleId = roles[RoleNames.CenterAdmin].Id });
+        context.TeacherProfiles.Add(new TeacherProfile { TenantId = tenantId, UserId = userId });
+
+        logger.LogInformation("Seeded center {Slug} with owner {Email}", slug, email);
     }
 }
