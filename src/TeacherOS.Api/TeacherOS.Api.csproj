@@ -9,15 +9,16 @@
   <ItemGroup>
     <PackageReference Include="Hangfire.AspNetCore" Version="1.8.14" />
     <PackageReference Include="Hangfire.SqlServer" Version="1.8.14" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.*" />
-    <!-- Direct reference lifts the transitive Microsoft.OpenApi 2.0.0 (GHSA-v5pm-xwqc-g5wc) to a patched build. -->
-    <PackageReference Include="Microsoft.OpenApi" Version="2.*" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*">
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.*" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.*" />
+    <!-- Hangfire.Core floats Newtonsoft.Json >= 11.0.1 (GHSA-5crp-9r3c-p9vr); on net11 nothing else
+         lifts it any more, so pin the patched 13.x line directly. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.*">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="11.0.*" />
     <PackageReference Include="Serilog.AspNetCore" Version="9.*" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="9.*" />
   </ItemGroup>

@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, effect, inject, input, signal, untracked, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ChatApi, ParentsApi, StudentsApi } from '../../core/api.services';
@@ -173,6 +173,7 @@ import { ApiProblem, Conversation, ConversationListItem, Parent, StudentListItem
       :host(.thread-open) .page-head, :host(.thread-open) .picker { display: none; }
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   host: { '[class.thread-open]': 'selected() !== null' },
 })
 export class MessagesPage {

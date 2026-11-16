@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnDestroy, inject, input, output, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import jsQR from 'jsqr';
 import { I18n, TPipe } from '../../core/i18n';
 
@@ -30,6 +30,7 @@ interface BarcodeDetectorLike {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; }
     .camera-btn { margin: 0.5rem 0; }

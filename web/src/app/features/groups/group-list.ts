@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GroupsApi } from '../../core/api.services';
 import { Group, PagedResult } from '../../core/models';
@@ -62,6 +62,7 @@ import { TPipe } from '../../core/i18n';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
     .row-actions { display: flex; gap: 0.75rem; align-items: center; }

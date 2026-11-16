@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../core/responsive-table';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { StudentPortalApi } from '../core/api.services';
 import { TPipe } from '../core/i18n';
@@ -48,6 +48,7 @@ import { StudentGradeSummary } from '../core/models';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .avg-card { max-width: 220px; text-align: center; margin: 1rem 0; }
     .avg { font-size: 2.4rem; font-weight: 800; color: var(--brand); }

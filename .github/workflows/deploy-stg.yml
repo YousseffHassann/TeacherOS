@@ -20,12 +20,14 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          # SDK is pinned in global.json (11.0.100, rollForward latestFeature).
+          global-json-file: global.json
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Angular 22 requires Node ^22.22.3 || ^24.15.0 || >=26.
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -40,7 +42,7 @@ jobs:
         run: dotnet restore src/TeacherOS.Api
 
       # Framework-dependent publish (~10 MB uploads): MonsterASP ships the
-      # .NET 10 runtime (panel: Scripting → Version) and the site's app pool is
+      # .NET 11 runtime (panel: Scripting → Version) and the site's app pool is
       # set to 64-bit (panel: Scripting → Bitness — in-process hosting must
       # match the runtime's bitness). If a host lacks the runtime, switch back
       # to a self-contained publish: --runtime win-x64 --self-contained true
@@ -208,6 +210,17 @@ jobs:
       # attempt makes progress.
       # No -delete: the server keeps files the build doesn't have (uploaded lesson
       # files under storage/, logs), and those must never be touched.
+      # Two passes, because the server stamps every uploaded file with the upload time
+      # while NuGet DLLs keep their package build date: after a version bump the new
+      # DLL looks OLDER than the server's copy, and `synchronize remote` without
+      # -mirror never replaces a newer remote file, whatever -criteria says. That is
+      # how the .NET 11 deploy kept Microsoft.OpenApi 2.13 next to an
+      # AspNetCore.OpenApi that needs 3.11 (500.30, FileNotFoundException in
+      # AddOpenApi) even with -criteria=time,size.
+      #   1. -criteria=time: files built in this run (our DLLs, the SPA) are newer.
+      #   2. -mirror -criteria=size: anything whose size still differs, i.e. package
+      #      DLLs that changed version. -mirror only allows older files to overwrite;
+      #      it deletes nothing (that is -delete). Files pass 1 sent match and skip.
       - name: Deploy app via FTPS (WinSCP, resumable)
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -228,6 +241,7 @@ jobs:
           option reconnecttime 300
           open ftpes://${user}:${pass}@$($env:FTP_SERVER)/ -certificate=* -passive=on -timeout=60
           synchronize remote -transfer=binary -criteria=time -filemask="|app_offline.htm" "$local" "$($env:FTP_SERVER_DIR)"
+          synchronize remote -mirror -transfer=binary -criteria=size -filemask="|app_offline.htm" "$local" "$($env:FTP_SERVER_DIR)"
           exit
           "@
           Set-Content -Path ./winscp-deploy.txt -Value $script -Encoding UTF8

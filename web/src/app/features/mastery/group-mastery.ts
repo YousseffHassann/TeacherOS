@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../../core/i18n';
 import { GroupMastery, GroupTopicSummary, MasteryApi, MasteryLevel, StudentMastery } from '../../core/mastery';
@@ -157,6 +157,7 @@ import { HeatRow, HeatSort, buildRows, levelOfAverage, reteachTopics, sortRows }
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .empty { text-align: center; padding: 2rem 1.2rem; }

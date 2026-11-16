@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { AuthService } from '../../core/auth.service';
 import { TPipe } from '../../core/i18n';
 
@@ -19,6 +19,7 @@ import { TPipe } from '../../core/i18n';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .blocked { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 1rem; }
     .card { max-width: 460px; text-align: center; padding: 2rem; }

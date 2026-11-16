@@ -10,6 +10,7 @@ import {
   output,
   signal,
   viewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { AuthService } from '../../core/auth.service';
 import { I18n, TPipe } from '../../core/i18n';
@@ -66,6 +67,7 @@ import { LinkEmbed } from './link-embed';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .live-wrap { position: relative; }
     video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; }

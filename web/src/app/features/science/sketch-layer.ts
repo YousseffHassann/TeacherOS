@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import {
   AXIS_UNIT, SketchScene, SketchShape, arrowHead, bondOffsets, pointsAttr, safeColor,
 } from './sketch-model';
@@ -13,6 +13,7 @@ type LineShape = Extract<SketchShape, { t: 'line' }>;
  */
 @Component({
   selector: 'g[appSketchLayer]',
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <svg:rect x="0" y="0" [attr.width]="scene().w" [attr.height]="scene().h" fill="#ffffff" />
     @if (scene().bg === 'image' && imageUrl()) {
@@ -129,6 +130,7 @@ export class SketchLayer {
       <g [appSketchLayer]="scene()" [imageUrl]="imageUrl()"></g>
     </svg>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; max-width: 640px; }
     svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }

@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../core/responsive-table';
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { CoursesApi, GroupsApi } from '../../core/api.services';
@@ -142,6 +142,7 @@ import { Course, Group } from '../../core/models';
       }
     </section>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .lead { margin: 0; max-width: 60ch; }
     .create { margin-bottom: 1rem; }

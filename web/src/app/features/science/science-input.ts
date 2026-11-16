@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, input, model, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, input, model, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { TPipe } from '../../core/i18n';
 import { MathText, splitMath } from './math-text';
 import { SymbolKey, insertSymbol } from './science-symbols';
@@ -34,6 +34,7 @@ import { SymbolPalette } from './symbol-palette';
       <div class="preview"><app-math-text [text]="value()" /></div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     /* minmax(0, 1fr): the keyboard's row of tabs scrolls inside the field's width instead of
        stretching the whole field past a phone screen. */

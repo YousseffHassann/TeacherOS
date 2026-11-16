@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../core/responsive-table';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PortalPaymentsApi } from '../core/api.services';
 import { I18n, TPipe } from '../core/i18n';
@@ -122,6 +122,7 @@ import { PayerPayments } from '../core/models';
       <p class="err">{{ 'opay.unavailable' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .who { margin-top: -0.4rem; }
     .summary { margin-bottom: 1rem; }

@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { OPTION_STYLES } from '../../core/arena.models';
 import { LandingCopy } from './landing-content';
 
@@ -40,6 +40,7 @@ import { LandingCopy } from './landing-content';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host { display: block; }
     p { margin: 0; }

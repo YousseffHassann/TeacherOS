@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked, ChangeDetectionStrategy } from '@angular/core';
 import { I18n, TPipe } from '../../core/i18n';
 import { CourseEnrollment, MonthlyRevenuePoint, RevenuePoint } from '../../core/models';
 
@@ -91,10 +91,13 @@ function reducedMotion(): boolean {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .stat-tile {
       display: flex; flex-direction: column; gap: 0.3rem;
       height: 100%; border-top: 3px solid var(--brand-soft);
+      background: linear-gradient(145deg, var(--card) 50%, var(--raised));
+      box-shadow: var(--surface-highlight), var(--shadow-1);
       animation-delay: calc(var(--i) * 60ms);
     }
     .tile-label { font-size: 0.85rem; }
@@ -106,7 +109,7 @@ function reducedMotion(): boolean {
     .tile-spark { width: 100%; height: 32px; margin-top: 0.2rem; }
     .tile-spark polyline { fill: none; stroke: var(--ink-faint); stroke-width: 2; vector-effect: non-scaling-stroke; }
     .tile-spark circle { fill: var(--brand); stroke: var(--card); stroke-width: 2; }
-    .tile-meter { height: 6px; border-radius: 999px; background: var(--raised); margin-top: 0.35rem; overflow: hidden; }
+    .tile-meter { height: 6px; border-radius: 999px; background: var(--raised); margin-top: 0.35rem; overflow: hidden; box-shadow: inset 0 1px 2px color-mix(in srgb, var(--surface-shade) 40%, transparent); }
     .tile-meter-fill {
       height: 100%; border-radius: 999px; background: var(--ok);
       transition: width 0.7s cubic-bezier(0.25, 0.9, 0.3, 1);
@@ -369,6 +372,7 @@ interface DayColumn {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: CHART_BASE_STYLES + DAILY_CHART_STYLES,
 })
 export class DailyRevenueChart {
@@ -553,6 +557,7 @@ export class DailyRevenueChart {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: CHART_BASE_STYLES + MONTHLY_CHART_STYLES,
 })
 export class MonthlyRevenueChart {
@@ -689,6 +694,7 @@ export class MonthlyRevenueChart {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .chart-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
     .chart-head h3 { margin: 0; font-size: 1.02rem; flex: 1; }

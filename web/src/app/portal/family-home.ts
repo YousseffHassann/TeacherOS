@@ -1,5 +1,5 @@
 import { ResponsiveTable } from '../core/responsive-table';
-import { Component, ElementRef, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
@@ -59,6 +59,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
       ]" />
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .topbar {
       display: flex; align-items: center; gap: 1.2rem;
@@ -195,6 +196,7 @@ export class FamilyShell {
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .child { margin-top: 1rem; }
     .child-head { display: flex; align-items: baseline; gap: 0.7rem; }

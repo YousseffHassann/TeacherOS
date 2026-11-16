@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { StudentsApi } from '../../core/api.services';
@@ -39,6 +39,7 @@ import { StudentQrCode } from '../../core/models';
       <p class="muted">{{ 'common.loading' | t }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .qr-card { max-width: 420px; text-align: center; }
     .qr-img { width: min(260px, 100%); height: auto; aspect-ratio: 1; image-rendering: pixelated; margin: 0.5rem auto; display: block; }

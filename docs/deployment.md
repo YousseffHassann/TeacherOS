@@ -11,7 +11,7 @@ Any Windows/IIS host with FTP and SQL Server works. Realistic free options:
 
 | Host | Free? | Notes |
 |------|-------|-------|
-| **MonsterASP.NET** (recommended) | Free tier, no card | .NET 10 supported, MSSQL database included, FTP + control panel. Best truly-free option. |
+| **MonsterASP.NET** (recommended) | Free tier, no card | .NET 11 runtime required for the framework-dependent deploy (check the panel), MSSQL database included, FTP + control panel. Best truly-free option. |
 | SmartASP.NET | 60-day trial, then paid | The classic choice; same FTP workflow works unchanged. |
 | Azure App Service F1 + Azure SQL free tier | Free, needs card | More setup; use Web Deploy/OIDC instead of FTP if you go this way. |
 
@@ -30,8 +30,8 @@ Any Windows/IIS host with FTP and SQL Server works. Realistic free options:
    `APPSETTINGS_PRODUCTION` JSON below; append
    `;TrustServerCertificate=True;Encrypt=True` if it isn't already there.
 4. No runtime setup is needed on the host — the pipeline publishes
-   self-contained, so the app carries its own .NET 10 runtime. (MonsterASP does
-   track new .NET versions quickly; once the panel confirms .NET 10 you can
+   self-contained, so the app carries its own .NET 11 runtime. (MonsterASP does
+   track new .NET versions quickly; once the panel confirms .NET 11 you can
    switch the workflow to framework-dependent for ~10× smaller uploads.)
 5. Free-tier apps idle out: the site cold-starts on the first request after a
    quiet period, and the Telegram link poller resumes at that point. If the
@@ -99,7 +99,7 @@ Notes:
 1. `ng build --configuration production` — the SPA calls `/api/v1` same-origin
    (`web/src/environments/environment.production.ts`).
 2. `dotnet publish` **self-contained win-x64** — runs even if the host hasn't
-   installed the .NET 10 runtime. If the host confirms .NET 10, remove
+   installed the .NET 11 runtime. If the host confirms .NET 11, remove
    `--runtime win-x64 --self-contained true` from the workflow to shrink
    uploads ~10×.
 3. Angular output is copied into `publish/wwwroot`.
