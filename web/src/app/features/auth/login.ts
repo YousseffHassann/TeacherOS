@@ -18,10 +18,10 @@ import { StudyLamp } from './study-lamp';
       <div class="login-scene">
       <aside class="study-space">
         <span class="study-label">{{ 'auth.studyLabel' | t }}</span>
-        <button type="button" class="lamp-switch" (click)="lampOn.set(!lampOn())"
+        <button type="button" class="lamp-switch" (click)="activateLamp($event)"
                 [attr.aria-pressed]="lampOn()" [attr.aria-expanded]="lampOn()"
                 aria-controls="login-card" [attr.aria-label]="(lampOn() ? 'auth.lampOff' : 'auth.lampOn') | t">
-          <app-study-lamp [on]="lampOn()" />
+          <app-study-lamp [on]="lampOn()" (pulled)="lampOn.set(!lampOn())" />
           <span class="lamp-hint">{{ (lampOn() ? 'auth.lampOff' : 'auth.lampOn') | t }}</span>
         </button>
         <h2>{{ 'auth.studyTitle' | t }}</h2>
@@ -78,6 +78,12 @@ export class LoginPage {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
   protected readonly lampOn = signal(true);
+
+  protected activateLamp(event: MouseEvent): void {
+    // Native button activation from Enter, Space, and assistive technology.
+    // Pointer users toggle by pulling the SVG cord instead.
+    if (event.detail === 0) this.lampOn.set(!this.lampOn());
+  }
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);

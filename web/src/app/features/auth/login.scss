@@ -20,7 +20,7 @@
 .study-label { color: var(--brand); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; }
 :host-context([lang='ar']) .study-label { letter-spacing: 0; }
 app-study-lamp { margin: -0.5rem auto -0.75rem; }
-.lamp-switch { display: block; width: 100%; padding: 0 0 0.75rem; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); cursor: pointer; }
+.lamp-switch { display: block; width: 100%; padding: 0 0 0.75rem; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); }
 .lamp-hint { display: block; color: var(--ink-soft); font-size: 0.8rem; }
 .lamp-switch:hover .lamp-hint { color: var(--brand); }
 .study-space h2 { font-size: clamp(1.5rem, 2.5vw, 2rem); line-height: 1.5; margin-bottom: 0.5rem; }
