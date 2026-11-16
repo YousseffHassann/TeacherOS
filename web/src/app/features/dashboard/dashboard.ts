@@ -87,9 +87,16 @@ import { NavIcon } from '../../core/nav-icon';
   styles: `
     .dashboard-head { padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: var(--radius); background: radial-gradient(ellipse at top right, var(--brand-soft), transparent 70%), var(--card); margin-bottom: 1rem; }
     .dashboard-head h1 { color: var(--ink); }
+    .dashboard-head { box-shadow: var(--surface-highlight), var(--shadow-1); }
+    .dashboard-head .btn { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 4px 10px var(--brand-soft); }
     .quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
     .quick-actions a { display: flex; align-items: center; gap: 0.65rem; min-width: 0; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font-size: 0.9rem; font-weight: 600; }
     .quick-actions a:hover { border-color: var(--brand); color: var(--brand); }
+    .quick-actions a { background: linear-gradient(155deg, var(--card), var(--raised)); box-shadow: var(--surface-highlight), var(--shadow-1); transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease; }
+    .quick-actions a:active { box-shadow: inset 0 2px 5px color-mix(in srgb, var(--surface-shade) 25%, transparent); }
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+      .quick-actions a:hover { transform: translateY(-2px); box-shadow: var(--surface-highlight), var(--shadow-2); }
+    }
     .quick-icon { display: grid; place-items: center; padding: 0.45rem; border-radius: 10px; background: var(--brand-soft); color: var(--brand); }
     .quick-arrow { margin-inline-start: auto; color: var(--ink-soft); }
     .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
@@ -98,6 +105,7 @@ import { NavIcon } from '../../core/nav-icon';
     .charts .card { animation-delay: 0.12s; }
     .page-intro { margin: 0; color: var(--ink-soft); }
     .subscription-card { border-inline-start: 3px solid var(--brand); }
+    .subscription-card { box-shadow: var(--surface-highlight), var(--shadow-1); }
     .subscription-card h3 { margin-bottom: 0.6rem; }
     @media (max-width: 900px) {
       .charts { grid-template-columns: 1fr; }

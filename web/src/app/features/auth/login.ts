@@ -8,13 +8,27 @@ import { Brand } from '../../core/brand';
 import { I18n, TPipe } from '../../core/i18n';
 import { PasswordField } from '../../core/password-field';
 import { ThemeService } from '../../core/theme';
+import { StudyLamp } from './study-lamp';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField, Brand],
+  imports: [ReactiveFormsModule, RouterLink, TPipe, PasswordField, Brand, StudyLamp],
   template: `
     <div class="login-wrap">
-      <form class="card login-card" [formGroup]="form" (ngSubmit)="submit()">
+      <div class="login-scene">
+      <aside class="study-space">
+        <span class="study-label">{{ 'auth.studyLabel' | t }}</span>
+        <button type="button" class="lamp-switch" (click)="lampOn.set(!lampOn())"
+                [attr.aria-pressed]="lampOn()" [attr.aria-expanded]="lampOn()"
+                aria-controls="login-card" [attr.aria-label]="(lampOn() ? 'auth.lampOff' : 'auth.lampOn') | t">
+          <app-study-lamp [on]="lampOn()" />
+          <span class="lamp-hint">{{ (lampOn() ? 'auth.lampOff' : 'auth.lampOn') | t }}</span>
+        </button>
+        <h2>{{ 'auth.studyTitle' | t }}</h2>
+        <p>{{ 'auth.studyDescription' | t }}</p>
+      </aside>
+      <form id="login-card" class="card login-card" [class.is-off]="!lampOn()"
+            [inert]="!lampOn()" [attr.aria-hidden]="!lampOn()" [formGroup]="form" (ngSubmit)="submit()">
         <div class="lang-row">
           <button type="button" class="lang" (click)="i18n.toggle()">
             {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
@@ -50,33 +64,11 @@ import { ThemeService } from '../../core/theme';
         <a class="muted forgot-link" routerLink="/register">{{ 'auth.noAccount' | t }}</a>
         <a class="muted forgot-link" routerLink="/">{{ 'auth.backHome' | t }}</a>
       </form>
+      </div>
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
-  styles: `
-    .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: max(2rem, env(safe-area-inset-top)) 1rem max(2rem, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 15% 10%, var(--brand-soft), transparent 55%), radial-gradient(ellipse at 85% 90%, var(--brand-soft), transparent 50%); }
-    .login-card {
-      width: min(440px, 100%);
-      display: flex; flex-direction: column;
-      padding: clamp(1.25rem, 5vw, 2.5rem);
-      box-shadow: var(--shadow-2);
-      border-top: 4px solid var(--brand);
-    }
-    .field { margin-bottom: 1.15rem; }
-    .field input { min-height: 48px; }
-    .lang { min-height: 44px; }
-    .forgot-link { min-height: 32px; display: grid; place-items: center; }
-    .brand-head { margin: 0.3rem 0 0.35rem; color: var(--ink); }
-    .btn { justify-content: center; margin-top: 0.4rem; padding-block: 0.65rem; }
-    .forgot-link { margin-top: 0.7rem; text-align: center; font-size: 0.85rem; }
-    .lang-row { display: flex; justify-content: flex-end; gap: 0.4rem; }
-    .lang {
-      background: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
-      padding: 0.25rem 0.7rem; cursor: pointer; color: var(--ink-soft);
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .lang:hover { background: var(--brand-soft); border-color: var(--brand); }
-  `,
+  styleUrls: ['./login.scss'],
 })
 export class LoginPage {
   private readonly fb = inject(FormBuilder);
@@ -85,6 +77,7 @@ export class LoginPage {
   private readonly route = inject(ActivatedRoute);
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(ThemeService);
+  protected readonly lampOn = signal(true);
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
