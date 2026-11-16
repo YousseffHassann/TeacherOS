@@ -210,6 +210,11 @@ jobs:
       # attempt makes progress.
       # No -delete: the server keeps files the build doesn't have (uploaded lesson
       # files under storage/, logs), and those must never be touched.
+      # -criteria=time,size, not just time: NuGet DLLs keep their package build date,
+      # so a version bump can bring a file OLDER than the server's copy. With time
+      # alone WinSCP skipped Microsoft.OpenApi 3.11 (built 2026-10-19) over the 2.13
+      # copy, and the .NET 11 deploy died at startup with 500.30
+      # (FileNotFoundException in AddOpenApi). A size change forces the upload.
       - name: Deploy app via FTPS (WinSCP, resumable)
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -229,7 +234,7 @@ jobs:
           option confirm off
           option reconnecttime 300
           open ftpes://${user}:${pass}@$($env:FTP_SERVER)/ -certificate=* -passive=on -timeout=60
-          synchronize remote -transfer=binary -criteria=time -filemask="|app_offline.htm" "$local" "$($env:FTP_SERVER_DIR)"
+          synchronize remote -transfer=binary -criteria=time,size -filemask="|app_offline.htm" "$local" "$($env:FTP_SERVER_DIR)"
           exit
           "@
           Set-Content -Path ./winscp-deploy.txt -Value $script -Encoding UTF8
