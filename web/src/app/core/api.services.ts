@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
@@ -542,10 +542,14 @@ export class LessonsApi {
     return this.http.put<Lesson>(`${this.base}/${id}`, payload);
   }
 
-  upload(lessonId: string, file: File): Observable<LessonResource> {
-    const form = new FormData();
-    form.append('file', file);
-    return this.http.post<LessonResource>(`${this.base}/${lessonId}/resources`, form);
+  upload(lessonId: string, file: File): Observable<HttpEvent<LessonResource>> {
+    // Send the file itself so the server streams to storage without a multipart temp copy.
+    return this.http.post<LessonResource>(`${this.base}/${lessonId}/resources/file`, file, {
+      params: { fileName: file.name },
+      headers: { 'Content-Type': 'application/octet-stream' },
+      observe: 'events',
+      reportProgress: true,
+    });
   }
 
   addLink(lessonId: string, url: string, title: string): Observable<LessonResource> {
@@ -998,6 +1002,10 @@ export class PaymentsApi {
 
   plans(): Observable<PaymentPlan[]> {
     return this.http.get<PaymentPlan[]>(`${this.base}/plans`);
+  }
+
+  deletePlan(planId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/plans/${planId}`);
   }
 
   createPlan(name: string, amount: number, billingCycle: string): Observable<PaymentPlan> {

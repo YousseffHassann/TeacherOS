@@ -190,5 +190,31 @@ public class LessonRecordingAccessTests : IDisposable
         Assert.Contains("lessons/intro.mp4", _storage.Deleted);
     }
 
+    [Theory]
+    [InlineData(800L * 1024 * 1024)]
+    [InlineData(3L * 1024 * 1024 * 1024)]
+    public async Task Upload_AcceptsLargeFileLength_AndPreserves64BitSize(long length)
+    {
+        AsTeacher();
+        // Exercise metadata validation without allocating gigabytes in the fake storage.
+        using var content = new MemoryStream([1, 2, 3]);
+        var resource = await _service.UploadAsync(_lesson.Id,
+            new FileUpload(content, "large.mp4", "video/mp4", length));
+
+        Assert.Equal(length, resource.FileSizeBytes);
+        Assert.Contains(_db.Context.LessonResources, r => r.Id == resource.Id && r.FileSizeBytes == length);
+    }
+
+    [Fact]
+    public async Task Upload_Over3GiB_RejectsBeforeWritingStorage()
+    {
+        AsTeacher();
+        var filesBefore = _storage.Files.Count;
+        using var content = new MemoryStream([1, 2, 3]);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.UploadAsync(_lesson.Id,
+            new FileUpload(content, "large.mp4", "video/mp4", 3L * 1024 * 1024 * 1024 + 1)));
+        Assert.Equal(filesBefore, _storage.Files.Count);
+    }
+
     public void Dispose() => _db.Dispose();
 }
