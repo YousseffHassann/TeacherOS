@@ -157,7 +157,11 @@ students only ever see published lessons of groups they're enrolled in.
 
 Attach materials to any lesson:
 
-- **Upload files** — videos (mp4/webm), PDFs, documents, slides, images (up to 500 MB).
+- **Upload files** — videos (mp4/webm), PDFs, documents, slides, images (up to 3 GB, subject to hosting storage and request limits).
+  During upload, a progress bar shows the percentage and bytes sent. At 100%, wait
+  for the saved confirmation before closing the page. You can cancel an upload.
+  Errors explain the cause and next steps; after a connection failure or timeout,
+  check the resources list before selecting the file again to avoid duplicates.
 - **External links** — YouTube/Vimeo/Drive links open in the portal.
 
 **Your content is protected.** Uploaded files are never publicly reachable: playback
@@ -281,6 +285,9 @@ and to review or grade essays — totals recompute as you go:
 ## 9. Payments
 
 1. **Create payment plans** — name + amount + cycle (monthly / quarterly / one-time).
+   You can delete an unassigned plan from the plans list after confirming. Plans
+   assigned to any student cannot be deleted, including plans with paused or ended
+   subscriptions, so balances and payment history stay available.
 2. **Subscribe students** to a plan from their profile (start date matters — dues are
    counted from it).
 3. **Record payments** as money comes in (amount, date, method, note).

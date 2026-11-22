@@ -145,6 +145,31 @@ only what changed.
   untrusted documents — SSRF risk). PDFs uploaded directly are unaffected and view
   normally everywhere.
 
+### Large lesson uploads on shared hosting
+
+Lesson files support up to 3 GiB (3,221,225,472 bytes). The frontend posts the raw
+file to `POST /api/v1/lessons/{lessonId}/resources/file?fileName=...` with
+`Content-Type: application/octet-stream` and a Content-Length. This streams into
+private storage without a second multipart temporary copy. The older multipart
+`/resources` endpoint remains available for existing clients with its 550 MB
+request limit; use `/resources/file` for large files.
+
+The API's published `web.config` raises IIS request filtering to 3 GiB plus 1 MiB
+of overhead, and the streaming action applies its own 3 GiB request limit. Deploy
+both the frontend and API, including `web.config`, for this change to take effect.
+Other upload endpoints retain their smaller limits.
+
+MonsterASP's Free plan provides **5 GB total website storage and 256 MB RAM**
+([plan comparison](https://help.monsterasp.net/getting-started/first-steps/free-vs-premium)).
+The app, logs and existing files share that quota; a 3 GiB file needs sufficient
+remaining space. Interrupted streams are removed from storage. Host-enforced
+request limits, connection timeouts and application recycling can still interrupt
+a large transfer; this is a single streamed request, not a resumable upload. The
+published plan documentation does not guarantee a 3 GB application upload limit.
+Check Disk usage in the hosting panel before uploading. If IIS returns 404.13/413
+despite the deployed configuration, ask MonsterASP whether a server-level limit
+is enforced for your site.
+
 ## 5. Deploying with Docker (Word/PowerPoint viewing supported)
 
 Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —
