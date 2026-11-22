@@ -93,6 +93,23 @@ public sealed class LessonsController(
 
     // --- Protected resources ---
 
+    /// <summary>Streams a file directly to private storage without multipart temporary-file buffering.</summary>
+    [HttpPost("{lessonId:guid}/resources/file")]
+    [Authorize(Roles = Staff)]
+    [Consumes("application/octet-stream")]
+    [RequestSizeLimit(LessonResourceService.MaxUploadBytes)]
+    public async Task<ActionResult<LessonResourceDto>> UploadFile(
+        Guid lessonId, [FromQuery] string fileName, CancellationToken ct)
+    {
+        if (Request.ContentLength is not { } length)
+            return StatusCode(StatusCodes.Status411LengthRequired);
+        if (length > LessonResourceService.MaxUploadBytes)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        var upload = new FileUpload(Request.Body, fileName, "application/octet-stream", length);
+        return Ok(await resourceService.UploadAsync(lessonId, upload, ct));
+    }
+
     /// <summary>Uploads a protected file (video/pdf/document/image) into private storage.</summary>
     [HttpPost("{lessonId:guid}/resources")]
     [Authorize(Roles = Staff)]

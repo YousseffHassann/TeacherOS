@@ -129,6 +129,14 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
             <button class="btn btn-outline assign-btn" [disabled]="busy()" (click)="assignAll(plan)">
               {{ 'pay.assignAll' | t }}
             </button>
+            @if (plan.isAssigned) {
+              <span class="muted hint">{{ 'pay.planAssigned' | t }}</span>
+            } @else {
+              <button type="button" class="btn btn-outline assign-btn danger" [disabled]="busy()"
+                      (click)="deletePlan(plan)">
+                {{ 'common.delete' | t }}
+              </button>
+            }
           </div>
         }
         <div class="row plan-add">
@@ -211,7 +219,8 @@ import { WhatsAppShareList } from '../notifications/whatsapp-share';
     .pick-row, .pick-all { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92rem; cursor: pointer; }
     .pick-all { margin-bottom: 0.35rem; color: var(--ink-soft); }
     .student-search { margin-bottom: 0.45rem; }
-    .plan-row { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .plan-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+    .danger { color: var(--danger); border-color: var(--danger); }
     .assign-btn { padding: 0.25rem 0.7rem; font-size: 0.8rem; min-height: 0; }
     .plan-add { margin-top: 0.7rem; align-items: center; }
     .plan-add input, .plan-add select { flex: 1; min-width: 100px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.6rem; }
@@ -337,6 +346,30 @@ export class PaymentsPage {
         this.reload();
       },
       error: (response: HttpErrorResponse) => this.fail(response),
+    });
+  }
+
+  async deletePlan(plan: PaymentPlan): Promise<void> {
+    if (this.busy() || plan.isAssigned) return;
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('pay.deletePlan'),
+      message: this.i18n.t('pay.deletePlanConfirm').replace('{plan}', plan.name),
+      confirmText: this.i18n.t('common.delete'),
+      danger: true,
+    });
+    if (!confirmed || this.busy()) return;
+    this.busy.set(true);
+    this.api.deletePlan(plan.id).subscribe({
+      next: () => {
+        this.plans.update((plans) => plans.filter((p) => p.id !== plan.id));
+        if (this.assignPlanId === plan.id) this.assignPlanId = '';
+        this.notify(this.i18n.t('pay.planDeleted'), false);
+      },
+      error: (response: HttpErrorResponse) => {
+        this.fail(response);
+        // Refresh eligibility if another user assigned the plan after this page loaded.
+        this.api.plans().subscribe((plans) => this.plans.set(plans));
+      },
     });
   }
 

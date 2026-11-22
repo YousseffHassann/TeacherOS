@@ -1290,6 +1290,7 @@ export interface PaymentPlan {
   amount: number;
   currencyCode: string;
   billingCycle: BillingCycle;
+  isAssigned: boolean;
 }
 
 export interface SubscriptionStatusInfo {

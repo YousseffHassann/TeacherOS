@@ -26,9 +26,18 @@ public sealed class LocalFileStorage(IOptions<StorageOptions> options) : IFileSt
         var fullPath = GetPhysicalPath(relative);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
-        await using var target = File.Create(fullPath);
-        await content.CopyToAsync(target, ct);
-        return relative;
+        try
+        {
+            await using var target = File.Create(fullPath);
+            await content.CopyToAsync(target, ct);
+            return relative;
+        }
+        catch
+        {
+            // Interrupted uploads must not consume the shared host's limited disk space.
+            File.Delete(fullPath);
+            throw;
+        }
     }
 
     public string GetPhysicalPath(string storedPath)

@@ -1,4 +1,5 @@
 using TeacherOS.Application.Payments;
+using TeacherOS.Application.Common;
 using TeacherOS.Domain.Academics;
 using TeacherOS.Domain.Attendance;
 using TeacherOS.Domain.Payments;
@@ -33,6 +34,53 @@ public class PaymentServiceTests : IDisposable
 
     private Task Subscribe(DateTime start) =>
         _service.SubscribeAsync(_student.Id, new SubscribeRequest(_plan.Id, start));
+
+    [Fact]
+    public async Task DeletePlan_Unassigned_RemovesFromAvailablePlans()
+    {
+        Assert.False(Assert.Single(await _service.GetPlansAsync()).IsAssigned);
+        await _service.DeletePlanAsync(_plan.Id);
+        Assert.Empty(await _service.GetPlansAsync());
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.SubscribeAsync(
+            _student.Id, new SubscribeRequest(_plan.Id, null)));
+    }
+
+    [Theory]
+    [InlineData(SubscriptionStatus.Active)]
+    [InlineData(SubscriptionStatus.Paused)]
+    [InlineData(SubscriptionStatus.Ended)]
+    public async Task DeletePlan_AnyAssignmentStatus_BlocksDeletion(SubscriptionStatus status)
+    {
+        _db.Context.StudentSubscriptions.Add(new StudentSubscription
+        {
+            TenantId = _tenantId, StudentId = _student.Id, PaymentPlanId = _plan.Id,
+            StartDateUtc = _clock.UtcNow, Status = status
+        });
+        await _db.Context.SaveChangesAsync();
+
+        Assert.True(Assert.Single(await _service.GetPlansAsync()).IsAssigned);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.DeletePlanAsync(_plan.Id));
+        Assert.Single(await _service.GetPlansAsync());
+        Assert.Single(_db.Context.StudentSubscriptions);
+    }
+
+    [Fact]
+    public async Task DeletePlan_AnotherCentersPlan_IsNotFoundAndRemainsIntact()
+    {
+        var other = new PaymentPlan { TenantId = Guid.NewGuid(), Name = "Other center", Amount = 100 };
+        _db.Context.PaymentPlans.Add(other);
+        await _db.Context.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.DeletePlanAsync(other.Id));
+        Assert.False(other.IsDeleted);
+        Assert.Single(await _service.GetPlansAsync());
+    }
+
+    [Fact]
+    public async Task DeletePlan_MissingPlan_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.DeletePlanAsync(Guid.NewGuid()));
+    }
 
     private Task Pay(decimal amount, Guid? subscriptionId = null) =>
         _service.RecordAsync(new RecordPaymentRequest(_student.Id, subscriptionId, amount, "Cash", null, null));

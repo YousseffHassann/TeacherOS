@@ -10,7 +10,7 @@ using TeacherOS.Domain.Students;
 namespace TeacherOS.Application.Payments;
 
 public sealed record CreatePlanRequest(string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
-public sealed record PlanDto(Guid Id, string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle);
+public sealed record PlanDto(Guid Id, string Name, decimal Amount, string CurrencyCode, BillingCycle BillingCycle, bool IsAssigned = false);
 
 public sealed record SubscribeRequest(Guid PaymentPlanId, DateTime? StartDateUtc, Guid? GroupId = null);
 
@@ -59,6 +59,7 @@ public interface IPaymentService
 {
     Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default);
     Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default);
+    Task DeletePlanAsync(Guid planId, CancellationToken ct = default);
     Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default);
     /// <summary>Puts every active student without an active subscription onto the plan.</summary>
     Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default);
@@ -312,8 +313,23 @@ public sealed class PaymentService(
     public async Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) =>
         await plans.Query()
             .OrderBy(p => p.Name)
-            .Select(p => new PlanDto(p.Id, p.Name, p.Amount, p.CurrencyCode, p.BillingCycle))
+            .Select(p => new PlanDto(p.Id, p.Name, p.Amount, p.CurrencyCode, p.BillingCycle,
+                subscriptions.Query().Any(s => s.PaymentPlanId == p.Id)))
             .ToListAsync(ct);
+
+    public async Task DeletePlanAsync(Guid planId, CancellationToken ct = default)
+    {
+        var plan = await plans.GetByIdAsync(planId, ct)
+            ?? throw new NotFoundException(nameof(PaymentPlan), planId);
+        // Ended subscriptions still contribute to balances and payment history.
+        if (await subscriptions.Query().AnyAsync(s => s.PaymentPlanId == planId, ct))
+            throw new ConflictException(ValidationMessages.L(
+                "This payment plan has been assigned to students and cannot be deleted, even if the subscriptions have ended.",
+                "تم تعيين خطة الدفع لطلاب ولا يمكن حذفها، حتى إذا انتهت الاشتراكات."));
+
+        plans.Remove(plan);
+        await unitOfWork.SaveChangesAsync(ct);
+    }
 
     public async Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default)
     {

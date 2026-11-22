@@ -20,6 +20,7 @@ public sealed class FakePaymentGate : IPaymentService
 
     public Task<IReadOnlyList<PlanDto>> GetPlansAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public Task<PlanDto> CreatePlanAsync(CreatePlanRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task DeletePlanAsync(Guid planId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task SubscribeAsync(Guid studentId, SubscribeRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<BulkSubscribeResultDto> SubscribeAllAsync(Guid planId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<BulkSubscribeResultDto> SubscribeBulkAsync(Guid planId, BulkSubscribeRequest request, CancellationToken ct = default) => throw new NotSupportedException();
