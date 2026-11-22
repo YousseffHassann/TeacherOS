@@ -22,6 +22,13 @@ public sealed class PaymentsController(
     public async Task<ActionResult<PlanDto>> CreatePlan(CreatePlanRequest request, CancellationToken ct) =>
         Ok(await paymentService.CreatePlanAsync(request, ct));
 
+    [HttpDelete("plans/{planId:guid}")]
+    public async Task<IActionResult> DeletePlan(Guid planId, CancellationToken ct)
+    {
+        await paymentService.DeletePlanAsync(planId, ct);
+        return NoContent();
+    }
+
     [HttpPost("plans/{planId:guid}/subscribe-all")]
     public async Task<ActionResult<BulkSubscribeResultDto>> SubscribeAll(Guid planId, CancellationToken ct) =>
         Ok(await paymentService.SubscribeAllAsync(planId, ct));

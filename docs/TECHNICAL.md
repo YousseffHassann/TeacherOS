@@ -176,7 +176,8 @@ Server-side rules (in `LessonResourceService` / `LocalFileStorage`):
    comparison). A shared URL dies within hours; a tampered one fails verification.
 4. Streaming supports HTTP Range (video seeking) and serves inline only — a download
    endpoint for media deliberately does not exist. Uploads are whitelisted by extension
-   with server-assigned content types (500 MB cap).
+   with server-assigned content types (3 GB cap). The SPA sends a raw file body to
+   `/resources/file` so uploads stream directly to private storage without multipart buffering.
 
 Client-side deterrence (`ProtectedPlayer`): no download control, no PiP, context menu
 blocked, and a **moving watermark of the viewer's email** over video/images. Grants

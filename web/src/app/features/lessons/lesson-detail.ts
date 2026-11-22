@@ -1,6 +1,8 @@
 import { ResponsiveTable } from '../../core/responsive-table';
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
+import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
+import { Component, computed, effect, inject, input, signal, ChangeDetectionStrategy, DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize, Subscription } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -14,6 +16,7 @@ import { LessonAttendancePanel } from './lesson-attendance';
 import { LessonSalesPanel } from './lesson-sales';
 import { LivePanel } from './live-panel';
 import { ProtectedPlayer } from './protected-player';
+import { lessonUploadError } from './upload-error';
 
 @Component({
   selector: 'app-lesson-detail',
@@ -71,6 +74,27 @@ import { ProtectedPlayer } from './protected-player';
             {{ 'lessons.addLink' | t }}
           </button>
         </div>
+
+        @if (uploadFile(); as file) {
+          <div class="upload-status no-print" [attr.aria-busy]="uploading()">
+            <div class="upload-info">
+              <span class="upload-filename">{{ file.name }} ({{ formatSize(file.size) }})</span>
+              @if (uploading()) {
+                <button type="button" class="btn btn-outline btn-small" (click)="cancelUpload()">{{ 'common.cancel' | t }}</button>
+              }
+            </div>
+            @if (uploading()) {
+              <progress max="100" [value]="uploadPercent()" [attr.aria-label]="'lessons.uploadProgress' | t"></progress>
+              <div class="upload-info muted">
+                <span>{{ uploadPercent() }}% · {{ formatSize(uploadedBytes()) }} / {{ formatSize(file.size) }}</span>
+              </div>
+            }
+            <p class="upload-message" role="status" aria-live="polite">{{ uploadMessage() | t }}</p>
+          </div>
+        }
+        @if (uploadError()) {
+          <div class="alert alert-danger no-print" role="alert">{{ uploadError() }}</div>
+        }
 
         @if (l.resources.length === 0) {
           <p class="muted">{{ 'lessons.noResources' | t }}</p>
@@ -208,6 +232,11 @@ import { ProtectedPlayer } from './protected-player';
     .hint { font-size: 0.85rem; }
     .upload-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.8rem 0; }
     .file-btn { cursor: pointer; }
+    .upload-status { margin: 0.8rem 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 8px; }
+    .upload-info { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; font-size: 0.85rem; }
+    .upload-filename { overflow-wrap: anywhere; min-width: 0; }
+    .upload-status progress { display: block; width: 100%; height: 0.8rem; margin: 0.6rem 0; accent-color: var(--brand); }
+    .upload-message { margin: 0.4rem 0 0; font-size: 0.85rem; }
     .link-input { flex: 1; min-width: 140px; border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; }
     .type-badge {
       display: inline-block; background: var(--brand-soft); color: var(--brand);
@@ -237,10 +266,20 @@ export class LessonDetailPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(LessonsApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private uploadSubscription?: Subscription;
   protected readonly i18n = inject(I18n);
 
   protected readonly lesson = signal<Lesson | null>(null);
   protected readonly uploading = signal(false);
+  protected readonly uploadFile = signal<{ name: string; size: number } | null>(null);
+  protected readonly uploadedBytes = signal(0);
+  protected readonly uploadPercent = computed(() => {
+    const size = this.uploadFile()?.size ?? 0;
+    return size ? Math.min(100, Math.floor(this.uploadedBytes() / size * 100)) : 0;
+  });
+  protected readonly uploadMessage = signal('lessons.uploadStarting');
+  protected readonly uploadError = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly activeResource = signal<LessonResource | null>(null);
   protected readonly report = signal<LessonWatchReport | null>(null);
@@ -318,22 +357,53 @@ export class LessonDetailPage {
   }
 
   upload(event: Event): void {
-    const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.uploading()) return;
+    this.uploadError.set(null);
+    this.uploadFile.set(null);
+    if (file.size === 0 || file.size > 3 * 1024 ** 3) {
+      this.uploadError.set(this.i18n.t('lessons.uploadInvalidSize'));
+      return;
+    }
+    if (!/\.(mp4|webm|pdf|png|jpe?g|docx?|pptx?)$/i.test(file.name)) {
+      this.uploadError.set(this.i18n.t('lessons.uploadInvalidType'));
+      return;
+    }
+    this.uploadFile.set({ name: file.name, size: file.size });
+    this.uploadedBytes.set(0);
+    this.uploadMessage.set('lessons.uploadStarting');
     this.uploading.set(true);
     this.error.set(null);
-    this.api.upload(this.id(), file).subscribe({
-      next: () => {
-        this.uploading.set(false);
-        this.reload(this.id());
+    this.uploadSubscription = this.api.upload(this.id(), file).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.uploading.set(false)),
+    ).subscribe({
+      next: (event) => {
+        if (event.type === HttpEventType.Sent) {
+          // Also reset progress if the auth interceptor refreshes and retries the request.
+          this.uploadedBytes.set(0);
+          this.uploadMessage.set('lessons.uploadStarting');
+        } else if (event.type === HttpEventType.UploadProgress) {
+          this.uploadedBytes.set(Math.min(event.loaded, file.size));
+          this.uploadMessage.set(event.loaded >= file.size ? 'lessons.uploadProcessing' : 'lessons.uploadKeepOpen');
+        } else if (event.type === HttpEventType.Response) {
+          this.uploadedBytes.set(file.size);
+          this.uploadMessage.set('lessons.uploadComplete');
+          this.reload(this.id());
+        }
       },
       error: (response: HttpErrorResponse) => {
-        const problem = response.error as ApiProblem | null;
-        this.error.set(problem?.detail ?? 'Upload failed.');
-        this.uploading.set(false);
+        this.uploadMessage.set('lessons.uploadFailed');
+        this.uploadError.set(lessonUploadError(response, (key) => this.i18n.t(key)));
       },
     });
-    (event.target as HTMLInputElement).value = '';
+  }
+
+  cancelUpload(): void {
+    this.uploadSubscription?.unsubscribe();
+    this.uploadMessage.set('lessons.uploadCancelled');
   }
 
   addLink(): void {
@@ -362,6 +432,7 @@ export class LessonDetailPage {
   }
 
   protected formatSize(bytes: number): string {
+    if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }

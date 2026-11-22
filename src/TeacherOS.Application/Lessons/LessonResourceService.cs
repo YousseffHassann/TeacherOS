@@ -58,7 +58,7 @@ public sealed class LessonResourceService(
     // across a study day. Every grant re-checks enrollment, active status and payment,
     // so a longer link never widens who may access — only how long one opened link lasts.
     private TimeSpan GrantLifetime => TimeSpan.FromHours(Math.Max(1, appOptions.Value.LessonGrantHours));
-    private const long MaxUploadBytes = 500L * 1024 * 1024;
+    public const long MaxUploadBytes = 3L * 1024 * 1024 * 1024;
 
     /// <summary>Allowed upload types; anything else is rejected before touching disk.</summary>
     private static readonly Dictionary<string, (LessonResourceType Type, string ContentType)> AllowedExtensions =
@@ -85,7 +85,7 @@ public sealed class LessonResourceService(
         if (string.IsNullOrEmpty(extension) || !AllowedExtensions.TryGetValue(extension, out var known))
             throw new ConflictException($"File type '{extension}' is not allowed.");
         if (upload.Length <= 0 || upload.Length > MaxUploadBytes)
-            throw new ConflictException(ValidationMessages.L("File is empty or exceeds the 500 MB limit.", "الملف فارغ أو يتجاوز الحد الأقصى 500 ميجابايت."));
+            throw new ConflictException(ValidationMessages.L("File is empty or exceeds the 3 GB limit.", "الملف فارغ أو يتجاوز الحد الأقصى 3 جيجابايت."));
 
         var storedPath = await fileStorage.SaveAsync("lessons", extension, upload.Content, ct);
 
