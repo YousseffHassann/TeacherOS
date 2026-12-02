@@ -22,7 +22,10 @@ public interface ILessonResourceService
     Task<ResourceStream> OpenStreamAsync(Guid resourceId, string token, CancellationToken ct = default);
 }
 
-public sealed record ResourceStream(string PhysicalPath, string ContentType, string FileName);
+/// <summary>A file on local disk at <paramref name="PhysicalPath"/> — unless
+/// <paramref name="RedirectUrl"/> is set: then the file is in object storage, the path is
+/// empty, and the caller redirects to that signed URL instead.</summary>
+public sealed record ResourceStream(string PhysicalPath, string ContentType, string FileName, string? RedirectUrl = null);
 
 /// <summary>
 /// Content-protection rules, all enforced server-side:
@@ -36,12 +39,16 @@ public sealed record ResourceStream(string PhysicalPath, string ContentType, str
 /// 5. A saved live-lesson recording lives at the streaming provider instead of on disk. It
 ///    goes through the same grant (so every rule above still applies) and plays from a
 ///    provider URL signed for the same lifetime.
+/// 6. An uploaded video goes to the private object-storage bucket when one is configured.
+///    The stream endpoint still checks the grant token, then redirects to a bucket URL
+///    signed for the grant lifetime — the bucket itself has no public address.
 /// </summary>
 public sealed class LessonResourceService(
     IRepository<Lesson> lessons,
     IRepository<LessonResource> resources,
     IUnitOfWork unitOfWork,
     IFileStorage fileStorage,
+    IObjectStorage objectStorage,
     IDocumentPdfConverter pdfConverter,
     IStreamTokenService streamTokens,
     ICurrentUser currentUser,
@@ -87,12 +94,18 @@ public sealed class LessonResourceService(
         if (upload.Length <= 0 || upload.Length > MaxUploadBytes)
             throw new ConflictException(ValidationMessages.L("File is empty or exceeds the 3 GB limit.", "الملف فارغ أو يتجاوز الحد الأقصى 3 جيجابايت."));
 
-        var storedPath = await fileStorage.SaveAsync("lessons", extension, upload.Content, ct);
+        // Videos are the only files big enough to exhaust the web host's disk and bandwidth,
+        // so they alone go to object storage; everything else stays on local disk.
+        string? storedPath = null, objectKey = null;
+        if (known.Type == LessonResourceType.Video && objectStorage.IsConfigured)
+            objectKey = await objectStorage.SaveAsync("lessons", extension, upload.Content, upload.Length, known.ContentType, ct);
+        else
+            storedPath = await fileStorage.SaveAsync("lessons", extension, upload.Content, ct);
 
         // Office documents can't be shown inline by a browser, so render a PDF alongside the
         // original and serve that in the pdf.js viewer. Conversion is best-effort: if it is
         // unavailable or fails, the upload still succeeds with only the original stored.
-        var pdfStoredPath = await TryRenderPdfAsync(known.Type, extension, storedPath, ct);
+        var pdfStoredPath = storedPath is null ? null : await TryRenderPdfAsync(known.Type, extension, storedPath, ct);
 
         var resource = new LessonResource
         {
@@ -101,6 +114,7 @@ public sealed class LessonResourceService(
             ResourceType = known.Type,
             FileName = Path.GetFileName(upload.FileName),
             StoredPath = storedPath,
+            ObjectStorageKey = objectKey,
             PdfStoredPath = pdfStoredPath,
             ContentType = known.ContentType, // trusted mapping, not the client's header
             FileSizeBytes = upload.Length,
@@ -113,10 +127,11 @@ public sealed class LessonResourceService(
         }
         catch
         {
-            // Files are already on disk but no row will reference them; delete both so a failed
+            // Files are already stored but no row will reference them; delete them so a failed
             // or cancelled save never leaks storage (closes the original-file case too).
             if (pdfStoredPath is not null) fileStorage.Delete(pdfStoredPath);
-            fileStorage.Delete(storedPath);
+            if (storedPath is not null) fileStorage.Delete(storedPath);
+            if (objectKey is not null) await TryDeleteObjectAsync(objectKey);
             throw;
         }
         return ToDto(resource);
@@ -157,6 +172,11 @@ public sealed class LessonResourceService(
         resources.Remove(resource);
         await unitOfWork.SaveChangesAsync(ct);
 
+        // An object left in the bucket is billed for as long as it exists; like the recording
+        // below, a failure here only leaves an orphan to clean up by hand.
+        if (resource.ObjectStorageKey is { } objectKey)
+            await TryDeleteObjectAsync(objectKey);
+
         // A recording kept at the provider is billed for as long as it exists there. The row
         // is already gone, so a failure here only leaves an orphan to clean up by hand.
         if (resource.StreamVideoId is { } videoId)
@@ -169,6 +189,19 @@ public sealed class LessonResourceService(
             {
                 logger.LogWarning(ex, "Could not delete recording {VideoId} at the streaming provider; it still occupies storage there.", videoId);
             }
+        }
+    }
+
+    /// <summary>Best-effort: the caller has already committed (or is already failing).</summary>
+    private async Task TryDeleteObjectAsync(string key)
+    {
+        try
+        {
+            await objectStorage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not delete object {Key} from object storage; it still occupies storage there.", key);
         }
     }
 
@@ -228,6 +261,17 @@ public sealed class LessonResourceService(
         var resource = await resources.Query().IgnoreQueryFilters()
             .FirstOrDefaultAsync(r => r.Id == resourceId, ct)
             ?? throw new NotFoundException(nameof(LessonResource), resourceId);
+
+        if (resource.ObjectStorageKey is { } objectKey)
+        {
+            if (!objectStorage.IsConfigured)
+                throw new NotFoundException(nameof(LessonResource), resourceId);
+            return new ResourceStream(
+                string.Empty,
+                resource.ContentType ?? "application/octet-stream",
+                resource.FileName,
+                objectStorage.CreateReadUrl(objectKey, GrantLifetime));
+        }
 
         // Office documents are streamed as their rendered PDF so the pdf.js viewer can show
         // them; everything else streams the original bytes.

@@ -237,6 +237,10 @@ public sealed class LessonsController(
     {
         var resource = await resourceService.OpenStreamAsync(resourceId, token, ct);
         Response.Headers.CacheControl = "private, no-store";
+        // A video kept in object storage plays straight from the bucket: the token was
+        // checked above, and the signed URL it earns expires like the grant does.
+        if (resource.RedirectUrl is not null)
+            return Redirect(resource.RedirectUrl);
         return PhysicalFile(resource.PhysicalPath, resource.ContentType, enableRangeProcessing: true);
     }
 }

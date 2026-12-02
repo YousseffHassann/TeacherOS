@@ -88,6 +88,10 @@ public static class DependencyInjection
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
+        // Lesson videos: the platform's own private Cloudflare R2 bucket. Unconfigured, the
+        // storage reports itself off and videos stay on local disk like every other file.
+        services.Configure<R2StorageOptions>(configuration.GetSection(R2StorageOptions.SectionName));
+        services.AddSingleton<IObjectStorage, R2ObjectStorage>();
         services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
         // Pick the Office→PDF backend by what's configured, so a host that can't run LibreOffice
         // (e.g. shared IIS) can still convert: CloudConvert's hosted API (just an outbound call),

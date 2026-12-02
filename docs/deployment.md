@@ -170,6 +170,62 @@ Check Disk usage in the hosting panel before uploading. If IIS returns 404.13/41
 despite the deployed configuration, ask MonsterASP whether a server-level limit
 is enforced for your site.
 
+### Lesson videos in Cloudflare R2 (optional)
+
+By default every uploaded file, videos included, lands in `storage/` on the web host.
+Set the four `Storage:R2` values and **videos** (`.mp4`, `.webm`) go to a private
+Cloudflare R2 bucket instead; PDFs, images and Office documents stay in `storage/`.
+
+What changes:
+
+- **Disk:** videos no longer count against the host's quota.
+- **Bandwidth:** students play a video straight from R2. The app's stream endpoint still
+  checks the playback token first, then redirects to a bucket URL signed for the grant
+  lifetime (`App:LessonGrantHours`, default 24 h). The bucket has no public address, so
+  there is no permanent link to share. R2 does not charge for egress.
+- **Uploads** still pass through the API on their way to the bucket (nothing is written
+  to the host's disk), so the host's request-size and timeout limits described above
+  still apply to the upload itself.
+- **Existing videos** stay where they are and keep playing from disk; only uploads made
+  after the setting is in place go to R2. Clearing the setting later makes R2 videos
+  unplayable (404) until it is restored — the files themselves are untouched.
+
+Setup:
+
+1. In the Cloudflare dashboard open **R2 Object Storage** (it asks for a payment method
+   the first time, even to use the free allowance) and **create a bucket**. Leave it
+   private: do **not** enable the public `r2.dev` URL or attach a custom domain.
+2. **Manage R2 API Tokens → Create API token**, permission **Object Read & Write**,
+   limited to that bucket. Copy the **Access Key ID** and **Secret Access Key** — the
+   secret is shown once.
+3. Copy the **Account ID** from the R2 overview page.
+4. Add the values to App Settings / `APPSETTINGS_PRODUCTION` (all four, or none — the app
+   refuses to start in Production with only some of them) and redeploy:
+
+   ```json
+   "Storage": {
+     "R2": {
+       "AccountId": "…",
+       "AccessKeyId": "…",
+       "SecretAccessKey": "…",
+       "Bucket": "muthabr-lessons"
+     }
+   }
+   ```
+
+   As environment variables: `Storage__R2__AccountId`, `Storage__R2__AccessKeyId`,
+   `Storage__R2__SecretAccessKey`, `Storage__R2__Bucket`. A bucket created in a
+   jurisdiction (EU, FedRAMP) also needs `Storage__R2__Endpoint`, e.g.
+   `https://ACCOUNT_ID.eu.r2.cloudflarestorage.com`.
+5. Upload a short video to a lesson and play it. The object appears in the bucket under
+   `lessons/`, and the player's network tab shows the stream request answered with a 302
+   to `…r2.cloudflarestorage.com`.
+
+No CORS policy is needed on the bucket: uploads come from the server and playback is a
+plain `<video>` request. Deleting a video from a lesson deletes its object; if R2 is
+unreachable at that moment the lesson is still updated and the leftover object is
+logged for manual cleanup.
+
 ## 5. Deploying with Docker (Word/PowerPoint viewing supported)
 
 Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —

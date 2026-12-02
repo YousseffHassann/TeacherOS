@@ -105,6 +105,12 @@ public class LessonResource : AuditableEntity, ITenantOwned
     /// provider URL instead of the local stream endpoint. Null for uploaded files.
     /// </summary>
     public string? StreamVideoId { get; set; }
+    /// <summary>
+    /// Videos only: the file's key in the private object-storage bucket (Cloudflare R2). Such
+    /// a video has no <see cref="StoredPath"/> — the stream endpoint redirects to a signed,
+    /// expiring bucket URL instead of reading local disk. Null for files kept on disk.
+    /// </summary>
+    public string? ObjectStorageKey { get; set; }
 
     public Lesson? Lesson { get; set; }
 }
