@@ -84,10 +84,27 @@ public sealed class R2ObjectStorage : IObjectStorage, IDisposable
         return key;
     }
 
+    public bool CanRead(string key) => IsConfigured;
+
     public Task DeleteAsync(string key, CancellationToken ct = default) =>
         Client.DeleteObjectAsync(Options.Bucket, key, ct);
 
-    public string CreateReadUrl(string key, TimeSpan lifetime)
+    public async Task<ObjectRange> OpenRangeAsync(string key, long? start, long? end, CancellationToken ct = default)
+    {
+        var request = new GetObjectRequest { BucketName = Options.Bucket, Key = key };
+        if (start is not null)
+            request.ByteRange = new ByteRange(end is null ? $"bytes={start}-" : $"bytes={start}-{end}");
+        var response = await Client.GetObjectAsync(request, ct);
+
+        // "bytes 100-199/1000" on a ranged answer; a whole-object answer has none.
+        var (from, to, total) = (0L, response.ContentLength - 1, response.ContentLength);
+        if (response.ContentRange is { } contentRange
+            && System.Text.RegularExpressions.Regex.Match(contentRange, @"^bytes (\d+)-(\d+)/(\d+)$") is { Success: true } m)
+            (from, to, total) = (long.Parse(m.Groups[1].Value), long.Parse(m.Groups[2].Value), long.Parse(m.Groups[3].Value));
+        return new ObjectRange(response.ResponseStream, from, to, total);
+    }
+
+    public string? CreateReadUrl(string key, TimeSpan lifetime)
     {
         if (lifetime > MaxUrlLifetime) lifetime = MaxUrlLifetime;
         return Client.GetPreSignedURL(new GetPreSignedUrlRequest

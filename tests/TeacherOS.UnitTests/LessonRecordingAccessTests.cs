@@ -285,6 +285,29 @@ public class LessonRecordingAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task Stream_OfAVideoAtARelayOnlyProvider_HandsBackTheKeyToRelay_NotAUrl()
+    {
+        var video = await UploadToBucketAsync();
+        _objects.SignsUrls = false; // TeraBox: no signed per-viewer URLs
+
+        var stream = await _service.OpenStreamAsync(video.Id, FakeStreamTokenService.TokenFor(video.Id));
+
+        Assert.Null(stream.RedirectUrl);
+        Assert.Equal(video.ObjectStorageKey, stream.ObjectKey);
+        Assert.Equal("video/mp4", stream.ContentType);
+    }
+
+    [Fact]
+    public async Task Stream_OfABucketVideo_IsNotFound_OnceItsProviderIsSwitchedOff()
+    {
+        var video = await UploadToBucketAsync();
+        _objects.IsConfigured = false;
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.OpenStreamAsync(video.Id, FakeStreamTokenService.TokenFor(video.Id)));
+    }
+
+    [Fact]
     public async Task Stream_OfABucketVideo_IsRefused_WithoutAValidToken()
     {
         var video = await UploadToBucketAsync();

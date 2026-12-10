@@ -226,6 +226,31 @@ plain `<video>` request. Deleting a video from a lesson deletes its object; if R
 unreachable at that moment the lesson is still updated and the leftover object is
 logged for manual cleanup.
 
+### Lesson videos in TeraBox (optional, used only without R2)
+
+When `Storage:R2` is not set, the `Terabox` section can send **videos** to the platform's
+TeraBox drive instead (folder `RemoteDirectory`, default `/TeacherOS`). If R2 is set as
+well, new videos go to R2; videos already in TeraBox keep playing from TeraBox as long as
+its settings stay in place.
+
+How it differs from R2:
+
+- **Playback goes through this host.** TeraBox has no signed per-viewer links, so the
+  stream endpoint checks the playback token and then relays the bytes from TeraBox
+  itself, honouring `Range` requests so students can seek. Every minute watched is
+  bandwidth on the web host.
+- **Uploads are spooled to disk first.** TeraBox needs every block's hash before the
+  upload starts, so a video is written to `storage/.uploads/` and removed once it has been
+  sent (or the upload fails). A 3 GB video needs 3 GB free on the host while it uploads.
+- **The session values expire.** `Ndus`, `JsToken`, `BdsToken` and `BrowserId` come from a
+  signed-in browser session at `BaseUrl`. When that session ends, uploads and playback
+  of TeraBox videos fail until fresh values are set. TeraBox has no supported developer
+  API and its terms do not cover backing a service with a personal account: an account
+  that is limited or closed takes its videos with it.
+
+Set the values via App Settings / `APPSETTINGS_PRODUCTION` or environment variables
+(`Terabox__Ndus`, `Terabox__JsToken`, …); never commit them.
+
 ## 5. Deploying with Docker (Word/PowerPoint viewing supported)
 
 Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —

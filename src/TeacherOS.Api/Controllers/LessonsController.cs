@@ -241,6 +241,9 @@ public sealed class LessonsController(
         // checked above, and the signed URL it earns expires like the grant does.
         if (resource.RedirectUrl is not null)
             return Redirect(resource.RedirectUrl);
+        // A provider without signed URLs (TeraBox): relay its bytes, range by range.
+        if (resource.ObjectKey is not null)
+            return new Infrastructure.ObjectRangeResult(resource.ObjectKey, resource.ContentType);
         return PhysicalFile(resource.PhysicalPath, resource.ContentType, enableRangeProcessing: true);
     }
 }

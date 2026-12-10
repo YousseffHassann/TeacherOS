@@ -22,10 +22,12 @@ public interface ILessonResourceService
     Task<ResourceStream> OpenStreamAsync(Guid resourceId, string token, CancellationToken ct = default);
 }
 
-/// <summary>A file on local disk at <paramref name="PhysicalPath"/> — unless
-/// <paramref name="RedirectUrl"/> is set: then the file is in object storage, the path is
-/// empty, and the caller redirects to that signed URL instead.</summary>
-public sealed record ResourceStream(string PhysicalPath, string ContentType, string FileName, string? RedirectUrl = null);
+/// <summary>A file on local disk at <paramref name="PhysicalPath"/> — unless the file is in
+/// object storage (the path is then empty): with <paramref name="RedirectUrl"/> set the caller
+/// redirects to that signed URL; with <paramref name="ObjectKey"/> set it relays the object's
+/// bytes itself, because the provider cannot sign URLs.</summary>
+public sealed record ResourceStream(
+    string PhysicalPath, string ContentType, string FileName, string? RedirectUrl = null, string? ObjectKey = null);
 
 /// <summary>
 /// Content-protection rules, all enforced server-side:
@@ -39,9 +41,9 @@ public sealed record ResourceStream(string PhysicalPath, string ContentType, str
 /// 5. A saved live-lesson recording lives at the streaming provider instead of on disk. It
 ///    goes through the same grant (so every rule above still applies) and plays from a
 ///    provider URL signed for the same lifetime.
-/// 6. An uploaded video goes to the private object-storage bucket when one is configured.
-///    The stream endpoint still checks the grant token, then redirects to a bucket URL
-///    signed for the grant lifetime — the bucket itself has no public address.
+/// 6. An uploaded video goes to object storage (R2, else TeraBox) when one is configured.
+///    The stream endpoint still checks the grant token, then redirects to an R2 URL signed
+///    for the grant lifetime, or relays TeraBox's bytes itself — neither has a public address.
 /// </summary>
 public sealed class LessonResourceService(
     IRepository<Lesson> lessons,
@@ -264,13 +266,12 @@ public sealed class LessonResourceService(
 
         if (resource.ObjectStorageKey is { } objectKey)
         {
-            if (!objectStorage.IsConfigured)
+            if (!objectStorage.CanRead(objectKey))
                 throw new NotFoundException(nameof(LessonResource), resourceId);
-            return new ResourceStream(
-                string.Empty,
-                resource.ContentType ?? "application/octet-stream",
-                resource.FileName,
-                objectStorage.CreateReadUrl(objectKey, GrantLifetime));
+            var objectContentType = resource.ContentType ?? "application/octet-stream";
+            return objectStorage.CreateReadUrl(objectKey, GrantLifetime) is { } signedUrl
+                ? new ResourceStream(string.Empty, objectContentType, resource.FileName, RedirectUrl: signedUrl)
+                : new ResourceStream(string.Empty, objectContentType, resource.FileName, ObjectKey: objectKey);
         }
 
         // Office documents are streamed as their rendered PDF so the pdf.js viewer can show

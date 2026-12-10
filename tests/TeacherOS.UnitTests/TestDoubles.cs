@@ -249,11 +249,13 @@ public sealed class FakeFileStorage : IFileStorage
 
 /// <summary>
 /// In-memory <see cref="IObjectStorage"/>. Off by default, like an unconfigured bucket;
-/// records what was stored and deleted, and signs URLs in a readable, assertable form.
+/// records what was stored and deleted, and signs URLs in a readable, assertable form —
+/// or, with <see cref="SignsUrls"/> off, behaves like a relay-only provider (TeraBox).
 /// </summary>
 public sealed class FakeObjectStorage : IObjectStorage
 {
     public bool IsConfigured { get; set; }
+    public bool SignsUrls { get; set; } = true;
     /// <summary>Makes every provider call throw, as an outage would.</summary>
     public bool Unreachable { get; set; }
     public Dictionary<string, (byte[] Bytes, long Length, string ContentType)> Objects { get; } = new(StringComparer.Ordinal);
@@ -279,10 +281,22 @@ public sealed class FakeObjectStorage : IObjectStorage
         return Task.CompletedTask;
     }
 
-    public string CreateReadUrl(string key, TimeSpan lifetime)
+    public bool CanRead(string key) => IsConfigured;
+
+    public string? CreateReadUrl(string key, TimeSpan lifetime)
     {
         Call();
-        return ReadUrlFor(key, lifetime);
+        return SignsUrls ? ReadUrlFor(key, lifetime) : null;
+    }
+
+    public Task<ObjectRange> OpenRangeAsync(string key, long? start, long? end, CancellationToken ct = default)
+    {
+        Call();
+        var bytes = Objects[key].Bytes;
+        var from = start ?? 0;
+        var to = Math.Min(end ?? bytes.Length - 1, bytes.Length - 1);
+        var slice = from <= to ? bytes[(int)from..((int)to + 1)] : [];
+        return Task.FromResult(new ObjectRange(new MemoryStream(slice), from, to, bytes.Length));
     }
 
     public static string ReadUrlFor(string key, TimeSpan lifetime) =>

@@ -18,6 +18,7 @@ using TeacherOS.Infrastructure.Notifications;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
+using TeacherOS.Infrastructure.Storage.Terabox;
 using TeacherOS.Infrastructure.Telegram;
 using TeacherOS.Infrastructure.WebPush;
 using TeacherOS.Infrastructure.WhatsApp;
@@ -88,10 +89,15 @@ public static class DependencyInjection
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
-        // Lesson videos: the platform's own private Cloudflare R2 bucket. Unconfigured, the
-        // storage reports itself off and videos stay on local disk like every other file.
+        // Lesson videos: the platform's own private Cloudflare R2 bucket, else its TeraBox
+        // drive. With neither configured, videos stay on local disk like every other file.
         services.Configure<R2StorageOptions>(configuration.GetSection(R2StorageOptions.SectionName));
-        services.AddSingleton<IObjectStorage, R2ObjectStorage>();
+        services.AddSingleton<R2ObjectStorage>();
+        services.Configure<TeraboxOptions>(configuration.GetSection(TeraboxOptions.SectionName));
+        services.AddSingleton<ITeraboxClient, UnavailableTeraboxClient>();
+        services.AddSingleton<TeraboxObjectStorage>();
+        services.AddSingleton<IObjectStorage>(sp => new ObjectStorageRouter(
+            sp.GetRequiredService<R2ObjectStorage>(), sp.GetRequiredService<TeraboxObjectStorage>()));
         services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
         // Pick the Office→PDF backend by what's configured, so a host that can't run LibreOffice
         // (e.g. shared IIS) can still convert: CloudConvert's hosted API (just an outbound call),

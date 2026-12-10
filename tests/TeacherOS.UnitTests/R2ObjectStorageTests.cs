@@ -34,7 +34,7 @@ public sealed class R2ObjectStorageTests
     {
         using var storage = Storage();
 
-        var url = new Uri(storage.CreateReadUrl("lessons/abc.mp4", TimeSpan.FromHours(24)));
+        var url = new Uri(storage.CreateReadUrl("lessons/abc.mp4", TimeSpan.FromHours(24))!);
 
         Assert.Equal("https", url.Scheme);
         Assert.Equal("acc123.r2.cloudflarestorage.com", url.Host);
