@@ -170,6 +170,103 @@ Check Disk usage in the hosting panel before uploading. If IIS returns 404.13/41
 despite the deployed configuration, ask MonsterASP whether a server-level limit
 is enforced for your site.
 
+### Lesson videos in Cloudflare R2 (optional)
+
+By default every uploaded file, videos included, lands in `storage/` on the web host.
+Set the four `Storage:R2` values and **videos** (`.mp4`, `.webm`) go to a private
+Cloudflare R2 bucket instead; PDFs, images and Office documents stay in `storage/`.
+
+What changes:
+
+- **Disk:** videos no longer count against the host's quota.
+- **Bandwidth:** students play a video straight from R2. The app's stream endpoint still
+  checks the playback token first, then redirects to a bucket URL signed for the grant
+  lifetime (`App:LessonGrantHours`, default 24 h). The bucket has no public address, so
+  there is no permanent link to share. R2 does not charge for egress.
+- **Uploads** still pass through the API on their way to the bucket (nothing is written
+  to the host's disk), so the host's request-size and timeout limits described above
+  still apply to the upload itself.
+- **Existing videos** stay where they are and keep playing from disk; only uploads made
+  after the setting is in place go to R2. Clearing the setting later makes R2 videos
+  unplayable (404) until it is restored — the files themselves are untouched.
+
+Setup:
+
+1. In the Cloudflare dashboard open **R2 Object Storage** (it asks for a payment method
+   the first time, even to use the free allowance) and **create a bucket**. Leave it
+   private: do **not** enable the public `r2.dev` URL or attach a custom domain.
+2. **Manage R2 API Tokens → Create API token**, permission **Object Read & Write**,
+   limited to that bucket. Copy the **Access Key ID** and **Secret Access Key** — the
+   secret is shown once.
+3. Copy the **Account ID** from the R2 overview page.
+4. Add the values to App Settings / `APPSETTINGS_PRODUCTION` (all four, or none — the app
+   refuses to start in Production with only some of them) and redeploy:
+
+   ```json
+   "Storage": {
+     "R2": {
+       "AccountId": "…",
+       "AccessKeyId": "…",
+       "SecretAccessKey": "…",
+       "Bucket": "muthabr-lessons"
+     }
+   }
+   ```
+
+   As environment variables: `Storage__R2__AccountId`, `Storage__R2__AccessKeyId`,
+   `Storage__R2__SecretAccessKey`, `Storage__R2__Bucket`. A bucket created in a
+   jurisdiction (EU, FedRAMP) also needs `Storage__R2__Endpoint`, e.g.
+   `https://ACCOUNT_ID.eu.r2.cloudflarestorage.com`.
+5. Upload a short video to a lesson and play it. The object appears in the bucket under
+   `lessons/`, and the player's network tab shows the stream request answered with a 302
+   to `…r2.cloudflarestorage.com`.
+
+No CORS policy is needed on the bucket: uploads come from the server and playback is a
+plain `<video>` request. Deleting a video from a lesson deletes its object; if R2 is
+unreachable at that moment the lesson is still updated and the leftover object is
+logged for manual cleanup.
+
+### Lesson videos in TeraBox (optional, used only without R2)
+
+When `Storage:R2` is not set, the `Terabox` section can send **videos** to the platform's
+TeraBox drive instead (folder `RemoteDirectory`, default `/TeacherOS`). If R2 is set as
+well, new videos go to R2; videos already in TeraBox keep playing from TeraBox as long as
+its settings stay in place.
+
+How it differs from R2:
+
+- **Playback goes through this host.** TeraBox has no signed per-viewer links, so the
+  stream endpoint checks the playback token and then relays the bytes from TeraBox
+  itself, honouring `Range` requests so students can seek. Every minute watched is
+  bandwidth on the web host.
+- **Uploads are spooled to disk first.** TeraBox needs every block's hash before the
+  upload starts, so a video is written to `storage/.uploads/` and removed once it has been
+  sent (or the upload fails). A 3 GB video needs 3 GB free on the host while it uploads.
+- **The session cookie expires.** The app signs in with the `ndus` cookie of a browser
+  session at `BaseUrl`. When that session ends (signing out of that browser ends it too),
+  uploads and playback of TeraBox videos fail until a fresh cookie is set. TeraBox has no
+  supported developer API (the app speaks the same web API as TeraBox's own page, which
+  TeraBox can change at any time) and its terms do not cover backing a service with a
+  personal account: an account that is limited or closed takes its videos with it.
+
+Setup:
+
+1. In a desktop browser, sign in to the TeraBox account at `BaseUrl`
+   (default `https://www.1024terabox.com`).
+2. Open the developer tools → **Application** (Chrome/Edge) or **Storage** (Firefox) →
+   **Cookies** → that site, and copy the value of the `ndus` cookie. Optionally copy
+   `browserid` too.
+3. Set `Terabox__Ndus` (and `Terabox__BrowserId`) via App Settings /
+   `APPSETTINGS_PRODUCTION` or environment variables; never commit them. `JsToken` can
+   stay empty: the app reads it from TeraBox's home page and renews it when it expires.
+4. Leave `Storage:R2` unset, restart the app, upload a short video to a lesson, play it
+   and seek in it.
+
+To keep the cookie valid, close that browser tab instead of signing out. If the logs
+show *"TeraBox rejected the session (errno -6)"* or *"home page has no jsToken"*, the
+cookie has expired: repeat steps 1–3. *errno 9000* means TeraBox does not serve the
+host's region.
+
 ## 5. Deploying with Docker (Word/PowerPoint viewing supported)
 
 Shared IIS hosts (MonsterASP/SmartASP) **cannot** run the Office→PDF converter —

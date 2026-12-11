@@ -55,6 +55,14 @@ public static class ProductionGuards
         if (streamSettings.Any(string.IsNullOrWhiteSpace) && !streamSettings.All(string.IsNullOrWhiteSpace))
             problems.Add("LiveStream:Cloudflare is half-configured: set all of AccountId, ApiToken, CustomerCode, SigningKeyId and SigningKeyPem (LiveStream__Cloudflare__…), or none (protected live lessons off).");
 
+        // Lesson videos in R2: a partly filled section would pass for "off" and quietly keep
+        // sending 3 GB videos to the web host's small disk.
+        var r2Settings = TeacherOS.Infrastructure.Storage.R2StorageOptions.Keys
+            .Select(key => configuration[$"{TeacherOS.Infrastructure.Storage.R2StorageOptions.SectionName}:{key}"])
+            .ToList();
+        if (r2Settings.Any(string.IsNullOrWhiteSpace) && !r2Settings.All(string.IsNullOrWhiteSpace))
+            problems.Add("Storage:R2 is half-configured: set all of AccountId, AccessKeyId, SecretAccessKey and Bucket (Storage__R2__…), or none (lesson videos stay on local disk).");
+
         var adminPassword = configuration["Seed:AdminPassword"];
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");

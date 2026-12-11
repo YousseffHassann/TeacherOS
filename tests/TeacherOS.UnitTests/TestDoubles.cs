@@ -247,6 +247,68 @@ public sealed class FakeFileStorage : IFileStorage
     }
 }
 
+/// <summary>
+/// In-memory <see cref="IObjectStorage"/>. Off by default, like an unconfigured bucket;
+/// records what was stored and deleted, and signs URLs in a readable, assertable form —
+/// or, with <see cref="SignsUrls"/> off, behaves like a relay-only provider (TeraBox).
+/// </summary>
+public sealed class FakeObjectStorage : IObjectStorage
+{
+    public bool IsConfigured { get; set; }
+    public bool SignsUrls { get; set; } = true;
+    /// <summary>Makes every provider call throw, as an outage would.</summary>
+    public bool Unreachable { get; set; }
+    public Dictionary<string, (byte[] Bytes, long Length, string ContentType)> Objects { get; } = new(StringComparer.Ordinal);
+    public List<string> Deleted { get; } = [];
+
+    public async Task<string> SaveAsync(
+        string category, string extension, Stream content, long length, string contentType,
+        CancellationToken ct = default)
+    {
+        Call();
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        var key = $"{category}/{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+        Objects[key] = (buffer.ToArray(), length, contentType);
+        return key;
+    }
+
+    public Task DeleteAsync(string key, CancellationToken ct = default)
+    {
+        Call();
+        Objects.Remove(key);
+        Deleted.Add(key);
+        return Task.CompletedTask;
+    }
+
+    public bool CanRead(string key) => IsConfigured;
+
+    public string? CreateReadUrl(string key, TimeSpan lifetime)
+    {
+        Call();
+        return SignsUrls ? ReadUrlFor(key, lifetime) : null;
+    }
+
+    public Task<ObjectRange> OpenRangeAsync(string key, long? start, long? end, CancellationToken ct = default)
+    {
+        Call();
+        var bytes = Objects[key].Bytes;
+        var from = start ?? 0;
+        var to = Math.Min(end ?? bytes.Length - 1, bytes.Length - 1);
+        var slice = from <= to ? bytes[(int)from..((int)to + 1)] : [];
+        return Task.FromResult(new ObjectRange(new MemoryStream(slice), from, to, bytes.Length));
+    }
+
+    public static string ReadUrlFor(string key, TimeSpan lifetime) =>
+        $"https://bucket.example/{key}?expires={(int)lifetime.TotalSeconds}";
+
+    private void Call()
+    {
+        if (!IsConfigured) throw new InvalidOperationException("Object storage is not configured.");
+        if (Unreachable) throw new HttpRequestException("Object storage is unreachable.");
+    }
+}
+
 /// <summary>Uploads for the answer-photo tests: just enough bytes to pass the signature check.</summary>
 public static class TestPhotos
 {

@@ -237,6 +237,13 @@ public sealed class LessonsController(
     {
         var resource = await resourceService.OpenStreamAsync(resourceId, token, ct);
         Response.Headers.CacheControl = "private, no-store";
+        // A video kept in object storage plays straight from the bucket: the token was
+        // checked above, and the signed URL it earns expires like the grant does.
+        if (resource.RedirectUrl is not null)
+            return Redirect(resource.RedirectUrl);
+        // A provider without signed URLs (TeraBox): relay its bytes, range by range.
+        if (resource.ObjectKey is not null)
+            return new Infrastructure.ObjectRangeResult(resource.ObjectKey, resource.ContentType);
         return PhysicalFile(resource.PhysicalPath, resource.ContentType, enableRangeProcessing: true);
     }
 }
