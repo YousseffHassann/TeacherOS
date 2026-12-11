@@ -242,14 +242,30 @@ How it differs from R2:
 - **Uploads are spooled to disk first.** TeraBox needs every block's hash before the
   upload starts, so a video is written to `storage/.uploads/` and removed once it has been
   sent (or the upload fails). A 3 GB video needs 3 GB free on the host while it uploads.
-- **The session values expire.** `Ndus`, `JsToken`, `BdsToken` and `BrowserId` come from a
-  signed-in browser session at `BaseUrl`. When that session ends, uploads and playback
-  of TeraBox videos fail until fresh values are set. TeraBox has no supported developer
-  API and its terms do not cover backing a service with a personal account: an account
-  that is limited or closed takes its videos with it.
+- **The session cookie expires.** The app signs in with the `ndus` cookie of a browser
+  session at `BaseUrl`. When that session ends (signing out of that browser ends it too),
+  uploads and playback of TeraBox videos fail until a fresh cookie is set. TeraBox has no
+  supported developer API (the app speaks the same web API as TeraBox's own page, which
+  TeraBox can change at any time) and its terms do not cover backing a service with a
+  personal account: an account that is limited or closed takes its videos with it.
 
-Set the values via App Settings / `APPSETTINGS_PRODUCTION` or environment variables
-(`Terabox__Ndus`, `Terabox__JsToken`, …); never commit them.
+Setup:
+
+1. In a desktop browser, sign in to the TeraBox account at `BaseUrl`
+   (default `https://www.1024terabox.com`).
+2. Open the developer tools → **Application** (Chrome/Edge) or **Storage** (Firefox) →
+   **Cookies** → that site, and copy the value of the `ndus` cookie. Optionally copy
+   `browserid` too.
+3. Set `Terabox__Ndus` (and `Terabox__BrowserId`) via App Settings /
+   `APPSETTINGS_PRODUCTION` or environment variables; never commit them. `JsToken` can
+   stay empty: the app reads it from TeraBox's home page and renews it when it expires.
+4. Leave `Storage:R2` unset, restart the app, upload a short video to a lesson, play it
+   and seek in it.
+
+To keep the cookie valid, close that browser tab instead of signing out. If the logs
+show *"TeraBox rejected the session (errno -6)"* or *"home page has no jsToken"*, the
+cookie has expired: repeat steps 1–3. *errno 9000* means TeraBox does not serve the
+host's region.
 
 ## 5. Deploying with Docker (Word/PowerPoint viewing supported)
 

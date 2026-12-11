@@ -94,7 +94,11 @@ public static class DependencyInjection
         services.Configure<R2StorageOptions>(configuration.GetSection(R2StorageOptions.SectionName));
         services.AddSingleton<R2ObjectStorage>();
         services.Configure<TeraboxOptions>(configuration.GetSection(TeraboxOptions.SectionName));
-        services.AddSingleton<ITeraboxClient, UnavailableTeraboxClient>();
+        // The client follows redirects itself (the session cookie must not reach a download
+        // CDN) and sends the cookie by hand, so the handler does neither.
+        services.AddHttpClient(TeraboxClient.HttpClientName, c => c.Timeout = TimeSpan.FromMinutes(3))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<ITeraboxClient, TeraboxClient>();
         services.AddSingleton<TeraboxObjectStorage>();
         services.AddSingleton<IObjectStorage>(sp => new ObjectStorageRouter(
             sp.GetRequiredService<R2ObjectStorage>(), sp.GetRequiredService<TeraboxObjectStorage>()));
