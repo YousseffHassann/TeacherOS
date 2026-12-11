@@ -351,6 +351,7 @@ public class LessonResourceConfiguration : IEntityTypeConfiguration<LessonResour
         b.Property(x => x.ContentType).HasMaxLength(150);
         b.Property(x => x.ExternalUrl).HasMaxLength(1000);
         b.Property(x => x.StreamVideoId).HasMaxLength(64);
+        b.Property(x => x.ObjectStorageKey).HasMaxLength(500);
         b.HasIndex(x => x.LessonId);
     }
 }

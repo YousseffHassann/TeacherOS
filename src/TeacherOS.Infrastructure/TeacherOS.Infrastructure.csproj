@@ -35,6 +35,9 @@
     <!-- Web Push (payload encryption + VAPID) on .NET's own crypto: on net6+ this pulls no
          BouncyCastle, unlike the better-known "WebPush" package. -->
     <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
+    <!-- Cloudflare R2 (S3-compatible API) for lesson videos: uploads and locally signed
+         playback URLs. -->
+    <PackageReference Include="AWSSDK.S3" Version="4.0.*" />
   </ItemGroup>
 
 </Project>

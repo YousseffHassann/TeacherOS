@@ -18,6 +18,7 @@ using TeacherOS.Infrastructure.Notifications;
 using TeacherOS.Infrastructure.Persistence;
 using TeacherOS.Infrastructure.QrCodes;
 using TeacherOS.Infrastructure.Storage;
+using TeacherOS.Infrastructure.Storage.Terabox;
 using TeacherOS.Infrastructure.Telegram;
 using TeacherOS.Infrastructure.WebPush;
 using TeacherOS.Infrastructure.WhatsApp;
@@ -88,6 +89,19 @@ public static class DependencyInjection
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IStreamTokenService, HmacStreamTokenService>();
+        // Lesson videos: the platform's own private Cloudflare R2 bucket, else its TeraBox
+        // drive. With neither configured, videos stay on local disk like every other file.
+        services.Configure<R2StorageOptions>(configuration.GetSection(R2StorageOptions.SectionName));
+        services.AddSingleton<R2ObjectStorage>();
+        services.Configure<TeraboxOptions>(configuration.GetSection(TeraboxOptions.SectionName));
+        // The client follows redirects itself (the session cookie must not reach a download
+        // CDN) and sends the cookie by hand, so the handler does neither.
+        services.AddHttpClient(TeraboxClient.HttpClientName, c => c.Timeout = TimeSpan.FromMinutes(3))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<ITeraboxClient, TeraboxClient>();
+        services.AddSingleton<TeraboxObjectStorage>();
+        services.AddSingleton<IObjectStorage>(sp => new ObjectStorageRouter(
+            sp.GetRequiredService<R2ObjectStorage>(), sp.GetRequiredService<TeraboxObjectStorage>()));
         services.Configure<DocumentConversionOptions>(configuration.GetSection(DocumentConversionOptions.SectionName));
         // Pick the Office→PDF backend by what's configured, so a host that can't run LibreOffice
         // (e.g. shared IIS) can still convert: CloudConvert's hosted API (just an outbound call),

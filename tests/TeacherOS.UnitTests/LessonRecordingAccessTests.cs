@@ -27,6 +27,7 @@ public class LessonRecordingAccessTests : IDisposable
     private readonly FakeLiveStreamGateway _gateway = new();
     private readonly FakeStreamTokenService _tokens = new();
     private readonly FakeFileStorage _storage = new();
+    private readonly FakeObjectStorage _objects = new();
     private readonly LessonResourceService _service;
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Student _student;
@@ -82,7 +83,7 @@ public class LessonRecordingAccessTests : IDisposable
 
         _service = new LessonResourceService(
             _db.Repo<Lesson>(), _db.Repo<LessonResource>(), _db.UnitOfWork,
-            _storage, new NoPdfConverter(), _tokens, _user, access, watch, _gateway,
+            _storage, _objects, new NoPdfConverter(), _tokens, _user, access, watch, _gateway,
             Options.Create(new AppOptions()), NullLogger<LessonResourceService>.Instance);
     }
 
@@ -214,6 +215,138 @@ public class LessonRecordingAccessTests : IDisposable
         await Assert.ThrowsAsync<ConflictException>(() => _service.UploadAsync(_lesson.Id,
             new FileUpload(content, "large.mp4", "video/mp4", 3L * 1024 * 1024 * 1024 + 1)));
         Assert.Equal(filesBefore, _storage.Files.Count);
+    }
+
+    // --- Videos in object storage (Cloudflare R2) ---
+
+    private async Task<LessonResource> UploadToBucketAsync(string fileName = "lecture.mp4")
+    {
+        AsTeacher();
+        _objects.IsConfigured = true;
+        using var content = new MemoryStream([1, 2, 3]);
+        var dto = await _service.UploadAsync(_lesson.Id, new FileUpload(content, fileName, "application/octet-stream", 3));
+        return _db.Context.LessonResources.Single(r => r.Id == dto.Id);
+    }
+
+    [Fact]
+    public async Task Upload_AVideo_GoesToTheBucket_NotToLocalDisk_WhenOneIsConfigured()
+    {
+        var filesBefore = _storage.Files.Count;
+
+        var video = await UploadToBucketAsync();
+
+        Assert.Null(video.StoredPath);
+        Assert.NotNull(video.ObjectStorageKey);
+        var stored = _objects.Objects[video.ObjectStorageKey];
+        Assert.Equal(new byte[] { 1, 2, 3 }, stored.Bytes);
+        Assert.Equal(3, stored.Length);
+        Assert.Equal("video/mp4", stored.ContentType); // the trusted mapping, not the client's header
+        Assert.Equal(filesBefore, _storage.Files.Count);
+    }
+
+    [Fact]
+    public async Task Upload_AVideo_StaysOnLocalDisk_WhileNoBucketIsConfigured()
+    {
+        AsTeacher();
+        using var content = new MemoryStream([1, 2, 3]);
+        var dto = await _service.UploadAsync(_lesson.Id, new FileUpload(content, "lecture.mp4", null, 3));
+
+        var video = _db.Context.LessonResources.Single(r => r.Id == dto.Id);
+        Assert.NotNull(video.StoredPath);
+        Assert.Null(video.ObjectStorageKey);
+        Assert.Empty(_objects.Objects);
+    }
+
+    [Fact]
+    public async Task Upload_APdf_StaysOnLocalDisk_EvenWithABucket()
+    {
+        var pdf = await UploadToBucketAsync("notes.pdf");
+
+        Assert.NotNull(pdf.StoredPath);
+        Assert.Null(pdf.ObjectStorageKey);
+        Assert.Empty(_objects.Objects);
+    }
+
+    [Fact]
+    public async Task Stream_OfABucketVideo_RedirectsToAUrlSignedForTheGrantLifetime()
+    {
+        var video = await UploadToBucketAsync();
+
+        // The grant is the same local, token-guarded door as for a file on disk…
+        var grant = await _service.GrantAccessAsync(video.Id);
+        Assert.False(grant.Hls);
+        Assert.StartsWith($"/api/v1/lessons/resources/{video.Id}/stream?token=", grant.StreamUrl);
+
+        // …and only a valid token turns into a signed bucket URL.
+        var stream = await _service.OpenStreamAsync(video.Id, FakeStreamTokenService.TokenFor(video.Id));
+        Assert.Empty(stream.PhysicalPath);
+        Assert.Equal(FakeObjectStorage.ReadUrlFor(video.ObjectStorageKey!, TimeSpan.FromHours(24)), stream.RedirectUrl);
+        Assert.Equal("video/mp4", stream.ContentType);
+    }
+
+    [Fact]
+    public async Task Stream_OfAVideoAtARelayOnlyProvider_HandsBackTheKeyToRelay_NotAUrl()
+    {
+        var video = await UploadToBucketAsync();
+        _objects.SignsUrls = false; // TeraBox: no signed per-viewer URLs
+
+        var stream = await _service.OpenStreamAsync(video.Id, FakeStreamTokenService.TokenFor(video.Id));
+
+        Assert.Null(stream.RedirectUrl);
+        Assert.Equal(video.ObjectStorageKey, stream.ObjectKey);
+        Assert.Equal("video/mp4", stream.ContentType);
+    }
+
+    [Fact]
+    public async Task Stream_OfABucketVideo_IsNotFound_OnceItsProviderIsSwitchedOff()
+    {
+        var video = await UploadToBucketAsync();
+        _objects.IsConfigured = false;
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.OpenStreamAsync(video.Id, FakeStreamTokenService.TokenFor(video.Id)));
+    }
+
+    [Fact]
+    public async Task Stream_OfABucketVideo_IsRefused_WithoutAValidToken()
+    {
+        var video = await UploadToBucketAsync();
+
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => _service.OpenStreamAsync(video.Id, "forged"));
+    }
+
+    [Fact]
+    public async Task Stream_OfAFileOnDisk_IsUnchangedByABucket()
+    {
+        _objects.IsConfigured = true;
+
+        var stream = await _service.OpenStreamAsync(_upload.Id, FakeStreamTokenService.TokenFor(_upload.Id));
+
+        Assert.Equal("/fake-storage/lessons/intro.mp4", stream.PhysicalPath);
+        Assert.Null(stream.RedirectUrl);
+    }
+
+    [Fact]
+    public async Task Delete_ABucketVideo_AlsoDeletesTheObject()
+    {
+        var video = await UploadToBucketAsync();
+        var key = video.ObjectStorageKey!;
+
+        await _service.DeleteAsync(_lesson.Id, video.Id);
+
+        Assert.Equal(new[] { key }, _objects.Deleted);
+        Assert.DoesNotContain(_db.Context.LessonResources, r => r.Id == video.Id);
+    }
+
+    [Fact]
+    public async Task Delete_ABucketVideo_DuringABucketOutage_StillRemovesItFromTheLesson()
+    {
+        var video = await UploadToBucketAsync();
+        _objects.Unreachable = true;
+
+        await _service.DeleteAsync(_lesson.Id, video.Id);
+
+        Assert.DoesNotContain(_db.Context.LessonResources, r => r.Id == video.Id);
     }
 
     public void Dispose() => _db.Dispose();
