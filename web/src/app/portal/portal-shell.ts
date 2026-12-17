@@ -11,9 +11,9 @@ import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
 import { NotificationUnread } from '../core/notification-unread';
-import { ThemeService } from '../core/theme';
 import { MobileAccount } from '../layout/mobile-account';
 import { MobileNav } from '../layout/mobile-nav';
+import { ThemeSwitch } from '../layout/theme-switch';
 import { CenterIdentityBadge } from './center-identity-badge';
 
 /**
@@ -23,7 +23,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
  */
 @Component({
   selector: 'app-portal-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, CenterIdentityBadge, MobileNav, MobileAccount, NavIcon, A11yModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, CenterIdentityBadge, MobileNav, MobileAccount, NavIcon, ThemeSwitch, A11yModule],
   host: { '(document:keydown.escape)': 'closeMenu()', '(window:resize)': 'onResize()' },
   template: `
     <div class="pshell">
@@ -64,9 +64,7 @@ import { CenterIdentityBadge } from './center-identity-badge';
         <app-mobile-account />
         <div class="user-area">
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
-          <button class="lang theme" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
-            {{ theme.isDark() ? '☀️' : '🌙' }}
-          </button>
+          <app-theme-switch size="sm" [ariaLabel]="'theme.toggle' | t" />
           <span class="user-name">{{ auth.displayName() }}</span>
           <button class="btn btn-outline" (click)="auth.logout()">{{ 'nav.signout' | t }}</button>
         </div>
@@ -138,7 +136,6 @@ import { CenterIdentityBadge } from './center-identity-badge';
 export class PortalShell {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
-  protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
   protected readonly notifUnread = inject(NotificationUnread);
   private readonly api = inject(StudentPortalApi);

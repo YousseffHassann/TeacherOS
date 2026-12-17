@@ -16,6 +16,7 @@ export const DEMO_WHATSAPP = {
  */
 export interface LandingCopy {
   other: string;
+  themeToggle: string;
   nav: { signIn: string; create: string; demo: string };
   hero: {
     eyebrow: string; h1: string; sub: string; cta1: string; cta2: string; note: string;
@@ -35,6 +36,7 @@ export interface LandingCopy {
 export const LANDING: Record<Lang, LandingCopy> = {
   ar: {
     other: 'English',
+    themeToggle: 'التبديل بين الوضع الفاتح والداكن',
     nav: { signIn: 'تسجيل الدخول', create: 'أنشئ سنترك', demo: 'احجز عرضًا على واتساب' },
     hero: {
       eyebrow: 'للمدرسين الخصوصيين والسناتر',
@@ -144,6 +146,7 @@ export const LANDING: Record<Lang, LandingCopy> = {
 
   en: {
     other: 'العربية',
+    themeToggle: 'Toggle light / dark theme',
     nav: { signIn: 'Sign in', create: 'Create your center', demo: 'Book a demo on WhatsApp' },
     hero: {
       eyebrow: 'For private teachers & education centers',
