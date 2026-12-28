@@ -1,5 +1,7 @@
 # Online Payments (Paymob) — Security-First Design & Implementation Plan
 
+> Kashier was added alongside Paymob later and shares the crediting rules described here: see [kashier.md](kashier.md).
+
 **Status:** Proposal for review · **Author:** design workflow · **Date:** 2026-07-19
 **Scope:** Let parents/students pay tuition online via **credit/debit cards, InstaPay, Vodafone Cash, Orange Cash** using **Paymob** — each center collecting into **its own** Paymob merchant account. Gateway-confirmed payments auto-create `PaymentTransaction` rows so they flow into the **existing** balance/gating logic.
 

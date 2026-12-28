@@ -696,6 +696,20 @@ public class PaymobAccountConfiguration : IEntityTypeConfiguration<PaymobAccount
     }
 }
 
+public class KashierAccountConfiguration : IEntityTypeConfiguration<KashierAccount>
+{
+    public void Configure(EntityTypeBuilder<KashierAccount> b)
+    {
+        b.Property(x => x.Environment).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.MerchantId).HasMaxLength(100);
+        b.Property(x => x.SecretKeyEncrypted).HasMaxLength(1024);
+        b.Property(x => x.ApiKeyEncrypted).HasMaxLength(1024);
+        b.Property(x => x.SecretKeyLast4).HasMaxLength(4);
+        b.Property(x => x.ApiKeyLast4).HasMaxLength(4);
+        b.HasIndex(x => new { x.TenantId, x.Environment }).IsUnique();
+    }
+}
+
 public class PaymentIntentConfiguration : IEntityTypeConfiguration<PaymentIntent>
 {
     public void Configure(EntityTypeBuilder<PaymentIntent> b)
@@ -710,6 +724,7 @@ public class PaymentIntentConfiguration : IEntityTypeConfiguration<PaymentIntent
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.FailureReason).HasMaxLength(300);
+        b.Property(x => x.KioskCode).HasMaxLength(50);
         b.HasIndex(x => x.SpecialReference).IsUnique();
         b.HasIndex(x => x.TenantId);
         b.HasIndex(x => x.StudentId);

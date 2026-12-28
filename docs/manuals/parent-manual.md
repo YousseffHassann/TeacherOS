@@ -19,7 +19,9 @@ app to Arabic.
 - **Homework** — how many assignments are currently missing.
 - **Grades** — the child's average and their latest scores.
 - **Payments** — whether the subscription is paid up, partially paid, or has a
-  balance due.
+  balance due. If the center accepts online payment, **Pay now** lets you pay by card or
+  wallet, or get a code to pay in cash at a kiosk. A kiosk code can't be cancelled, so if
+  you pay another way, don't pay the code as well.
 
 Everything is live — the moment the teacher marks attendance or grades an exam, your
 view updates.

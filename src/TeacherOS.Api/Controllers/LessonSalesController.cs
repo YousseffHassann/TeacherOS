@@ -63,7 +63,8 @@ public sealed class LessonStoreController(ILessonStoreService store, IOnlinePaym
     /// <summary>Starts a checkout for the lesson's own price; the verified payment enrolls the student.</summary>
     [HttpPost("{lessonId:guid}/checkout")]
     public async Task<ActionResult<PaymentInitiationDto>> Checkout(Guid lessonId, LessonCheckoutBody body, CancellationToken ct) =>
-        Ok(await payments.CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(lessonId, null, body.ConsentAcknowledged), ct));
+        Ok(await payments.CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(
+            lessonId, null, body.ConsentAcknowledged, body.Channel, body.MobileNumber), ct));
 
     /// <summary>Rate-limited like sign-in: a code is a bearer secret, so guessing must stay slow.</summary>
     [HttpPost("redeem")]
@@ -72,4 +73,5 @@ public sealed class LessonStoreController(ILessonStoreService store, IOnlinePaym
         Ok(await store.RedeemCodeAsync(request, ct));
 }
 
-public sealed record LessonCheckoutBody(bool ConsentAcknowledged);
+public sealed record LessonCheckoutBody(
+    bool ConsentAcknowledged, OnlinePaymentChannel? Channel = null, string? MobileNumber = null);

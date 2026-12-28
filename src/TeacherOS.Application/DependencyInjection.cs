@@ -73,6 +73,8 @@ public static class DependencyInjection
         services.AddScoped<IParentPortalQueries, ParentPortalQueries>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IPaymobConfigService, PaymobConfigService>();
+        services.AddScoped<IKashierConfigService, KashierConfigService>();
+        services.AddScoped<IOnlinePaymentOptions, OnlinePaymentOptions>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
