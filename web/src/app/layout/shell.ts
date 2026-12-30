@@ -6,17 +6,17 @@ import { AppBadge } from '../core/app-badge';
 import { AuthService } from '../core/auth.service';
 import { ChatUnread } from '../core/chat-unread';
 import { I18n, TPipe } from '../core/i18n';
-import { ThemeService } from '../core/theme';
 import { SubscriptionState } from '../core/models';
 import { NotificationUnread } from '../core/notification-unread';
 import { Brand } from '../core/brand';
 import { A11yModule } from '@angular/cdk/a11y';
 import { NavIcon } from '../core/nav-icon';
 import { MobileNav } from './mobile-nav';
+import { ThemeSwitch } from './theme-switch';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, Brand, NavIcon, MobileNav, A11yModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, DatePipe, TPipe, Brand, NavIcon, MobileNav, ThemeSwitch, A11yModule],
   host: { '(document:keydown.escape)': 'closeMenu()', '(window:resize)': 'onResize()' },
   template: `
     <div class="shell">
@@ -31,9 +31,7 @@ import { MobileNav } from './mobile-nav';
               <span class="bell-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
             }
           </a>
-          <button class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t">
-            {{ theme.isDark() ? '☀️' : '🌙' }}
-          </button>
+          <app-theme-switch size="sm" [ariaLabel]="'theme.toggle' | t" />
         </div>
       </header>
 
@@ -99,9 +97,7 @@ import { MobileNav } from './mobile-nav';
             <button class="lang-toggle" (click)="i18n.toggle()">
               {{ i18n.lang() === 'en' ? 'العربية' : 'English' }}
             </button>
-            <button class="theme-toggle" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
-              {{ theme.isDark() ? '☀️' : '🌙' }}
-            </button>
+            <app-theme-switch size="sm" [ariaLabel]="'theme.toggle' | t" />
           </div>
           <div class="user-name">{{ auth.displayName() }}</div>
           <div class="user-roles muted">{{ auth.user()?.roles?.join(', ') }}</div>
@@ -184,14 +180,13 @@ import { MobileNav } from './mobile-nav';
     }
     .sidebar-footer { border-top: 1px solid var(--side-line); padding-top: 1rem; display: grid; gap: 0.35rem; }
     .footer-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
-    .lang-toggle, .theme-toggle {
+    .lang-toggle {
       background: var(--side-hover);
       border: 0; color: var(--side-ink); border-radius: var(--radius-sm);
       padding: 0.4rem; cursor: pointer; font-weight: 600; font-size: 0.9rem;
     }
     .lang-toggle { flex: 1; }
-    .theme-toggle { width: 2.2rem; }
-    .lang-toggle:hover, .theme-toggle:hover { background: var(--side-line); }
+    .lang-toggle:hover { background: var(--side-line); }
     .user-name { font-weight: 650; color: var(--side-ink-strong); }
     .user-roles { font-size: 0.8rem; color: var(--side-ink-faint); }
     .sidebar-footer .btn { margin-top: 0.4rem; color: var(--side-ink); border-color: var(--side-line); }
@@ -253,7 +248,6 @@ import { MobileNav } from './mobile-nav';
 export class ShellLayout {
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
-  protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
   protected readonly notifUnread = inject(NotificationUnread);
   private readonly billingApi = inject(BillingApi);

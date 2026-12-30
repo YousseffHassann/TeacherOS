@@ -2,7 +2,7 @@ import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { Brand } from '../../core/brand';
 import { I18n } from '../../core/i18n';
-import { ThemeService } from '../../core/theme';
+import { ThemeSwitch } from '../../layout/theme-switch';
 import { DEMO_WHATSAPP, LANDING } from './landing-content';
 import { LandingStage } from './landing-stage';
 
@@ -15,16 +15,14 @@ import { LandingStage } from './landing-stage';
  */
 @Component({
   selector: 'app-landing',
-  imports: [RouterLink, Brand, LandingStage],
+  imports: [RouterLink, Brand, LandingStage, ThemeSwitch],
   template: `
     <header class="topbar">
       <div class="wrap">
         <a routerLink="/" class="logo" aria-label="Muthabr"><app-brand size="md" /></a>
         <span class="spacer"></span>
         <button type="button" class="chip" (click)="i18n.toggle()">{{ c().other }}</button>
-        <button type="button" class="chip" (click)="theme.toggle()" [attr.aria-label]="theme.isDark() ? 'Light' : 'Dark'">
-          {{ theme.isDark() ? '☀️' : '🌙' }}
-        </button>
+        <app-theme-switch size="sm" [ariaLabel]="c().themeToggle" />
         <a class="btn btn-outline sm" routerLink="/login">{{ c().nav.signIn }}</a>
         <a class="btn sm" routerLink="/register">{{ c().nav.create }}</a>
       </div>
@@ -270,7 +268,6 @@ import { LandingStage } from './landing-stage';
 })
 export class LandingPage {
   protected readonly i18n = inject(I18n);
-  protected readonly theme = inject(ThemeService);
   protected readonly c = computed(() => LANDING[this.i18n.lang()]);
   /** wa.me deep link with a prefilled greeting in the visitor's language. */
   protected readonly waLink = computed(() =>
