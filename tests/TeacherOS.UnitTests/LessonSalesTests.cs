@@ -246,6 +246,27 @@ public class LessonSalesTests : IDisposable
     }
 
     [Fact]
+    public async Task PlatformAdmin_SetsTheSale_ButCannotEnrollAnotherCentersStudent()
+    {
+        var stranger = NewStudent("Mona");
+        stranger.TenantId = Guid.NewGuid();
+        _db.Context.Add(stranger);
+        _db.Context.SaveChanges();
+        _db.TenantProvider.TenantId = null; // a platform admin belongs to no center and sees them all
+        _db.TenantProvider.BypassTenantScope = true;
+
+        var sales = await Sales().UpdateAsync(_lesson.Id, new UpdateLessonSaleRequest(LessonAccessMode.PurchaseOnly, 80m, null));
+        Assert.Equal(LessonAccessMode.PurchaseOnly, sales.AccessMode);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            Sales().EnrollAsync(_lesson.Id, new EnrollInLessonRequest(stranger.Id, 80m, null)));
+        Assert.Empty(_db.Context.LessonEnrollments);
+        Assert.Empty(_db.Context.PaymentTransactions);
+
+        Assert.Single((await Sales().EnrollAsync(_lesson.Id, new EnrollInLessonRequest(_outsider.Id, null, null))).Buyers);
+    }
+
+    [Fact]
     public async Task SellingRequiresAPrice()
     {
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
