@@ -7,10 +7,11 @@ using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
 
-/// <summary>Staff: selling one lesson as a course of its own — price, buyers, codes.</summary>
+/// <summary>Staff: selling one lesson as a course of its own — price, buyers, codes.
+/// Same roles as the lesson page that hosts it (<see cref="LessonsController"/>).</summary>
 [ApiController]
 [Route("api/v1/lessons/{lessonId:guid}/sales")]
-[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin}")]
+[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}")]
 public sealed class LessonSalesController(ILessonSalesService sales) : ControllerBase
 {
     [HttpGet]
