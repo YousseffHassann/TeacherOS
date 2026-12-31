@@ -56,7 +56,7 @@ public sealed class LessonStoreService(
     IRepository<LessonCode> codes,
     IRepository<LessonEnrollment> enrollments,
     ILessonEntitlements entitlements,
-    IPaymobConfigService paymobConfig,
+    IOnlinePaymentOptions onlinePayments,
     ISignedImageUrls imageUrls,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
@@ -176,7 +176,7 @@ public sealed class LessonStoreService(
             .Where(LessonAudience.ReachesGroups(groupIds, courseIds))
             .Select(l => l.Id)
             .ToListAsync(ct)).ToHashSet();
-        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
+        var canPayOnline = await onlinePayments.IsConfiguredAsync(ct);
 
         return rows
             .Where(r => keepOpen || !(r.AccessMode == LessonAccessMode.GroupsOrPurchase && reached.Contains(r.Id)))

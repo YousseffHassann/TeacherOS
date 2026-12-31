@@ -30,7 +30,11 @@ import {
   MyNotification,
   ParentDashboard,
   PayableContext,
+  KashierSettings,
+  PayerPaymentOptions,
+  PaymentChoice,
   PaymentInitiation,
+  SaveKashierSettings,
   LessonAccessMode,
   LessonCode,
   LessonOffer,
@@ -905,6 +909,24 @@ export class PaymobSettingsApi {
 }
 
 @Injectable({ providedIn: 'root' })
+export class KashierSettingsApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/settings/kashier`;
+
+  status(): Observable<KashierSettings> {
+    return this.http.get<KashierSettings>(this.base);
+  }
+
+  save(request: SaveKashierSettings): Observable<KashierSettings> {
+    return this.http.put<KashierSettings>(this.base, request);
+  }
+
+  clear(env: PaymobEnvironment): Observable<void> {
+    return this.http.delete<void>(this.base, { params: new HttpParams().set('environment', env) });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
 export class StudentPortalApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/student-portal`;
@@ -979,8 +1001,16 @@ export class PortalPaymentsApi {
     return this.http.get<PayableContext>(`${this.base}/context`, { params });
   }
 
-  createIntent(studentId: string | null, consentAcknowledged: boolean): Observable<PaymentInitiation> {
-    return this.http.post<PaymentInitiation>(`${this.base}/create-intent`, { studentId, consentAcknowledged });
+  /** The ways to pay the fees, or one lesson when lessonId is given. */
+  options(studentId: string | null, lessonId: string | null): Observable<PayerPaymentOptions> {
+    let params = new HttpParams();
+    if (studentId) params = params.set('studentId', studentId);
+    if (lessonId) params = params.set('lessonId', lessonId);
+    return this.http.get<PayerPaymentOptions>(`${this.base}/options`, { params });
+  }
+
+  createIntent(studentId: string | null, choice: PaymentChoice): Observable<PaymentInitiation> {
+    return this.http.post<PaymentInitiation>(`${this.base}/create-intent`, { studentId, ...choice });
   }
 
   status(reference: string): Observable<PaymentStatusInfo> {
@@ -1494,9 +1524,9 @@ export class LessonStoreApi {
     return this.http.get<LessonOffer>(`${this.base}/${lessonId}`);
   }
 
-  /** Starts a checkout for the lesson's own price; returns the gateway checkout URL. */
-  checkout(lessonId: string, consentAcknowledged: boolean): Observable<PaymentInitiation> {
-    return this.http.post<PaymentInitiation>(`${this.base}/${lessonId}/checkout`, { consentAcknowledged });
+  /** Starts a payment of the lesson's own price on the chosen channel. */
+  checkout(lessonId: string, choice: PaymentChoice): Observable<PaymentInitiation> {
+    return this.http.post<PaymentInitiation>(`${this.base}/${lessonId}/checkout`, choice);
   }
 
   redeem(code: string): Observable<RedeemLessonCodeResult> {

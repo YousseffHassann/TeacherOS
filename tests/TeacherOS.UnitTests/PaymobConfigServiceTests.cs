@@ -95,13 +95,16 @@ public class PaymobConfigServiceTests : IDisposable
     [Fact]
     public async Task IsConfigured_TrueAfterSave_FalseAfterClear()
     {
-        Assert.False(await _service.IsConfiguredAsync());
+        var options = new OnlinePaymentOptions(
+            _db.Repo<PaymobAccount>(), _db.Repo<KashierAccount>(), new FakeCurrentUser { TenantId = _tenantId },
+            Microsoft.Extensions.Options.Options.Create(new KashierOptions()));
+        Assert.False(await options.IsConfiguredAsync());
 
         await _service.SaveAsync(TestKeys());
-        Assert.True(await _service.IsConfiguredAsync());
+        Assert.True(await options.IsConfiguredAsync());
 
         await _service.ClearAsync(PaymentEnvironment.Test);
-        Assert.False(await _service.IsConfiguredAsync());
+        Assert.False(await options.IsConfiguredAsync());
 
         var account = await _db.Context.PaymobAccounts.AsNoTracking().SingleAsync();
         Assert.False(account.IsEnabled);

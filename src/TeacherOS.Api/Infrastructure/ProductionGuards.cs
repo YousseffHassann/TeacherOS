@@ -67,14 +67,15 @@ public static class ProductionGuards
         if (adminPassword == "Admin123!")
             problems.Add("Seed:AdminPassword is the development default. Set Seed__AdminPassword before first boot.");
 
-        // Online payments encrypt each center's Paymob secret + HMAC keys with an AES-256-GCM master
+        // Online payments encrypt each center's Paymob and Kashier keys with an AES-256-GCM master
         // key from Payments:KeyProtection. In Production that must be a real key supplied by the
         // environment — not the dev key shipped in appsettings — or a DB/backup leak exposes
         // charge-creating secrets.
-        if (configuration.GetValue<bool>("Payments:Paymob:Enabled")
+        if ((configuration.GetValue<bool>("Payments:Paymob:Enabled")
+                || configuration.GetValue<bool>("Payments:Kashier:Enabled"))
             && (string.IsNullOrWhiteSpace(configuration["Payments:KeyProtection:ActiveKeyId"])
                 || configuration["Payments:KeyProtection:ActiveKeyId"] == DevMasterKeyId))
-            problems.Add("Payments:Paymob:Enabled is true but Payments:KeyProtection:ActiveKeyId is unset or still 'dev'. Provision a production master key (Payments__KeyProtection__Keys__<id>=<base64 32 bytes>) and point Payments__KeyProtection__ActiveKeyId at it, or tenant payment secrets are recoverable from a database backup.");
+            problems.Add("Payments:Paymob:Enabled or Payments:Kashier:Enabled is true but Payments:KeyProtection:ActiveKeyId is unset or still 'dev'. Provision a production master key (Payments__KeyProtection__Keys__<id>=<base64 32 bytes>) and point Payments__KeyProtection__ActiveKeyId at it, or tenant payment secrets are recoverable from a database backup.");
 
         if (problems.Count > 0)
             throw new InvalidOperationException(

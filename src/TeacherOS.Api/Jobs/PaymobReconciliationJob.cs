@@ -7,7 +7,7 @@ using TeacherOS.Infrastructure.Persistence;
 namespace TeacherOS.Api.Jobs;
 
 /// <summary>
-/// Housekeeping for online-payment intents. Paymob retries the processed callback on any non-200,
+/// Housekeeping for Paymob payment intents. Paymob retries the processed callback on any non-200,
 /// and our webhook is idempotent AND still credits an Expired intent, so a late delivery is always
 /// recovered. This job ages abandoned intents out of "Pending" after a full settlement window and
 /// surfaces the pending backlog for observability.
@@ -31,7 +31,8 @@ public sealed class PaymobReconciliationJob(
         // Cross-tenant housekeeping: query bypasses the tenant filter (recurring job, no principal);
         // it only flips status on rows that are long past any chance of a first-time settlement.
         var stale = await db.PaymentIntents.IgnoreQueryFilters()
-            .Where(i => i.Status == PaymentIntentStatus.Pending && i.CreatedAtUtc < cutoff)
+            .Where(i => i.Provider == PaymentProvider.Paymob
+                && i.Status == PaymentIntentStatus.Pending && i.CreatedAtUtc < cutoff)
             .ToListAsync(ct);
 
         foreach (var intent in stale)
@@ -43,7 +44,7 @@ public sealed class PaymobReconciliationJob(
             await db.SaveChangesAsync(ct);
 
         var pending = await db.PaymentIntents.IgnoreQueryFilters()
-            .CountAsync(i => i.Status == PaymentIntentStatus.Pending, ct);
+            .CountAsync(i => i.Provider == PaymentProvider.Paymob && i.Status == PaymentIntentStatus.Pending, ct);
 
         logger.LogInformation(
             "Paymob reconciliation: expired {Expired} abandoned intents; {Pending} still pending",

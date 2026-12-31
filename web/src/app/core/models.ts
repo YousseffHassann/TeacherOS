@@ -1204,13 +1204,44 @@ export interface PayableContext {
   canPayOnline: boolean;
 }
 
+/** One way to pay: a gateway's hosted page, or a cash code for a kiosk. */
+export type PaymentChannel = 'Paymob' | 'Kashier' | 'Kiosk';
+
+export interface PaymentOption {
+  channel: PaymentChannel;
+  methods: ('Card' | 'Wallet' | 'InstaPay' | 'Meeza' | 'Kiosk')[];
+}
+
+/** A kiosk code the family already holds for the same purchase and has not paid yet. */
+export interface OpenKioskPayment {
+  reference: string;
+  code: string;
+  amount: number;
+  currencyCode: string;
+  expiresAtUtc: string;
+}
+
+export interface PayerPaymentOptions {
+  options: PaymentOption[];
+  openKioskPayment: OpenKioskPayment | null;
+}
+
+/** What the payer picked. The amount is always computed by the server. */
+export interface PaymentChoice {
+  consentAcknowledged: boolean;
+  channel: PaymentChannel;
+  /** Kiosk only: the code is issued against a mobile number. */
+  mobileNumber: string | null;
+}
+
 export interface PaymentInitiation {
   reference: string;
-  checkoutUrl: string;
+  /** Null for a kiosk code: the status page shows it. */
+  checkoutUrl: string | null;
   amount: number;
   currencyCode: string;
   status: string;
-  expiresAtUtc: string;
+  expiresAtUtc: string | null;
 }
 
 export interface PaymentStatusInfo {
@@ -1221,6 +1252,8 @@ export interface PaymentStatusInfo {
   paidAtUtc: string | null;
   /** Set when the payment enrolled the student in one lesson. */
   lessonId?: string | null;
+  kioskCode?: string | null;
+  kioskCodeExpiresAtUtc?: string | null;
 }
 
 /** Payer-facing overview: live status + per-plan breakdown + recorded transactions. */
@@ -1273,6 +1306,38 @@ export interface SavePaymobSettings {
   walletIntegrationId: number | null;
   instaPayIntegrationId: number | null;
   meezaIntegrationId: number | null;
+}
+
+/** Masked view of one environment's Kashier config — never carries a raw key. */
+export interface KashierAccountStatus {
+  environment: PaymobEnvironment;
+  configured: boolean;
+  isEnabled: boolean;
+  merchantId: string | null;
+  secretKeyLast4: string | null;
+  apiKeyLast4: string | null;
+  cardEnabled: boolean;
+  walletEnabled: boolean;
+  kioskEnabled: boolean;
+}
+
+export interface KashierSettings {
+  /** False while Kashier is switched off for the whole platform. */
+  available: boolean;
+  /** The address the center adds to its secret key's allow-list. */
+  serverIpAddress: string | null;
+  accounts: KashierAccountStatus[];
+}
+
+/** Null keys keep the stored ones. */
+export interface SaveKashierSettings {
+  environment: PaymobEnvironment;
+  merchantId: string;
+  secretKey: string | null;
+  apiKey: string | null;
+  cardEnabled: boolean;
+  walletEnabled: boolean;
+  kioskEnabled: boolean;
 }
 
 export interface ParentDashboard {

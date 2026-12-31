@@ -47,8 +47,6 @@ public interface IPaymobConfigService
     Task<PaymobSettingsDto> GetStatusAsync(CancellationToken ct = default);
     Task<PaymobSettingsDto> SaveAsync(SavePaymobSettingsRequest request, CancellationToken ct = default);
     Task ClearAsync(PaymentEnvironment environment, CancellationToken ct = default);
-    /// <summary>Whether the current center has at least one enabled, fully-configured account.</summary>
-    Task<bool> IsConfiguredAsync(CancellationToken ct = default);
 }
 
 public sealed class PaymobConfigService(
@@ -137,16 +135,6 @@ public sealed class PaymobConfigService(
         account.MeezaIntegrationId = null;
         account.IsEnabled = false;
         await unitOfWork.SaveChangesAsync(ct);
-    }
-
-    public async Task<bool> IsConfiguredAsync(CancellationToken ct = default)
-    {
-        if (currentUser.TenantId is null) return false;
-        return await accounts.Query().AnyAsync(a =>
-            a.IsEnabled
-            && a.SecretKeyEncrypted != null
-            && a.HmacSecretEncrypted != null
-            && a.PublicKey != null, ct);
     }
 
     private static PaymobAccountStatusDto ToStatus(PaymobAccount a) => new(
