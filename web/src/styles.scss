@@ -1,7 +1,7 @@
 /* Muthabr design system — token-driven, light & dark, RTL-safe.
    Components style themselves exclusively through these tokens. */
 
-/* Palette: one calm blue for everything interactive, neutral cool-grey surfaces,
+/* Palette: one calm indigo for everything interactive, neutral cool-grey surfaces,
    and the usual green / amber / red for status. Two rules keep it readable:
    - Solid brand fills always pair with --on-brand (white in light, near-black in
      dark) - never white text on a light accent.
@@ -10,16 +10,16 @@
    Every text/background pair below clears WCAG AA (4.5:1) in both themes. */
 :root {
   /* brand */
-  --brand: #2757c7;               /* primary blue - links, buttons, active states */
-  --brand-strong: #1e46a8;        /* hover / pressed */
-  --brand-2: #4a74dc;             /* lighter partner for the few gradients */
-  --brand-soft: rgba(39, 87, 199, 0.10);
-  --brand-ring: rgba(39, 87, 199, 0.28);
+  --brand: #4843c6;               /* primary indigo - links, buttons, active states */
+  --brand-strong: #313395;        /* hover / pressed */
+  --brand-2: #6863df;             /* lighter partner for the few gradients */
+  --brand-soft: rgba(72, 67, 198, 0.10);
+  --brand-ring: rgba(72, 67, 198, 0.28);
   --on-brand: #ffffff;
 
   /* surfaces */
   --bg: #f3f5fa;                  /* page - a whisper of blue, not white */
-  --bg-accent: none;
+  --bg-accent: radial-gradient(ellipse at 10% 0%, #8175ff1c, transparent 55%), radial-gradient(ellipse at 95% 20%, #18bfa914, transparent 52%);
   --card: #ffffff;
   --raised: #f1f4f9;              /* table heads, wells, disabled chips */
   --line: #e3e8f0;
@@ -35,29 +35,29 @@
   --ok: #177a47;      --ok-bg: #e6f5ec;
   --warn: #9a5b00;    --warn-bg: #fdf1dc;
 
-  /* charts (blue + amber: CVD-safe pair, >=3:1 on --card in both themes) */
-  --chart-1: #2757c7;             /* series 1 - brand blue (cash) */
+  /* charts (indigo + amber: CVD-safe pair, >=3:1 on --card in both themes) */
+  --chart-1: #4843c6;             /* series 1 - brand indigo (cash) */
   --chart-2: #b8651a;             /* series 2 - amber (online) */
-  --chart-1-soft: rgba(39, 87, 199, 0.10);
+  --chart-1-soft: rgba(72, 67, 198, 0.10);
   --chart-2-soft: rgba(184, 101, 26, 0.10);
   --chart-grid: #e9edf4;          /* hairline gridline on the white card */
 
   /* sidebar / top bars - same surface family as the page, separated by a line */
   --side-bg: #ffffff;
-  --side-bg-2: #ffffff;
+  --side-bg-2: #eeefff;
   --side-ink: #3d4b60;
   --side-ink-strong: #1a2333;
   --side-ink-faint: #7d8a9e;
-  --side-hover: rgba(39, 87, 199, 0.06);
+  --side-hover: rgba(72, 67, 198, 0.06);
   --side-line: #e3e8f0;
-  --side-accent: #2757c7;
+  --side-accent: #4843c6;
 
   /* elevation & shape */
   --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --surface-shade: rgba(20, 35, 65, 0.22);
-  --shadow-1: 0 2px 3px rgba(20, 30, 60, 0.02), 0 5px 20px rgba(20, 30, 60, 0.035);
+  --shadow-1: 0 2px 3px rgba(20, 30, 60, 0.02), 0 8px 26px rgba(41, 36, 98, 0.065);
   --shadow-2: 0 2px 6px rgba(20, 30, 60, 0.08), 0 12px 28px rgba(20, 30, 60, 0.10);
-  --radius: 18px;
+  --radius: 22px;
   --radius-sm: 11px;
 
   color-scheme: light;
@@ -66,15 +66,15 @@
 :root[data-theme='dark'] {
   --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   --surface-shade: rgba(0, 0, 0, 0.55);
-  --brand: #7ea2ff;               /* lighter blue reads on dark surfaces */
-  --brand-strong: #a3bdff;
-  --brand-2: #9db7ff;
-  --brand-soft: rgba(126, 162, 255, 0.14);
-  --brand-ring: rgba(126, 162, 255, 0.35);
-  --on-brand: #0b1630;            /* dark text on the light-blue fill */
+  --brand: #9d97ff;               /* lighter indigo reads on dark surfaces */
+  --brand-strong: #bfbbff;
+  --brand-2: #b3aeff;
+  --brand-soft: rgba(157, 151, 255, 0.14);
+  --brand-ring: rgba(157, 151, 255, 0.35);
+  --on-brand: #14113a;            /* dark text on the light-indigo fill */
 
   --bg: #0f1420;
-  --bg-accent: none;
+  --bg-accent: radial-gradient(ellipse at 10% 0%, #8175ff1c, transparent 55%), radial-gradient(ellipse at 95% 20%, #18bfa914, transparent 52%);
   --card: #171d2b;
   --raised: #1f2637;
   --line: #283044;
@@ -88,20 +88,20 @@
   --ok: #5ccb8a;      --ok-bg: rgba(92, 203, 138, 0.16);
   --warn: #f0b64a;    --warn-bg: rgba(240, 182, 74, 0.16);
 
-  --chart-1: #7ea2ff;
+  --chart-1: #9d97ff;
   --chart-2: #f0a04b;
-  --chart-1-soft: rgba(126, 162, 255, 0.14);
+  --chart-1-soft: rgba(157, 151, 255, 0.14);
   --chart-2-soft: rgba(240, 160, 75, 0.14);
   --chart-grid: #232b3c;
 
   --side-bg: #0b101a;
-  --side-bg-2: #0b101a;
+  --side-bg-2: #14152b;
   --side-ink: #b4bdd0;
   --side-ink-strong: #f2f5fa;
   --side-ink-faint: #7a8599;
   --side-hover: rgba(255, 255, 255, 0.06);
   --side-line: rgba(255, 255, 255, 0.09);
-  --side-accent: #7ea2ff;
+  --side-accent: #9d97ff;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.30);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.40), 0 14px 32px rgba(0, 0, 0, 0.45);

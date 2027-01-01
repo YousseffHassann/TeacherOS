@@ -1,3 +1,4 @@
+import { StarMap } from '../gamification/star-map';
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -19,7 +20,7 @@ import { MyRematch, RematchApi } from '../core/rematch';
  */
 @Component({
   selector: 'app-portal-home',
-  imports: [RouterLink, TPipe, DecimalPipe, LessonCover, CenterIdentityBadge, LiveNowStrip],
+  imports: [StarMap, RouterLink, TPipe, DecimalPipe, LessonCover, CenterIdentityBadge, LiveNowStrip],
   template: `
     <app-live-now />
     @if (data(); as d) {
@@ -53,6 +54,8 @@ import { MyRematch, RematchApi } from '../core/rematch';
           </a>
         }
       </section>
+
+      @if (xp(); as player) { <app-star-map [xp]="player" [compact]="true" /> }
 
       @if (rematchCta(); as r) {
         <a class="card rematch-cta" routerLink="/portal/rematch">
@@ -95,7 +98,7 @@ import { MyRematch, RematchApi } from '../core/rematch';
         @if (xp(); as x) {
           <a class="card stat arena" routerLink="/portal/arena">
             <div class="stat-value">{{ x.totalXp }} <span class="xp-unit">XP</span></div>
-            <div class="muted">🏟️ {{ 'arena.level' | t }} {{ x.level }}@if (x.groupRanks[0]; as r) { · #{{ r.rank }} }</div>
+            <div class="muted">🏟️ {{ 'arena.level' | t }} {{ x.level }}@if (x.groupRanks[0]; as r) { · <bdi dir="ltr">#{{ r.rank }}</bdi> }</div>
           </a>
         }
         <a class="card stat" routerLink="/portal/lessons">

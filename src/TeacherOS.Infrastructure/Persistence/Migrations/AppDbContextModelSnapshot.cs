@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227051858_AddKashierPayments";
+    public override string LastMigrationId => "20270101220645_XpChallenges";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -685,6 +685,47 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StudentId", "CreatedAtUtc");
 
                 b.ToTable("StudentXpEvents");
+            });
+
+        modelBuilder.Entity("TeacherOS.Domain.Arena.XpChallenge", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTime?>("ClosedAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("datetime2");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Reward")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("nvarchar(80)");
+
+                b.Property<DateTime>("StartsAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<int>("Target")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GroupId");
+
+                b.HasIndex("TenantId", "GroupId", "StartsAtUtc");
+
+                b.ToTable("XpChallenges");
             });
 
         modelBuilder.Entity("TeacherOS.Domain.Assessments.AnswerPhoto", b =>
@@ -4449,6 +4490,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Student");
+            });
+
+        modelBuilder.Entity("TeacherOS.Domain.Arena.XpChallenge", b =>
+            {
+                b.HasOne("TeacherOS.Domain.Academics.Group", "Group")
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Group");
             });
 
         modelBuilder.Entity("TeacherOS.Domain.Assessments.AnswerPhoto", b =>

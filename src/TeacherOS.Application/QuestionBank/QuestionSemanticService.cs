@@ -50,6 +50,11 @@ public sealed class QuestionSemanticService(
             .ToListAsync(ct);
         var existingVectors = existing.Select(e => (e.Id, Vector: Unpack(e.Embedding!))).ToList();
 
+        // Offline vectors only count shared words, so "5 + 3" and "5 - 3", or two long statements one
+        // word apart, look identical. Dropping a question on that evidence would lose it silently:
+        // without real embeddings, only the same text is a duplicate.
+        if (embeddingProvider.IsOffline) return await ScreenByTextAsync(input, embeddings, subjectId, documentUploadId, ct);
+
         var acceptedVectors = new List<float[]>();
         var results = new List<ScreenedQuestion>(input.Count);
         for (var i = 0; i < input.Count; i++)
@@ -75,6 +80,30 @@ public sealed class QuestionSemanticService(
         }
         return results;
     }
+
+    private async Task<IReadOnlyList<ScreenedQuestion>> ScreenByTextAsync(
+        IReadOnlyList<ExtractedQuestionDto> input, IReadOnlyList<EmbeddingResult> embeddings,
+        Guid subjectId, Guid documentUploadId, CancellationToken ct)
+    {
+        var existing = await questions.Query()
+            .Where(q => q.SubjectId == subjectId && q.DocumentUploadId != documentUploadId)
+            .Select(q => new { q.Id, q.QuestionText, Choices = q.Choices.OrderBy(c => c.DisplayOrder).Select(c => c.ChoiceText).ToList() })
+            .ToListAsync(ct);
+        var seen = new Dictionary<string, Guid?>();
+        foreach (var q in existing) seen.TryAdd(TextKey(q.QuestionText, q.Choices), q.Id);
+
+        return input.Select((question, i) =>
+        {
+            var key = TextKey(question.QuestionText, question.Choices.Select(c => c.Text));
+            var isDuplicate = seen.TryGetValue(key, out var duplicateOf);
+            if (!isDuplicate) seen[key] = null;
+            return new ScreenedQuestion(question, embeddings[i].Vector, embeddings[i].Model, isDuplicate, duplicateOf);
+        }).ToList();
+    }
+
+    private static string TextKey(string question, IEnumerable<string> choices) =>
+        string.Join('|', choices.Prepend(question)
+            .Select(t => string.Join(' ', t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant()));
 
     public async Task<PagedResult<QuestionSummaryDto>> SemanticSearchAsync(string query, Guid? subjectId, int topK, CancellationToken ct = default)
     {

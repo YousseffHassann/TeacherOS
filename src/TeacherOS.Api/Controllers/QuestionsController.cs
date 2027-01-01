@@ -48,6 +48,12 @@ public sealed class QuestionsController(
         return NoContent();
     }
 
+    /// <summary>Sets the correct answer of a question, e.g. one extracted from a paper with no key.</summary>
+    [HttpPut("{questionId:guid}/answer")]
+    public async Task<ActionResult<QuestionDetailDto>> SetAnswer(
+        Guid questionId, SetQuestionAnswerRequest request, CancellationToken ct) =>
+        Ok(await questionBank.SetAnswerAsync(questionId, request, ct));
+
     // --- Question figures (images) ---
 
     /// <summary>Attaches a figure image to a question (multipart: file + optional caption).</summary>

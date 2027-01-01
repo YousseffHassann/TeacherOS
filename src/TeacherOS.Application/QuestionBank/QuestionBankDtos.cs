@@ -31,7 +31,14 @@ public sealed record ExtractedQuestionDto(
 /// <summary>The outcome of running extraction over one document's text.</summary>
 public sealed record QuestionExtractionResult(
     IReadOnlyList<ExtractedQuestionDto> Questions,
-    string ModelName);
+    string ModelName)
+{
+    /// <summary>The whole document was read by layout, with no AI involved.</summary>
+    public bool UsedBuiltInReader { get; init; }
+
+    /// <summary>How many sections the AI failed on, read by layout instead.</summary>
+    public int SectionsWithoutAi { get; init; }
+}
 
 /// <summary>An extracted question paired with its embedding and the duplicate-screening verdict.</summary>
 public sealed record ScreenedQuestion(
@@ -74,6 +81,10 @@ public sealed record CreateQuestionRequest(
     string? TopicName,
     IReadOnlyList<string>? Tags,
     IReadOnlyList<CreateQuestionChoiceDto>? Choices);
+
+/// <summary>Sets a question's answer during review: the correct option(s) for multiple choice,
+/// "true"/"false" for true/false, the expected answer for everything else.</summary>
+public sealed record SetQuestionAnswerRequest(IReadOnlyList<Guid>? ChoiceIds, string? CorrectAnswer);
 
 // --- Bank query / review DTOs ---
 

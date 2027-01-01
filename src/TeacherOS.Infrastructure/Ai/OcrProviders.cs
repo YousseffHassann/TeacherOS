@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using TeacherOS.Application.Ai;
+using TeacherOS.Application.Common;
 
 namespace TeacherOS.Infrastructure.Ai;
 
@@ -144,13 +145,12 @@ public sealed class LlmVisionOcrProvider(IOptions<AiOptions> options) : IOcrProv
     }
 }
 
-/// <summary>Deterministic offline OCR for dev/CI/no-key: returns placeholder text so the
-/// image/PDF path runs end-to-end without a network.</summary>
-public sealed class StubOcrProvider : IOcrProvider
+/// <summary>Used when no vision-capable AI is configured: says plainly that scans can't be read,
+/// instead of filling the bank or the knowledge base with placeholder text.</summary>
+public sealed class UnavailableOcrProvider : IOcrProvider
 {
     public Task<string> ExtractTextAsync(byte[] content, string mediaType, CancellationToken ct = default) =>
-        Task.FromResult(
-            "[SAMPLE OCR — configure an Anthropic/OpenAI/Gemini API key for real transcription]\n" +
-            "1. What is polymorphism?\n2. True or false: a subclass can override a virtual method.\n" +
-            "3. Define encapsulation.");
+        throw new ConflictException(ValidationMessages.L(
+            "This file is a photo or a scan, and reading those needs an AI key. Upload the Word file or a PDF whose text you can select instead; those are read for free.",
+            "هذا الملف صورة أو نسخة ممسوحة ضوئيًا، وقراءتها تحتاج إلى مفتاح ذكاء اصطناعي. ارفع ملف Word أو ملف PDF يمكن تحديد نصه، فقراءتهما مجانية."));
 }
