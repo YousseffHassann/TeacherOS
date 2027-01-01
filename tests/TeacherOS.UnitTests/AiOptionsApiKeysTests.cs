@@ -91,6 +91,22 @@ public class AiOptionsApiKeysTests
     }
 
     [Fact]
+    public void ResolveProvider_NamedWithoutAKey_IsNotConfigured()
+    {
+        // The shipped appsettings.json names Gemini with an empty key. That must mean "no AI", so
+        // the free reader runs, not "send the document to Google and fail".
+        var shipped = new AiOptions { Provider = "Gemini", ApiKey = "", ApiKeys = [] };
+        if (shipped.ResolveApiKey() is null) // a developer machine may have a key in its environment
+            Assert.Equal("stub", shipped.ResolveProvider());
+
+        Assert.Equal("gemini", new AiOptions { Provider = "Gemini", ApiKey = "AIza-key" }.ResolveProvider());
+        // A local OpenAI-compatible server needs no key.
+        Assert.Equal("openai", new AiOptions { Provider = "OpenAI", BaseUrl = "http://localhost:11434/v1" }.ResolveProvider());
+        // An explicit opt-out wins over any key.
+        Assert.Equal("stub", new AiOptions { Provider = "Offline", ApiKey = "AIza-key" }.ResolveProvider());
+    }
+
+    [Fact]
     public void ResolveProvider_InfersProviderFromApiKeysEntry()
     {
         var gemini = new AiOptions { ApiKeys = ["AIza-something"] };

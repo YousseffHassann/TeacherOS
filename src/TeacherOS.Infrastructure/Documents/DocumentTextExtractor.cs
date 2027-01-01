@@ -1,12 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Wordprocessing;
 using TeacherOS.Application.Abstractions;
 using TeacherOS.Application.Ai;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
-using A = DocumentFormat.OpenXml.Drawing;
 using DocumentType = TeacherOS.Domain.QuestionBank.DocumentType;
 
 namespace TeacherOS.Infrastructure.Documents;
@@ -53,7 +50,8 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
                     return await reader.ReadToEndAsync(ct);
 
             case DocumentType.Docx:
-                return ExtractDocx(await BufferAsync(content, ct));
+                using (var buffer = await BufferAsync(content, ct))
+                    return ReadDocx(buffer, forQuestions: false).Text;
 
             case DocumentType.Pdf:
             {
@@ -82,7 +80,7 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
         {
             case DocumentType.Docx:
                 using (var buffer = await BufferAsync(content, ct))
-                    return ExtractDocxWithImages(buffer);
+                    return ReadDocx(buffer, forQuestions: true);
 
             case DocumentType.Pdf:
             {
@@ -147,61 +145,147 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
     private static bool IsLtrToken(string text) =>
         !text.Any(IsArabic) && text.Any(c => char.IsLetterOrDigit(c));
 
+    /// <summary>Where a word sits on its line. Underscores are drawn below the baseline, so a
+    /// fill-in blank ("____") is measured from the baseline or it would fall onto its own line.</summary>
+    private static (double Bottom, double Top) VerticalExtent(Word word)
+    {
+        if (word.Letters.Count == 0 || word.Text.Any(c => c != '_')) return (word.BoundingBox.Bottom, word.BoundingBox.Top);
+        var letter = word.Letters[0];
+        return (letter.StartBaseLine.Y, letter.StartBaseLine.Y + Math.Max(1, letter.PointSize * 0.5));
+    }
+
+    /// <summary>Vowel marks some PDFs place as separate glyphs; as stand-alone words they only
+    /// break the text around them.</summary>
+    private static bool IsLooseDiacritic(string text) =>
+        text.Length > 0 && text.All(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark);
+
+    private static bool HasLatin(string text) => text.Any(char.IsAsciiLetter);
+
+    private static bool IsLatinWord(string? text) => text is not null && HasLatin(text) && !text.Any(IsArabic);
+
     /// <summary>A word's text with its glyph order reversed back into logical reading order. A
     /// no-op for non-RTL/symbol tokens (reversing one or zero letters changes nothing).</summary>
-    private static string LogicalText(Word word) => string.Concat(word.Letters.AsEnumerable().Reverse().Select(l => l.Value));
+    private static string LogicalText(Word word) =>
+        ToBaseLetters(string.Concat(word.Letters.AsEnumerable().Reverse().Select(l => l.Value)));
+
+    /// <summary>Some PDF producers (Chrome among them) store the shaped glyph of each Arabic letter
+    /// (ﻓ, ﻲ) instead of the letter itself. It looks the same but never matches a search, a
+    /// duplicate check, or an option label, so it is mapped back to the plain letter.</summary>
+    private static string ToBaseLetters(string text)
+    {
+        if (!text.Any(IsPresentationForm)) return text;
+        var builder = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            var letters = IsPresentationForm(c) ? c.ToString().Normalize(NormalizationForm.FormKC) : c.ToString();
+            foreach (var letter in letters)
+                if (letter != ' ') // isolated diacritics decompose to space + mark
+                    builder.Append(letter switch { 'ی' => 'ي', 'ھ' or 'ہ' => 'ه', 'ک' => 'ك', _ => letter });
+        }
+        return builder.ToString();
+    }
+
+    private static bool IsPresentationForm(char c) => c is (>= '\uFB50' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFC');
+
+    /// <summary>In right-to-left text some producers store the bracket as drawn, so "(س)" reads back
+    /// as ")س(". When a line's brackets only balance once swapped, swap them.</summary>
+    private static void UnmirrorBrackets(List<OrderedWord> line)
+    {
+        const string open = "([{", close = ")]}";
+        int depth = 0, mirroredDepth = 0;
+        bool broken = false, mirroredBroken = false;
+        foreach (var c in line.SelectMany(w => w.DisplayText))
+        {
+            var step = open.Contains(c) ? 1 : close.Contains(c) ? -1 : 0;
+            depth += step;
+            mirroredDepth -= step;
+            broken |= depth < 0;
+            mirroredBroken |= mirroredDepth < 0;
+        }
+        if (!(broken || depth != 0) || mirroredBroken || mirroredDepth != 0) return;
+
+        for (var i = 0; i < line.Count; i++)
+            line[i] = line[i] with
+            {
+                DisplayText = string.Concat(line[i].DisplayText.Select(c =>
+                    open.IndexOf(c) is >= 0 and var o ? close[o] : close.IndexOf(c) is >= 0 and var k ? open[k] : c)),
+            };
+    }
 
     /// <summary>Groups a page's words into visual lines (by vertical bounding-box overlap, top to
     /// bottom) and, within each line, reorders them into logical reading order: runs of LTR
     /// tokens (digits/Latin) keep their left-to-right order and position; runs of RTL tokens have
-    /// both their word order and each word's own glyph order reversed. This is a pragmatic
+    /// both their word order and each word's own glyph order reversed. Latin lines, and mixed
+    /// lines on a mainly Latin page, read left to right instead, symbols included. This is a pragmatic
     /// approximation of the Unicode Bidi Algorithm sufficient for exam documents — it does not
     /// handle nested embedding levels within a single mixed-script word.</summary>
     private static List<List<OrderedWord>> BuildLogicalLines(IReadOnlyList<Word> words)
     {
         var visualLines = new List<List<Word>>();
         double lineTop = 0, lineBottom = 0;
-        foreach (var w in words.OrderByDescending(w => w.BoundingBox.Top))
+        foreach (var (w, bottom, top) in words
+                     .Where(w => !IsLooseDiacritic(w.Text))
+                     .Select(w => { var (b, t) = VerticalExtent(w); return (Word: w, Bottom: b, Top: t); })
+                     .OrderByDescending(w => w.Top))
         {
-            if (visualLines.Count > 0 && w.BoundingBox.Bottom < lineTop && w.BoundingBox.Top > lineBottom)
+            if (visualLines.Count > 0 && bottom < lineTop && top > lineBottom)
             {
                 visualLines[^1].Add(w);
-                lineTop = Math.Max(lineTop, w.BoundingBox.Top);
-                lineBottom = Math.Min(lineBottom, w.BoundingBox.Bottom);
+                lineTop = Math.Max(lineTop, top);
+                lineBottom = Math.Min(lineBottom, bottom);
             }
             else
             {
                 visualLines.Add([w]);
-                lineTop = w.BoundingBox.Top;
-                lineBottom = w.BoundingBox.Bottom;
+                lineTop = top;
+                lineBottom = bottom;
             }
         }
+
+        var pageIsRtl = words.Sum(w => w.Text.Count(IsArabic)) > words.Sum(w => w.Text.Count(char.IsAsciiLetter));
 
         var result = new List<List<OrderedWord>>();
         foreach (var line in visualLines)
         {
             line.Sort((a, b) => a.BoundingBox.Left.CompareTo(b.BoundingBox.Left));
 
-            var runs = new List<(bool IsLtr, List<Word> Words)>();
-            foreach (var word in line)
+            var hasLatin = line.Any(w => HasLatin(w.Text));
+            var isRtl = line.Any(w => w.Text.Any(IsArabic)) ? pageIsRtl || !hasLatin : pageIsRtl && !hasLatin;
+
+            // Direction of each word. A symbol has none of its own: it follows its neighbours when
+            // they agree ("mass x acceleration = force"), else the line.
+            var directions = line.Select(w => IsLtrToken(w.Text)).ToList();
+            for (var i = 0; i < line.Count; i++)
             {
-                var isLtr = IsLtrToken(word.Text);
-                if (runs.Count > 0 && runs[^1].IsLtr == isLtr) runs[^1].Words.Add(word);
-                else runs.Add((isLtr, [word]));
+                if (directions[i] || line[i].Text.Any(IsArabic)) continue;
+                var before = line.Take(i).LastOrDefault(w => w.Text.Any(char.IsLetterOrDigit))?.Text;
+                var after = line.Skip(i + 1).FirstOrDefault(w => w.Text.Any(char.IsLetterOrDigit))?.Text;
+                directions[i] = isRtl
+                    ? IsLatinWord(before) && IsLatinWord(after)
+                    : !(before?.Any(IsArabic) == true && after?.Any(IsArabic) == true);
             }
 
-            // The line's base direction is RTL: runs are read right-to-left, i.e. in the reverse
-            // of their left-to-right layout order.
-            var ordered = new List<OrderedWord>();
-            for (var i = runs.Count - 1; i >= 0; i--)
+            var runs = new List<(bool IsLtr, List<Word> Words)>();
+            for (var i = 0; i < line.Count; i++)
             {
-                var (isLtr, runWords) = runs[i];
+                var isLtr = directions[i];
+                if (runs.Count > 0 && runs[^1].IsLtr == isLtr) runs[^1].Words.Add(line[i]);
+                else runs.Add((isLtr, [line[i]]));
+            }
+
+            // Runs follow the line's own direction: right-to-left lines read them in the reverse
+            // of their left-to-right layout order.
+            if (isRtl) runs.Reverse();
+            var ordered = new List<OrderedWord>();
+            foreach (var (isLtr, runWords) in runs)
+            {
                 if (isLtr)
                     foreach (var w in runWords) ordered.Add(new OrderedWord(w, w.Text, false));
                 else
                     for (var j = runWords.Count - 1; j >= 0; j--)
                         ordered.Add(new OrderedWord(runWords[j], LogicalText(runWords[j]), false));
             }
+            if (isRtl) UnmirrorBrackets(ordered);
             if (ordered.Count > 0) ordered[0] = ordered[0] with { StartsNewLine = true };
             result.Add(ordered);
         }
@@ -365,95 +449,8 @@ public sealed class DocumentTextExtractor(IOcrProvider ocr) : IDocumentTextExtra
         _ => "application/octet-stream",
     };
 
-    private static string ExtractDocx(Stream seekable)
-    {
-        using var doc = WordprocessingDocument.Open(seekable, isEditable: false);
-        var body = doc.MainDocumentPart?.Document?.Body;
-        if (body is null) return string.Empty;
-
-        // Paragraph-per-line preserves question boundaries far better than Body.InnerText,
-        // which concatenates every run with no separators.
-        var lines = body.Descendants<Paragraph>().Select(p => p.InnerText);
-        return string.Join("\n", lines).Trim();
-    }
-
-    private static DocumentExtractionResult ExtractDocxWithImages(Stream seekable)
-    {
-        using var doc = WordprocessingDocument.Open(seekable, isEditable: false);
-        var main = doc.MainDocumentPart;
-        var body = main?.Document?.Body;
-        if (main is null || body is null) return new DocumentExtractionResult(string.Empty, []);
-
-        var images = new List<ExtractedDocumentImage>();
-        var markersByHash = new Dictionary<string, int>();
-        var lines = new List<string>();
-        foreach (var paragraph in body.Descendants<Paragraph>())
-        {
-            var line = new StringBuilder(paragraph.InnerText);
-            // Each a:blip in the paragraph's drawings references an image part by
-            // relationship id — resolve it and mark the figure at this paragraph.
-            foreach (var blip in paragraph.Descendants<A.Blip>())
-            {
-                if (blip.Embed?.Value is not { Length: > 0 } relationshipId) continue;
-
-                OpenXmlPart part;
-                try { part = main.GetPartById(relationshipId); }
-                catch (ArgumentOutOfRangeException) { continue; } // dangling relationship id
-                if (part is not ImagePart imagePart) continue;
-
-                var extension = DocxImageExtension(imagePart.ContentType);
-                if (extension is null) continue;
-
-                byte[]? content;
-                using (var partStream = imagePart.GetStream(FileMode.Open, FileAccess.Read))
-                    content = ReadUpTo(partStream, MaxImageBytes);
-                // Null means over the cap: the bounded read aborts the zip-entry decompression
-                // early instead of inflating an arbitrarily large part into memory first.
-                if (content is null || content.Length < MinImageBytes) continue;
-
-                // No page/bounds information in DOCX — dedup by content hash only: the same
-                // picture used twice yields one stored image referenced by one marker number.
-                var hash = Convert.ToHexString(SHA256.HashData(content));
-                if (!markersByHash.TryGetValue(hash, out var marker))
-                {
-                    if (images.Count >= MaxImagesPerDocument) continue;
-                    marker = images.Count + 1;
-                    markersByHash[hash] = marker;
-                    images.Add(new ExtractedDocumentImage(marker, content, extension));
-                }
-                AppendToken(line, $"[IMAGE:{marker}]");
-            }
-            lines.Add(line.ToString());
-        }
-
-        return new DocumentExtractionResult(string.Join("\n", lines).Trim(), images);
-    }
-
-    /// <summary>Trusted extension for a DOCX image part's declared content type; formats a
-    /// browser can't render natively (emf/wmf/tiff…) return null and are skipped.</summary>
-    private static string? DocxImageExtension(string contentType) => contentType.ToLowerInvariant() switch
-    {
-        "image/png" => ".png",
-        "image/jpeg" => ".jpg",
-        "image/gif" => ".gif",
-        "image/webp" => ".webp",
-        _ => null,
-    };
-
-    /// <summary>Reads a stream to the end, or returns null as soon as it exceeds
-    /// <paramref name="maxBytes"/> — without ever buffering more than the cap.</summary>
-    private static byte[]? ReadUpTo(Stream stream, int maxBytes)
-    {
-        var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        int read;
-        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
-        {
-            if (buffer.Length + read > maxBytes) return null;
-            buffer.Write(chunk, 0, read);
-        }
-        return buffer.ToArray();
-    }
+    private static DocumentExtractionResult ReadDocx(Stream seekable, bool forQuestions) =>
+        DocxTextReader.Read(seekable, forQuestions, MinImageBytes, MaxImageBytes, MaxImagesPerDocument);
 
     private static void AppendToken(StringBuilder line, string token)
     {

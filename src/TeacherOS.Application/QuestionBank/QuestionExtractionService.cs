@@ -17,6 +17,8 @@ public interface IQuestionExtractionService
 /// Turns plain document text into structured questions by prompting the LLM for strict JSON.
 /// This is the "QuestionExtractionAgent" of the pipeline; it owns only extraction — the
 /// classification, embedding, and persistence stages are separate services.
+/// Without an AI provider, and for any section the AI fails on, <see cref="RuleBasedQuestionParser"/>
+/// reads the questions from the document's layout instead.
 /// </summary>
 public sealed class QuestionExtractionService(IAiCompletionProvider completionProvider) : IQuestionExtractionService
 {
@@ -26,6 +28,9 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
     // response (and free tiers cap output hard, truncating into invalid JSON). So the
     // document is split into modest chunks that each yield a parseable batch, then merged.
     private const int MaxChunkChars = 1200;
+
+    // An answer-key entry can carry a long worked explanation; the start is enough to use it.
+    private const int MaxHintChars = 400;
 
     // Hard ceiling on chunks (≈ one LLM call each) per document. Without it a very large
     // upload fans out into hundreds of calls that can drain an entire daily token budget in
@@ -68,6 +73,11 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
         figure/diagram appeared in the source. When a figure belongs to a question, list its
         number(s) in that question's "imageMarkers" array; do NOT copy the marker text into the
         question or choice text. Use "imageMarkers": [] for questions with no figure.
+        Write every field in the language of the document; never translate.
+        A ✓ or * beside an option means the document marks it as correct; do not copy the mark.
+        The text may end with an "Answer key:" list of question numbers and answers. Use it to set
+        the correct option, "correctAnswer", and "explanation"; its lines are not questions.
+        A section title such as "Choose the correct answer" is not a question by itself.
         """;
 
     public async Task<QuestionExtractionResult> ExtractFromTextAsync(string documentText, CancellationToken ct = default)
@@ -77,7 +87,13 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 "The document had no readable text to extract questions from.",
                 "لا يوجد نص قابل للقراءة في المستند لاستخراج الأسئلة منه."));
 
-        var chunks = ChunkText(documentText, MaxChunkChars);
+        if (completionProvider.IsOffline)
+            return new QuestionExtractionResult(RuleBasedQuestionParser.Parse(documentText), RuleBasedQuestionParser.ModelName)
+            {
+                UsedBuiltInReader = true,
+            };
+
+        var chunks = BuildChunks(documentText);
         if (chunks.Count > MaxChunksPerDocument)
             throw new ConflictException(ValidationMessages.L(
                 $"This document is too large to process in one go (about {chunks.Count} sections). Please split it into smaller files and upload them separately.",
@@ -86,8 +102,17 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
         var all = new List<ExtractedQuestionDto>();
         string? modelName = null;
         var failures = 0;
+        AiQuotaExceededException? quota = null;
         foreach (var chunk in chunks)
         {
+            // The daily budget is spent: every further call would fail too, so stop calling.
+            if (quota is not null)
+            {
+                failures++;
+                all.AddRange(RuleBasedQuestionParser.Parse(chunk));
+                continue;
+            }
+
             var prompt = new AiPrompt(AiPromptKind.QuestionExtractionJson, SystemPrompt, chunk, MaxTokens);
             try
             {
@@ -95,23 +120,65 @@ public sealed class QuestionExtractionService(IAiCompletionProvider completionPr
                 modelName ??= completion.ModelName;
                 all.AddRange(ParseExtractionJson(completion.Text));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not AiQuotaExceededException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // One unparseable/failed chunk must not lose the rest of a large document.
-                // A quota exception is deliberately NOT caught here: the daily budget is spent,
-                // so every remaining chunk would fail too — let it propagate and stop the loop.
+                // One failed chunk must not lose its questions, nor the rest of a large document:
+                // read it by layout instead.
+                quota = ex as AiQuotaExceededException;
                 failures++;
+                all.AddRange(RuleBasedQuestionParser.Parse(chunk));
             }
         }
 
-        // Every chunk failed and nothing came back — surface the error rather than an
+        // Something failed and nothing came back — surface the error rather than an
         // empty bank; a partial success (some chunks parsed) is kept and returned.
+        if (all.Count == 0 && quota is not null) throw quota;
         if (all.Count == 0 && failures > 0)
             throw new ConflictException(ValidationMessages.L(
                 "The AI response was not valid question JSON. Try again.",
                 "استجابة الذكاء الاصطناعي لم تكن بصيغة أسئلة صالحة. حاول مرة أخرى."));
 
-        return new QuestionExtractionResult(all, modelName ?? "unknown");
+        return new QuestionExtractionResult(all, modelName ?? RuleBasedQuestionParser.ModelName)
+        {
+            UsedBuiltInReader = modelName is null && failures > 0,
+            SectionsWithoutAi = failures,
+        };
+    }
+
+    /// <summary>Cuts the document where questions begin, so no question is separated from its
+    /// options, and sends each question's answer-key entry along with it (the key itself usually
+    /// sits pages away, at the end).</summary>
+    public static IReadOnlyList<string> BuildChunks(string documentText)
+    {
+        var (blocks, key) = RuleBasedQuestionParser.Segment(documentText);
+        var perNumber = blocks.Where(b => b.Number is not null).GroupBy(b => b.Number!.Value).ToDictionary(g => g.Key, g => g.Count());
+
+        var chunks = new List<string>();
+        var text = new System.Text.StringBuilder();
+        var answers = new System.Text.StringBuilder();
+        foreach (var block in blocks)
+        {
+            if (text.Length > 0 && text.Length + block.Text.Length > MaxChunkChars) Flush();
+            text.Append(block.Text);
+            if (block.Number is { } number
+                && RuleBasedQuestionParser.FindAnswer(key, perNumber[number], block.Section, number) is { } answer)
+                answers.Append('\n').Append(number).Append(") ").Append(answer.Length > MaxHintChars ? answer[..MaxHintChars] : answer);
+        }
+        Flush();
+        if (chunks.Count <= MaxChunksPerDocument) return chunks;
+
+        // Whole questions pack less tightly. Near the cap, go back to filling every chunk rather
+        // than reject a document that fits.
+        return ChunkText(string.Concat(blocks.Select(b => b.Text)), MaxChunkChars);
+
+        void Flush()
+        {
+            var hints = answers.Length > 0 ? "\n\nAnswer key:" + answers : string.Empty;
+            foreach (var piece in ChunkText(text.ToString().Trim(), MaxChunkChars))
+                if (piece.Length > 0) chunks.Add(piece + hints);
+            text.Clear();
+            answers.Clear();
+        }
     }
 
     /// <summary>Splits text into chunks no larger than <paramref name="maxChars"/>, breaking
