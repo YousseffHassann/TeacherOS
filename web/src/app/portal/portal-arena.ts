@@ -1,3 +1,4 @@
+import { StarMap } from '../gamification/star-map';
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,7 +15,7 @@ import { I18n, TPipe } from '../core/i18n';
  */
 @Component({
   selector: 'app-portal-arena',
-  imports: [RouterLink, FormsModule, DatePipe, TPipe],
+  imports: [StarMap, RouterLink, FormsModule, DatePipe, TPipe],
   template: `
     <h1>🏟️ {{ 'arena.title' | t }}</h1>
 
@@ -36,13 +37,14 @@ import { I18n, TPipe } from '../core/i18n';
     </div>
 
     @if (xp(); as x) {
+      <app-star-map [xp]="x" />
       <div class="card league">
         <div class="level-row">
           <div class="level-badge">{{ x.level }}</div>
           <div class="level-info">
             <div class="level-name">{{ 'arena.level' | t }} {{ x.level }} · {{ levelName(x.level) | t }}</div>
             <div class="progress"><div class="fill" [style.width.%]="progress(x)"></div></div>
-            <div class="muted small">{{ x.totalXp }} XP · {{ x.nextLevelXp - x.totalXp }} {{ 'arena.toNextLevel' | t }}</div>
+            <div class="muted small"><bdi dir="ltr">{{ x.totalXp }} XP</bdi> · <bdi>{{ x.nextLevelXp - x.totalXp }} {{ 'arena.toNextLevel' | t }}</bdi></div>
           </div>
         </div>
 
@@ -85,9 +87,9 @@ import { I18n, TPipe } from '../core/i18n';
                 <span class="h-rank">{{ h.rank <= 3 ? ['🥇','🥈','🥉'][h.rank - 1] : '#' + h.rank }}</span>
                 <span class="h-main">
                   <span class="h-title">{{ h.title }}</span>
-                  <span class="muted small">{{ h.finishedAtUtc | date: 'mediumDate' }} · {{ h.correctCount }}/{{ h.questionCount }} · #{{ h.rank }} {{ 'common.of' | t }} {{ h.players }}</span>
+                  <span class="muted small"><bdi dir="ltr">{{ h.finishedAtUtc | date: 'mediumDate' }}</bdi> · <bdi dir="ltr">{{ h.correctCount }}/{{ h.questionCount }}</bdi> · <bdi dir="ltr">#{{ h.rank }}</bdi> {{ 'common.of' | t }} {{ h.players }}</span>
                 </span>
-                <span class="h-xp">+{{ h.xpAwarded }} XP</span>
+                <span class="h-xp" dir="ltr">+{{ h.xpAwarded }} XP</span>
               </li>
             }
           </ul>

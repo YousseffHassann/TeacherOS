@@ -1,0 +1,146 @@
+@use './starfield' as *;
+
+:host {
+  display: block;
+  margin-bottom: 1rem;
+}
+section {
+  @include starfield;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 1.5rem;
+  min-height: 232px;
+  padding: clamp(1.1rem, 3vw, 2rem);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+}
+:host-context(html[dir='rtl']) section {
+  background: radial-gradient(ellipse at 20% 20%, #48348e, transparent 65%), #131936;
+}
+h1 {
+  font-size: clamp(1.4rem, 3vw, 2.1rem);
+  line-height: 1.35;
+}
+.intro p {
+  margin: 0 0 1.1rem;
+  color: #d8dbff;
+}
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: #313395;
+  font-weight: 600;
+}
+a:hover {
+  background: #e6e5ff;
+}
+a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+ul {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One shared orbit behind every planet. */
+ul::before {
+  content: '';
+  position: absolute;
+  inset: 56px 0 auto;
+  border-top: 1px solid #ffffff2e;
+}
+li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+.orbit {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 112px;
+}
+i {
+  width: var(--size);
+  height: var(--size);
+  max-width: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #ffffff8c, transparent 42%), var(--planet);
+  box-shadow:
+    inset calc(var(--size) / -7) calc(var(--size) / -9) 0 #17163547,
+    0 0 22px color-mix(in srgb, var(--planet) 35%, transparent);
+}
+i.empty {
+  border: 2px dashed var(--planet);
+  background: #131936;
+  box-shadow: none;
+}
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: #d8dbff;
+}
+strong {
+  font-size: 1.15rem;
+  line-height: 1.4;
+}
+.hint {
+  margin: 0.6rem 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #d8dbff;
+}
+/* Holds the planets' place while they load, so the page below does not jump. */
+.loading {
+  min-height: 190px;
+}
+.none {
+  justify-self: center;
+  max-width: 34ch;
+  text-align: center;
+}
+@media (max-width: 1100px) {
+  section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  section {
+    gap: 0.75rem;
+  }
+  /* Three fit with readable names; the enrollment chart lists the rest. */
+  li:nth-child(n + 4) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  i {
+    animation: planet-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+}
+@keyframes planet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}

@@ -18,7 +18,7 @@ import { ApiProblem, CenterBranding } from '../../core/models';
 import { ThemeService } from '../../core/theme';
 import { LessonCover } from '../lessons/lesson-cover';
 
-const DEFAULT_ACCENT = '#2757c7';
+const DEFAULT_ACCENT = '#4843c6';
 
 /**
  * Portal identity editor: accent colour (picked, typed, or extracted from the logo) and a
