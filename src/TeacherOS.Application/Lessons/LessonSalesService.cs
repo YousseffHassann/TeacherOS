@@ -79,7 +79,7 @@ public sealed class LessonSalesService(
     IRepository<LessonCode> codes,
     IRepository<Student> students,
     IRepository<PaymentTransaction> transactions,
-    IPaymobConfigService paymobConfig,
+    IOnlinePaymentOptions onlinePayments,
     IUnitOfWork unitOfWork,
     IClock clock,
     IValidator<UpdateLessonSaleRequest> updateValidator,
@@ -114,7 +114,7 @@ public sealed class LessonSalesService(
 
         return new LessonSalesDto(
             lesson.Id, lesson.AccessMode, lesson.Price, lesson.AccessDays, "EGP",
-            await paymobConfig.IsConfiguredAsync(ct),
+            await onlinePayments.IsConfiguredAsync(ct),
             buyers.Count(b => b.IsActive), revenue,
             codesTotal, codesRedeemed,
             buyers.Select(b => b with { StudentNameAr = NullIfBlank(b.StudentNameAr) }).ToList(),
@@ -144,6 +144,9 @@ public sealed class LessonSalesService(
         var lesson = await RequireLessonAsync(lessonId, ct);
         var student = await students.GetByIdAsync(request.StudentId, ct)
             ?? throw new NotFoundException(nameof(Student), request.StudentId);
+        // A platform admin sees every center, so the tenant filter alone does not keep them apart.
+        if (student.TenantId != lesson.TenantId)
+            throw new NotFoundException(nameof(Student), request.StudentId);
 
         var now = clock.UtcNow;
         var enrollment = await enrollments.Query()

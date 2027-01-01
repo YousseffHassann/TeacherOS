@@ -94,7 +94,7 @@ public sealed class StudentPortalQueries(
     ICurrentUser currentUser,
     IStudentQrCodeService qrCodes,
     IPaymentService payments,
-    IPaymobConfigService paymobConfig,
+    IOnlinePaymentOptions onlinePayments,
     ILessonGateService lessonGates,
     ILessonEntitlements entitlements,
     ISignedImageUrls imageUrls,
@@ -122,7 +122,7 @@ public sealed class StudentPortalQueries(
         var grades = await gradeService.GetStudentSummaryAsync(student.Id, ct);
         var attendance = await attendanceService.GetStudentSummaryAsync(student.Id, ct);
         var status = await payments.GetStudentStatusAsync(student.Id, ct);
-        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
+        var canPayOnline = await onlinePayments.IsConfiguredAsync(ct);
         var now = clock.UtcNow;
 
         return new StudentDashboardDto(

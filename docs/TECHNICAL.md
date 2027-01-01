@@ -429,6 +429,7 @@ Environment-variable form uses `__` separators (e.g. `Jwt__SigningKey`).
 | `ConnectionStrings` | `Default` | SQL Server; dev default targets docker-compose |
 | `Jwt` | `Issuer`, `Audience`, `SigningKey` (≥32 chars, validated at start), `AccessTokenMinutes` | Signing key also derives the stream-token key |
 | `PlatformBilling` | `DefaultPricePerStudentEgp`, `TrialDays`, `GraceDays`, `PaymobEnabled`, `PaymobSecretKey/PublicKey/HmacSecret/IntegrationIds/Environment` | Monthly per-center subscription priced per billable student; Paymob* is the platform's own merchant account |
+| `Payments:Kashier` | `Enabled`, `ServerIpAddress` | Lets centers connect their own Kashier account (card, wallet, Basata kiosk). Off by default; see `docs/kashier.md` |
 | `Storage` | `RootPath` | Private content root — never expose statically |
 | `Ai` | `Provider` (Auto/Anthropic/Stub), `ApiKey`, `Model` | `ANTHROPIC_API_KEY` env var also honored |
 | `Smtp` | `Enabled`, `Host`, `Port`, `UseSsl`, `UserName`, `Password`, `FromAddress`, `FromName` | Email channel, off by default |

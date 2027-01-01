@@ -7,10 +7,11 @@ using TeacherOS.Domain.Identity;
 
 namespace TeacherOS.Api.Controllers;
 
-/// <summary>Staff: selling one lesson as a course of its own — price, buyers, codes.</summary>
+/// <summary>Staff: selling one lesson as a course of its own — price, buyers, codes.
+/// Same roles as the lesson page that hosts it (<see cref="LessonsController"/>).</summary>
 [ApiController]
 [Route("api/v1/lessons/{lessonId:guid}/sales")]
-[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin}")]
+[Authorize(Roles = $"{RoleNames.Teacher},{RoleNames.CenterAdmin},{RoleNames.PlatformAdmin}")]
 public sealed class LessonSalesController(ILessonSalesService sales) : ControllerBase
 {
     [HttpGet]
@@ -63,7 +64,8 @@ public sealed class LessonStoreController(ILessonStoreService store, IOnlinePaym
     /// <summary>Starts a checkout for the lesson's own price; the verified payment enrolls the student.</summary>
     [HttpPost("{lessonId:guid}/checkout")]
     public async Task<ActionResult<PaymentInitiationDto>> Checkout(Guid lessonId, LessonCheckoutBody body, CancellationToken ct) =>
-        Ok(await payments.CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(lessonId, null, body.ConsentAcknowledged), ct));
+        Ok(await payments.CreateLessonCheckoutAsync(new CreateLessonCheckoutRequest(
+            lessonId, null, body.ConsentAcknowledged, body.Channel, body.MobileNumber), ct));
 
     /// <summary>Rate-limited like sign-in: a code is a bearer secret, so guessing must stay slow.</summary>
     [HttpPost("redeem")]
@@ -72,4 +74,5 @@ public sealed class LessonStoreController(ILessonStoreService store, IOnlinePaym
         Ok(await store.RedeemCodeAsync(request, ct));
 }
 
-public sealed record LessonCheckoutBody(bool ConsentAcknowledged);
+public sealed record LessonCheckoutBody(
+    bool ConsentAcknowledged, OnlinePaymentChannel? Channel = null, string? MobileNumber = null);

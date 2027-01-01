@@ -83,6 +83,7 @@ try
     builder.Services.AddScoped<TeacherOS.Api.Jobs.DocumentIngestionJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.EssayGradingJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.PaymobReconciliationJob>();
+    builder.Services.AddScoped<TeacherOS.Api.Jobs.KashierReconciliationJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.LiveSessionMaintenanceJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.WeeklyParentReportJob>();
     builder.Services.AddScoped<TeacherOS.Api.Jobs.AttendanceAutoEndJob>();
@@ -335,6 +336,18 @@ try
         Log.Error(ex, "Could not schedule live-session maintenance; recordings are still collected when their lesson is opened.");
     }
 
+    // Kashier payments whose webhook never arrived. Scheduled even while Kashier is switched off:
+    // that stops NEW payments, but a kiosk code handed out before can still be paid.
+    try
+    {
+        RecurringJob.AddOrUpdate<TeacherOS.Api.Jobs.KashierReconciliationJob>(
+            "kashier-reconciliation", j => j.RunAsync(CancellationToken.None), "*/10 * * * *");
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Could not schedule Kashier reconciliation; payments are still credited by their webhooks.");
+    }
+
     // Attendance: a sheet nobody ended closes on its own four hours after its session.
     try
     {
@@ -374,7 +387,8 @@ try
     catch (Exception ex)
     {
         Log.Error(ex, "Payment secret-protector self-test failed; encrypted tenant secrets may be unreadable.");
-        if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")) throw;
+        if (app.Configuration.GetValue<bool>("Payments:Paymob:Enabled")
+            || app.Configuration.GetValue<bool>("Payments:Kashier:Enabled")) throw;
     }
 
     await app.RunAsync();

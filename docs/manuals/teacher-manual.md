@@ -291,6 +291,9 @@ and to review or grade essays — totals recompute as you go:
 2. **Subscribe students** to a plan from their profile (start date matters — dues are
    counted from it).
 3. **Record payments** as money comes in (amount, date, method, note).
+4. **Accept online payments** (optional): under **Online payments**, connect your center's own
+   Paymob or Kashier account. Families can then pay by card or mobile wallet, or — with
+   Kashier — in cash at a Basata kiosk using a code. Paid amounts are recorded for you.
 
 The system computes who owes what **live**: expected = elapsed periods × plan amount,
 minus what's been recorded — so status (Paid / Partial / Unpaid) is never stale. The

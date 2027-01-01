@@ -199,12 +199,12 @@ public sealed class ParentPortalQueries(
     IAttendanceService attendanceService,
     IGradeService gradeService,
     IPaymentService paymentService,
-    IPaymobConfigService paymobConfig,
+    IOnlinePaymentOptions onlinePayments,
     ICurrentUser currentUser) : IParentPortalQueries
 {
     public async Task<ParentDashboardDto> GetDashboardAsync(CancellationToken ct = default)
     {
-        var canPayOnline = await paymobConfig.IsConfiguredAsync(ct);
+        var canPayOnline = await onlinePayments.IsConfiguredAsync(ct);
         var parent = await parents.Query()
             .FirstOrDefaultAsync(p => p.UserId == currentUser.UserId, ct)
             ?? throw new ForbiddenAccessException(ValidationMessages.L("No parent profile is linked to this account.", "لا يوجد ملف ولي أمر مرتبط بهذا الحساب."));

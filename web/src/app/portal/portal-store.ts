@@ -5,15 +5,10 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { LessonStoreApi } from '../core/api.services';
 import { I18n, TPipe } from '../core/i18n';
-import { ApiProblem, LessonOffer } from '../core/models';
+import { LessonOffer } from '../core/models';
+import { problemText } from '../core/problem-text';
 import { LessonCover } from '../features/lessons/lesson-cover';
-
-/** Reads the most useful message out of an API error. */
-function problemText(response: HttpErrorResponse, fallback: string): string {
-  const problem = response.error as ApiProblem | null;
-  const field = problem?.errors ? Object.values(problem.errors).flat()[0] : null;
-  return field ?? problem?.detail ?? fallback;
-}
+import { PayMethods } from './pay-methods';
 
 /**
  * "Have a code?" — redeems a printed unlock card and opens the lesson it belongs to.
@@ -132,7 +127,7 @@ export class PortalStorePage {
 /** One lesson's enroll page: what is inside, the price, and two ways in — pay online or a code. */
 @Component({
   selector: 'app-portal-lesson-offer',
-  imports: [RouterLink, DatePipe, DecimalPipe, FormsModule, TPipe, LessonCover, RedeemCodeForm],
+  imports: [RouterLink, DatePipe, DecimalPipe, TPipe, LessonCover, PayMethods, RedeemCodeForm],
   template: `
     @if (offer(); as o) {
       <div class="hero card">
@@ -161,14 +156,7 @@ export class PortalStorePage {
           } @else {
             <div class="amount">{{ o.price | number: '1.0-2' }} <small>{{ o.currencyCode }}</small></div>
             @if (o.canPayOnline) {
-              <label class="consent">
-                <input type="checkbox" [(ngModel)]="consent" />
-                <span>{{ 'opay.consent' | t }}</span>
-              </label>
-              <button class="btn btn-primary wide" [disabled]="!consent || paying()" (click)="pay(o)">
-                {{ (paying() ? 'opay.redirecting' : 'store.payOnline') | t }}
-              </button>
-              @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+              <app-pay-methods [lessonId]="o.lessonId" />
               <div class="or"><span>{{ 'store.or' | t }}</span></div>
             } @else {
               <p class="muted">{{ 'store.payUnavailable' | t }}</p>
@@ -196,10 +184,6 @@ export class PortalStorePage {
     .buy { display: grid; gap: 0.8rem; }
     .amount { font-size: 2.3rem; font-weight: 800; line-height: 1.1; }
     .amount small { font-size: 1rem; color: var(--muted); }
-    .consent { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.86rem; cursor: pointer; }
-    .consent input { margin-top: 0.2rem; }
-    .wide { width: 100%; }
-    .err { color: var(--danger, #b42318); margin: 0; }
     .or { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); font-size: 0.85rem; }
     .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
     .owned { font-size: 1.3rem; font-weight: 800; color: var(--ok, #1a7f37); }
@@ -208,31 +192,14 @@ export class PortalStorePage {
 export class PortalLessonOfferPage {
   readonly id = input.required<string>();
   private readonly api = inject(LessonStoreApi);
-  private readonly i18n = inject(I18n);
   protected readonly offer = signal<LessonOffer | null>(null);
   protected readonly missing = signal(false);
-  protected readonly paying = signal(false);
-  protected readonly error = signal<string | null>(null);
-  protected consent = false;
 
   constructor() {
     effect(() => {
       this.offer.set(null);
       this.missing.set(false);
       this.api.offer(this.id()).subscribe({ next: (o) => this.offer.set(o), error: () => this.missing.set(true) });
-    });
-  }
-
-  protected pay(o: LessonOffer): void {
-    this.paying.set(true);
-    this.error.set(null);
-    this.api.checkout(o.lessonId, this.consent).subscribe({
-      // Off to the gateway's hosted checkout; it returns to /pay/return?reference=…
-      next: (intent) => (window.location.href = intent.checkoutUrl),
-      error: (response: HttpErrorResponse) => {
-        this.paying.set(false);
-        this.error.set(problemText(response, this.i18n.t('common.error')));
-      },
     });
   }
 }
