@@ -275,6 +275,7 @@ the first four:
 | `ConnectionStrings__Default` | production SQL Server, non-SA login |
 | `Seed__AdminPassword` | strong initial admin password |
 | `PlatformBilling__PaymobSecretKey` … | platform Paymob merchant credentials, if online renewal is on (optional) |
+| `Payments__Kashier__Enabled` + `Payments__Kashier__ServerIpAddress` | to let centers accept cards, wallets and Basata kiosk cash through their own Kashier account (optional; `docs/kashier.md`) |
 | `ANTHROPIC_API_KEY` | for real AI generation (optional) |
 | `Smtp__Enabled` + `Smtp__Host` … | to turn on email notifications (optional) |
 | `WebPush__PublicKey` + `WebPush__PrivateKey` | to turn on notifications on phones/browsers for the installable app (optional; generate once and keep — `docs/deployment.md` §8) |

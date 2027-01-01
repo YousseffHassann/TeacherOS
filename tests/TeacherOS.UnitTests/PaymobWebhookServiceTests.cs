@@ -22,9 +22,9 @@ public class PaymobWebhookServiceTests : IDisposable
 
     private sealed class FakeCredentialProvider(PaymentGatewayCredentials creds) : IPaymentGatewayCredentialProvider
     {
-        public Task<PaymentGatewayCredentials?> GetForCurrentTenantAsync(PaymentEnvironment environment, CancellationToken ct = default)
+        public Task<PaymentGatewayCredentials?> GetForCurrentTenantAsync(PaymentProvider provider, PaymentEnvironment environment, CancellationToken ct = default)
             => Task.FromResult<PaymentGatewayCredentials?>(creds);
-        public Task<PaymentGatewayCredentials?> GetForTenantAsync(Guid tenantId, PaymentEnvironment environment, CancellationToken ct = default)
+        public Task<PaymentGatewayCredentials?> GetForTenantAsync(Guid tenantId, PaymentProvider provider, PaymentEnvironment environment, CancellationToken ct = default)
             => Task.FromResult<PaymentGatewayCredentials?>(creds);
     }
 
@@ -57,7 +57,10 @@ public class PaymobWebhookServiceTests : IDisposable
         var gateway = new PaymobPaymentGateway(new HttpClient(), Options.Create(new PaymobOptions()));
         _service = new PaymobWebhookService(
             _db.Context, gateway, new FakeCredentialProvider(creds),
-            new ExecutionContextOverride(), _notifications, _clock, NullLogger<PaymobWebhookService>.Instance);
+            new GatewayPaymentSettlement(
+                _db.Context, new ExecutionContextOverride(), _notifications, _clock,
+                NullLogger<GatewayPaymentSettlement>.Instance),
+            NullLogger<PaymobWebhookService>.Instance);
     }
 
     private PaymobTestData.Fields Success(long id = 123456789) =>
@@ -153,6 +156,38 @@ public class PaymobWebhookServiceTests : IDisposable
     public async Task PendingCallback_NotCredited()
     {
         Assert.Equal(WebhookProcessResult.Pending, await Process(Success() with { Pending = true }));
+        Assert.Equal(0, TransactionCount());
+    }
+
+    [Fact]
+    public async Task PendingThenPaid_UnderTheSameTransactionId_IsCreditedOnce()
+    {
+        // Wallets report "pending" first and "paid" later with the SAME obj.id.
+        Assert.Equal(WebhookProcessResult.Pending, await Process(Success() with { Pending = true, Success = false }));
+        Assert.Equal(WebhookProcessResult.Credited, await Process(Success()));
+        Assert.Equal(WebhookProcessResult.Duplicate, await Process(Success()));
+
+        Assert.Equal(1, TransactionCount());
+        Assert.Equal(PaymentEventOutcome.Credited,
+            _db.Context.PaymentGatewayEvents.IgnoreQueryFilters().Single().Outcome);
+    }
+
+    [Fact]
+    public async Task DeclinedRefund_MovesNoMoney()
+    {
+        await Process(Success(id: 111));
+
+        var result = await Process(Success(id: 222) with { IsRefunded = true, Success = false });
+
+        Assert.Equal(WebhookProcessResult.Failed, result);
+        Assert.Equal(1, TransactionCount());
+        Assert.Equal(PaymentIntentStatus.Paid, _intent.Status);
+    }
+
+    [Fact]
+    public async Task VoidOfSomethingNeverCredited_DoesNotChargeTheStudent()
+    {
+        Assert.Equal(WebhookProcessResult.Mismatch, await Process(Success() with { IsVoided = true }));
         Assert.Equal(0, TransactionCount());
     }
 

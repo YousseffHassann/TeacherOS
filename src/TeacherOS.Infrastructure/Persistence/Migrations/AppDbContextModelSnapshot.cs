@@ -16,13 +16,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202131646_LessonResourceObjectStorageKey";
+    public override string LastMigrationId => "20261227051858_AddKashierPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -2643,6 +2643,72 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("StudentParents");
             });
 
+        modelBuilder.Entity("TeacherOS.Domain.Payments.KashierAccount", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ApiKeyEncrypted")
+                    .HasMaxLength(1024)
+                    .HasColumnType("nvarchar(1024)");
+
+                b.Property<string>("ApiKeyLast4")
+                    .HasMaxLength(4)
+                    .HasColumnType("nvarchar(4)");
+
+                b.Property<bool>("CardEnabled")
+                    .HasColumnType("bit");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("CreatedBy")
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("Environment")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("KioskEnabled")
+                    .HasColumnType("bit");
+
+                b.Property<string>("MerchantId")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("SecretKeyEncrypted")
+                    .HasMaxLength(1024)
+                    .HasColumnType("nvarchar(1024)");
+
+                b.Property<string>("SecretKeyLast4")
+                    .HasMaxLength(4)
+                    .HasColumnType("nvarchar(4)");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("UpdatedBy")
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<bool>("WalletEnabled")
+                    .HasColumnType("bit");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TenantId", "Environment")
+                    .IsUnique();
+
+                b.ToTable("KashierAccounts");
+            });
+
         modelBuilder.Entity("TeacherOS.Domain.Payments.PaymentGatewayEvent", b =>
             {
                 b.Property<Guid>("Id")
@@ -2780,6 +2846,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("IntendedAmountCents")
                     .HasColumnType("bigint");
+
+                b.Property<string>("KioskCode")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<DateTime?>("KioskCodeExpiresAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<DateTime?>("LastInquiryAtUtc")
+                    .HasColumnType("datetime2");
 
                 b.Property<Guid?>("LessonId")
                     .HasColumnType("uniqueidentifier");

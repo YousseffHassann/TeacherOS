@@ -6,6 +6,7 @@ namespace TeacherOS.Application.Abstractions;
 /// Decrypted, in-memory merchant credentials for ONE tenant's gateway account. Never persisted,
 /// never logged, never serialized to a client — produced by <see cref="IPaymentGatewayCredentialProvider"/>
 /// and passed into every gateway call so the port stays provider-agnostic and reaches into no storage.
+/// For Kashier, <c>PublicKey</c> is the merchant id and <c>HmacSecret</c> the Payment API Key.
 /// </summary>
 public sealed record PaymentGatewayCredentials(
     PaymentProvider Provider,
@@ -29,7 +30,10 @@ public sealed record CreatePaymentIntentRequest(
     IReadOnlyCollection<int> PaymentMethodIntegrationIds,
     string NotificationUrl,
     string RedirectionUrl,
-    IReadOnlyDictionary<string, string>? Extras);
+    IReadOnlyDictionary<string, string>? Extras,
+    // Used by gateways that select methods by name rather than by integration id (Kashier).
+    IReadOnlyCollection<OnlinePaymentMethod>? AllowedMethods = null,
+    DateTime? ExpiresAtUtc = null);
 
 public sealed record CreatePaymentIntentResult(
     string CheckoutUrl,
@@ -37,7 +41,7 @@ public sealed record CreatePaymentIntentResult(
     string GatewayIntentionId,
     string? GatewayOrderId);
 
-public enum GatewayCallbackKind { Payment = 1, Refund = 2, Void = 3 }
+public enum GatewayCallbackKind { Payment = 1, Refund = 2, Void = 3, PartialRefund = 4 }
 
 /// <summary>Normalized, provider-neutral view of a verified processed callback. All Paymob field
 /// names/ordering stay inside the adapter; the webhook orchestration reasons only about this.</summary>
@@ -67,7 +71,8 @@ public sealed record RefundResult(bool Accepted, string? GatewayRefundId, string
 public sealed class PaymentGatewayException(string message) : Exception(message);
 
 /// <summary>
-/// Provider-agnostic payment gateway (Paymob is the one implementation). Every method takes the
+/// Provider-agnostic payment gateway, implemented by Paymob and by Kashier
+/// (<see cref="IKashierGateway"/>). Every method takes the
 /// tenant's <see cref="PaymentGatewayCredentials"/> explicitly — the port never reads global config
 /// or storage, so one tenant can never transact on another's account.
 /// </summary>
@@ -88,6 +93,33 @@ public interface IPaymentGateway
     Task<RefundResult> RefundAsync(RefundRequest request, PaymentGatewayCredentials credentials, CancellationToken ct = default);
 }
 
+public sealed record CreateKioskCodeRequest(
+    long AmountCents,
+    string CurrencyCode,
+    string SpecialReference,
+    // The payer's Egyptian mobile in national form (01XXXXXXXXX).
+    string MobileNumber,
+    string NotificationUrl,
+    string RedirectionUrl);
+
+public sealed record KioskCodeResult(string Code, DateTime? ExpiresAtUtc, string? GatewayOrderId);
+
+/// <summary>
+/// Kashier: the common port, plus the two things only it offers — a cash reference code the payer
+/// takes to a kiosk, and a documented "was this order paid?" lookup for missed webhooks.
+/// </summary>
+public interface IKashierGateway : IPaymentGateway
+{
+    /// <summary>Generates a kiosk reference code. A returned code means "ready to be paid", never "paid".</summary>
+    Task<KioskCodeResult> CreateKioskCodeAsync(
+        CreateKioskCodeRequest request, PaymentGatewayCredentials credentials, CancellationToken ct = default);
+
+    /// <summary>Asks the gateway about one of our references. Returns the successful payment, or
+    /// null when the gateway has no completed payment for it (yet).</summary>
+    Task<GatewayCallbackResult?> FindCompletedPaymentAsync(
+        string specialReference, PaymentGatewayCredentials credentials, CancellationToken ct = default);
+}
+
 /// <summary>
 /// Resolves and decrypts a tenant's gateway credentials. The webhook path uses
 /// <see cref="GetForTenantAsync"/> (which must bypass the tenant query filter, since the
@@ -96,6 +128,6 @@ public interface IPaymentGateway
 /// </summary>
 public interface IPaymentGatewayCredentialProvider
 {
-    Task<PaymentGatewayCredentials?> GetForCurrentTenantAsync(PaymentEnvironment environment, CancellationToken ct = default);
-    Task<PaymentGatewayCredentials?> GetForTenantAsync(Guid tenantId, PaymentEnvironment environment, CancellationToken ct = default);
+    Task<PaymentGatewayCredentials?> GetForCurrentTenantAsync(PaymentProvider provider, PaymentEnvironment environment, CancellationToken ct = default);
+    Task<PaymentGatewayCredentials?> GetForTenantAsync(Guid tenantId, PaymentProvider provider, PaymentEnvironment environment, CancellationToken ct = default);
 }

@@ -25,11 +25,9 @@ public static class TestEntitlements
             clock);
 }
 
-public sealed class FakePaymobConfig(bool configured = true) : IPaymobConfigService
+public sealed class FakeOnlinePaymentOptions(bool configured = true) : IOnlinePaymentOptions
 {
-    public Task<PaymobSettingsDto> GetStatusAsync(CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<PaymobSettingsDto> SaveAsync(SavePaymobSettingsRequest request, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task ClearAsync(PaymentEnvironment environment, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<AvailablePaymentOptions> GetAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public Task<bool> IsConfiguredAsync(CancellationToken ct = default) => Task.FromResult(configured);
 }
 
@@ -189,13 +187,13 @@ public class LessonSalesTests : IDisposable
 
     private LessonStoreService StoreFor(Student student) => new(
         _db.Repo<Student>(), _db.Repo<Lesson>(), _db.Repo<LessonCode>(), _db.Repo<LessonEnrollment>(),
-        _entitlements, new FakePaymobConfig(), TestImageUrls.Create(), _db.UnitOfWork,
+        _entitlements, new FakeOnlinePaymentOptions(), TestImageUrls.Create(), _db.UnitOfWork,
         new FakeCurrentUser { TenantId = _tenantId, UserId = student.UserId, Roles = [RoleNames.Student] },
         _clock, new RedeemLessonCodeRequestValidator());
 
     private LessonSalesService Sales() => new(
         _db.Repo<Lesson>(), _db.Repo<LessonEnrollment>(), _db.Repo<LessonCode>(), _db.Repo<Student>(),
-        _db.Repo<PaymentTransaction>(), new FakePaymobConfig(), _db.UnitOfWork, _clock,
+        _db.Repo<PaymentTransaction>(), new FakeOnlinePaymentOptions(), _db.UnitOfWork, _clock,
         new UpdateLessonSaleRequestValidator(), new EnrollInLessonRequestValidator(), new GenerateLessonCodesRequestValidator());
 
     [Fact]
@@ -245,6 +243,27 @@ public class LessonSalesTests : IDisposable
         sales = await Sales().RevokeAsync(_lesson.Id, buyer.EnrollmentId);
         Assert.Equal(0, sales.ActiveCount);
         await Assert.ThrowsAsync<ForbiddenAccessException>(() => Open(_outsider));
+    }
+
+    [Fact]
+    public async Task PlatformAdmin_SetsTheSale_ButCannotEnrollAnotherCentersStudent()
+    {
+        var stranger = NewStudent("Mona");
+        stranger.TenantId = Guid.NewGuid();
+        _db.Context.Add(stranger);
+        _db.Context.SaveChanges();
+        _db.TenantProvider.TenantId = null; // a platform admin belongs to no center and sees them all
+        _db.TenantProvider.BypassTenantScope = true;
+
+        var sales = await Sales().UpdateAsync(_lesson.Id, new UpdateLessonSaleRequest(LessonAccessMode.PurchaseOnly, 80m, null));
+        Assert.Equal(LessonAccessMode.PurchaseOnly, sales.AccessMode);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            Sales().EnrollAsync(_lesson.Id, new EnrollInLessonRequest(stranger.Id, 80m, null)));
+        Assert.Empty(_db.Context.LessonEnrollments);
+        Assert.Empty(_db.Context.PaymentTransactions);
+
+        Assert.Single((await Sales().EnrollAsync(_lesson.Id, new EnrollInLessonRequest(_outsider.Id, null, null))).Buyers);
     }
 
     [Fact]

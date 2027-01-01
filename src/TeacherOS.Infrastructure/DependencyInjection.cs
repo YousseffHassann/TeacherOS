@@ -42,19 +42,24 @@ public static class DependencyInjection
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
-        // Online payments (Paymob) — each center's own merchant secrets are encrypted at rest with
+        // Online payments (Paymob, Kashier) — each center's own merchant secrets are encrypted at rest with
         // AES-256-GCM under a master key taken from configuration/environment
         // (Payments:KeyProtection). The keyed envelope survives redeploys and supports master-key
         // rotation; Production requires a non-dev key (enforced by ProductionGuards).
         services.Configure<SecretProtectionOptions>(configuration.GetSection(SecretProtectionOptions.SectionName));
         services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
         services.Configure<PaymobOptions>(configuration.GetSection(PaymobOptions.SectionName));
+        services.Configure<Application.Payments.KashierOptions>(
+            configuration.GetSection(Application.Payments.KashierOptions.SectionName));
 
-        // Gateway adapter (typed HttpClient) + per-tenant credential resolution + webhook trust
+        // Gateway adapters (typed HttpClients) + per-tenant credential resolution + webhook trust
         // boundary. Each call uses the tenant's OWN decrypted creds — never global config.
         services.AddHttpClient<IPaymentGateway, PaymobPaymentGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
-        services.AddScoped<IPaymentGatewayCredentialProvider, TenantPaymobCredentialProvider>();
+        services.AddHttpClient<IKashierGateway, KashierPaymentGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddScoped<IPaymentGatewayCredentialProvider, TenantGatewayCredentialProvider>();
+        services.AddScoped<GatewayPaymentSettlement>();
         services.AddScoped<Application.Payments.IPaymobWebhookService, PaymobWebhookService>();
+        services.AddScoped<Application.Payments.IKashierWebhookService, KashierWebhookService>();
 
         // Platform-subscription billing (the platform's own Paymob account, from configuration)
         services.Configure<Application.Billing.PlatformBillingOptions>(

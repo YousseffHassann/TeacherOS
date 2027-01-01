@@ -90,7 +90,7 @@ export const routes: Routes = [
     ],
   },
   {
-    // Single redirection_url target for Paymob — any authenticated payer (student or parent).
+    // Where every gateway returns to, and where a kiosk code is shown — any authenticated payer.
     path: 'pay/return',
     canActivate: [authGuard],
     loadComponent: () => import('./portal/pay-return').then((m) => m.PayReturnPage),
@@ -290,12 +290,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/payments/payments-page').then((m) => m.PaymentsPage),
       },
       {
-        // Online-payment onboarding — the center connects its OWN Paymob account.
+        // Online-payment onboarding — the center connects its OWN Paymob/Kashier account.
         // PlatformAdmin is excluded (it never touches a tenant's payment secrets).
         path: 'settings/payments',
         canActivate: [roleGuard],
         data: { roles: ['Teacher', 'CenterAdmin'] },
-        loadComponent: () => import('./features/payments/paymob-settings').then((m) => m.PaymobSettingsPage),
+        loadComponent: () => import('./features/payments/online-payment-settings').then((m) => m.OnlinePaymentSettingsPage),
       },
       {
         // The center's own Muthabr subscription. PlatformAdmin manages centers in

@@ -81,6 +81,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<StudentSubscription> StudentSubscriptions => Set<StudentSubscription>();
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<PaymobAccount> PaymobAccounts => Set<PaymobAccount>();
+    public DbSet<KashierAccount> KashierAccounts => Set<KashierAccount>();
     public DbSet<PaymentIntent> PaymentIntents => Set<PaymentIntent>();
     public DbSet<PaymentGatewayEvent> PaymentGatewayEvents => Set<PaymentGatewayEvent>();
     public DbSet<Notification> Notifications => Set<Notification>();

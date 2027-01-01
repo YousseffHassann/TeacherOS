@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, ChangeDetectionStra
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LessonSalesApi, StudentsApi } from '../../core/api.services';
+import { AuthService } from '../../core/auth.service';
 import { CenterIdentity } from '../../core/center-identity';
 import { DialogService } from '../../core/dialog';
 import { I18n, TPipe } from '../../core/i18n';
@@ -67,7 +68,7 @@ import { ApiProblem, LessonAccessMode, LessonBuyer, LessonCode, LessonSales, Stu
       @if (sales(); as s) {
         @if (s.accessMode !== 'Groups') {
           @if (!published()) { <p class="note">{{ 'sell.unpublished' | t }}</p> }
-          @if (!s.canSellOnline) {
+          @if (!s.canSellOnline && ownsPayments) {
             <p class="note">{{ 'sell.noOnline' | t }} <a routerLink="/settings/payments">{{ 'sell.setupOnline' | t }}</a></p>
           }
 
@@ -250,6 +251,8 @@ export class LessonSalesPanel {
   private readonly dialog = inject(DialogService);
   private readonly center = inject(CenterIdentity);
   protected readonly i18n = inject(I18n);
+  /** A platform admin has no center of its own, so the online-payment state says nothing to it. */
+  protected readonly ownsPayments = inject(AuthService).hasRole('Teacher', 'CenterAdmin');
 
   protected readonly modes: LessonAccessMode[] = ['Groups', 'GroupsOrPurchase', 'PurchaseOnly'];
   protected readonly sales = signal<LessonSales | null>(null);
