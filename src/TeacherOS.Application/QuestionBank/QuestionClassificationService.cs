@@ -14,7 +14,7 @@ public interface IQuestionClassificationService
 }
 
 /// <summary>
-/// The "ClassificationAgent": a single batched call that reconsiders each extracted question's
+/// The "ClassificationAgent": batched calls that reconsider each extracted question's
 /// difficulty, Bloom level, estimated time, topic, and keywords, then merges the refinements
 /// back onto the questions (leaving text, type, choices, and answer untouched).
 /// </summary>
@@ -23,6 +23,10 @@ public sealed class QuestionClassificationService(IAiCompletionProvider completi
 {
     private const int MaxTokens = 4000;
     private const int MaxQuestionChars = 600;
+
+    // Around 40 questions the reply outgrows MaxTokens and is cut mid-JSON, which would silently
+    // discard the metadata of the whole document.
+    private const int BatchSize = 25;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -38,8 +42,18 @@ public sealed class QuestionClassificationService(IAiCompletionProvider completi
     public async Task<IReadOnlyList<ExtractedQuestionDto>> ClassifyAsync(
         IReadOnlyList<ExtractedQuestionDto> questions, string? context, CancellationToken ct = default)
     {
-        if (questions.Count == 0) return questions;
+        // Offline completions are canned samples about another subject entirely.
+        if (questions.Count == 0 || completionProvider.IsOffline) return questions;
 
+        var classified = new List<ExtractedQuestionDto>(questions.Count);
+        foreach (var batch in questions.Chunk(BatchSize))
+            classified.AddRange(await ClassifyBatchAsync(batch, context, ct));
+        return classified;
+    }
+
+    private async Task<IReadOnlyList<ExtractedQuestionDto>> ClassifyBatchAsync(
+        IReadOnlyList<ExtractedQuestionDto> questions, string? context, CancellationToken ct)
+    {
         Classification[] classifications;
         try
         {

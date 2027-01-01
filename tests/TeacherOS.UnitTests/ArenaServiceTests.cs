@@ -110,6 +110,35 @@ public class ArenaServiceTests : IDisposable
         new CreateArenaRequestValidator(), new UpdateArenaRequestValidator(),
         new ReplaceArenaQuestionsRequestValidator(), new GenerateArenaQuestionsRequestValidator());
 
+    [Fact]
+    public async Task Challenges_scope_scores_and_freeze_at_close()
+    {
+        var svc = new ChallengeService(_db.Repo<XpChallenge>(), _db.Repo<Group>(), _db.Repo<GroupStudent>(),
+            _db.Repo<StudentXpEvent>(), _currentUser, _clock, _db.UnitOfWork);
+        var request = new PublishChallenge(_groupA.Id, "Orbit", "Navigator", 20);
+        var ct = CancellationToken.None;
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(2);
+        var id = await svc.PublishAsync(request, ct);
+        foreach (var offset in new[] { -1, 0, 1 })
+            _db.Context.StudentXpEvents.Add(new StudentXpEvent
+            {
+                TenantId = _tenantId, StudentId = _ali.Id, Points = 20,
+                Source = XpSource.ArenaPlayed, CreatedAtUtc = _clock.UtcNow.AddMinutes(offset)
+            });
+        await _db.Context.SaveChangesAsync(ct);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        await svc.CloseAsync(id, ct);
+        var board = Assert.Single(await svc.ListAsync(ct));
+        Assert.Equal(2, board.Scores.Length);
+        Assert.Equal(20, board.Scores[0].Points);
+        AsStudent(_mona);
+        Assert.Equal(0, Assert.Single(Assert.Single(await svc.ListAsync(ct)).Scores).Points);
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => svc.PublishAsync(request, ct));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => svc.CloseAsync(id, ct));
+        AsStudent(_omar);
+        Assert.Empty(await svc.ListAsync(ct));
+    }
+
     private XpService Xp() => new(
         _db.Repo<StudentXpEvent>(), _db.Repo<Student>(), _db.Repo<GroupStudent>(), _db.Repo<Group>(),
         _db.Repo<ArenaPlayer>(), _db.Repo<Parent>(), _db.Repo<StudentParent>(), _currentUser);

@@ -35,6 +35,10 @@ public sealed record AiCompletion(string Text, string ModelName);
 public interface IAiCompletionProvider
 {
     Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default);
+
+    /// <summary>True when no AI is configured and completions are canned samples. Callers whose
+    /// output is stored as real content (the question bank) must not use those samples.</summary>
+    bool IsOffline => false;
 }
 
 /// <summary>DI keys for provider variants resolved via keyed services.</summary>

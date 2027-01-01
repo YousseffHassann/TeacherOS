@@ -17,6 +17,7 @@ Everything lives in `appsettings.json` (or environment variables / user-secrets)
 | Setting | Purpose | Default |
 | --- | --- | --- |
 | `Ai:Provider` | `Auto`, `Anthropic`, `OpenAI`, `Gemini`, or `Stub` | `Auto` |
+| `QuestionBankAi:Provider` | As above, plus `Offline`: extract for free even when other features have a key | `Gemini` |
 | `Ai:ApiKey` | API key (or use the env vars below) | — |
 | `Ai:Model` | Completion model | `claude-opus-4-8` |
 | `Ai:BaseUrl` | OpenAI-compatible endpoint (Groq/OpenRouter/…) | api.openai.com |
@@ -33,9 +34,28 @@ is Anthropic or Gemini, also set `OPENAI_API_KEY` (or `Ai:EmbeddingApiKey`). Wit
 embeddings fall back to the offline stub — dedup/search still *run* but on placeholder vectors,
 so they are only meaningful in dev.
 
-**No key at all → full offline stub mode.** Extraction, classification, OCR, and embeddings all
-return deterministic sample data. The whole pipeline works end-to-end for demos/tests, but the
-output is placeholder text, not real questions.
+### Free extraction, without any API key
+
+With no key (or with `QuestionBankAi:Provider` set to `Offline`) a built-in reader extracts the
+questions from the document's layout. It runs inside the API: nothing is sent anywhere, there is no
+quota, and it costs nothing.
+
+| | Built-in reader (free) | With an AI key |
+| --- | --- | --- |
+| Word, text, PDF with selectable text | ✅ | ✅ |
+| Photos and scanned PDFs | ❌ refused with a clear message | ✅ (Anthropic, Gemini; OpenAI for images only) |
+| Finds questions by | numbering, option letters, blanks, true/false brackets, section titles | meaning, so untidy layouts work too |
+| Correct answers | only those in the document: an answer key, "Answer: b", a ✓, a highlighted option in Word | also solves questions the document leaves unanswered |
+| Difficulty, Bloom level, topic, tags | not filled in (difficulty is Medium) | ✅ |
+| Duplicate detection | identical text only | also reworded questions |
+
+For the best result: number the questions, letter the options (a, b, c or أ، ب، ج), and put the
+answer key at the end under "Answer key" / "نموذج الإجابة". A question whose answer isn't in the
+document is saved without one, never guessed; set it from the question's details in the bank.
+
+The same reader is the safety net when AI is configured: a section the AI fails on, or everything
+left once the daily quota is spent, is read by layout instead of being lost, and the document's
+status says so.
 
 ### What each provider supports
 
@@ -93,7 +113,10 @@ Key behaviours:
 
 - **Background & retried.** The job runs in Hangfire with up to **3 retries** for transient
   errors. It is **idempotent** — a retry replaces that document's questions, never duplicates.
-- **Duplicate detection.** A question is dropped as a duplicate when its embedding is **≥ 0.95
+- **Whole questions.** The text is cut where questions begin, never between a question and its
+  options, and each question's entry in the answer key is sent to the AI along with it.
+- **Duplicate detection.** Without an embeddings key, only identical text is a duplicate. With one,
+  a question is dropped as a duplicate when its embedding is **≥ 0.95
   cosine similarity** to an existing approved/pending question *in the same subject* (or to an
   earlier question in the same upload).
 - **Review gate.** Extracted questions are saved as `PendingReview`; only after a teacher
@@ -117,6 +140,7 @@ All endpoints require a Teacher / CenterAdmin / PlatformAdmin JWT.
 | `GET /api/v1/questions` | filter bank (subject, type, difficulty, review status, tag, text) |
 | `GET /api/v1/questions/{id}` | question detail (choices, answer) |
 | `POST /api/v1/questions/{id}/review` | body `{ "approve": true|false }` |
+| `PUT /api/v1/questions/{id}/answer` | set the answer: `{ "choiceIds": [...] }` for multiple choice, `{ "correctAnswer": "..." }` otherwise |
 | `GET /api/v1/questions/semantic-search?q=&subjectId=&topK=` | meaning-based search |
 | `POST /api/v1/exams/generate` | build a Draft exam from approved questions |
 
@@ -131,8 +155,10 @@ the bank browser (filter, Semantic toggle, approve/reject), and *Generate exam*.
 | --- | --- |
 | Document stuck / `Failed` | Read `StatusDetail` (shown in the queue). Check the Hangfire dashboard for the job's exception. |
 | "PDF OCR isn't available…" | The PDF is a **scan** (no text layer) and your provider isn't vision-capable. Digital PDFs read fine on any provider; for scans, set an Anthropic or Gemini key. |
-| Questions look like `[SAMPLE …]` | No API key configured → stub mode. Set a real key. |
-| Dedup/semantic search behaves oddly in dev | Stub embeddings (no OpenAI key). Set `OPENAI_API_KEY`. |
+| Questions look like `[SAMPLE …]` | Saved by a version before the free reader, with no key configured. Reject them and upload the document again. |
+| "No questions were found. Without AI…" | The free reader needs numbered questions and lettered options. Tidy the layout, or set an AI key. |
+| "This file is a photo or a scan…" | Scans need a vision-capable AI key. Upload the Word file or a PDF with selectable text. |
+| Semantic search is weak without a key | Offline vectors only compare words. Set an embeddings key. |
 | "All extracted questions already exist" | Working as intended — dedup matched them all; nothing new to review. |
 | Semantic search returns nothing | No approved/embedded questions yet, or the subject filter excludes them. |
 | SignalR/live status silent (cross-origin dev) | Ensure the SPA origin is in `Cors:AllowedOrigins`; the hub needs credentialed CORS (already configured). |

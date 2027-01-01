@@ -297,7 +297,8 @@ and clears it at sign-out.
 `IAiCompletionProvider` is the vendor seam. `AnthropicCompletionProvider` uses the
 official Anthropic C# SDK (default model `claude-opus-4-8`, adaptive thinking); a
 deterministic `StubCompletionProvider` serves clearly-labeled samples when no key is
-configured, keeping the feature demoable offline. `AiToolsService` builds the prompts
+configured, keeping the feature demoable offline. (Question-bank extraction is the exception: with
+no key it uses the free `RuleBasedQuestionParser`, see docs/question-bank.md.) `AiToolsService` builds the prompts
 (exam generation demands strict JSON parsed into the exam builder's payload; fences and
 type-spelling variations are tolerated), grounds parent messages/insights in the
 student's **live** attendance/grades/payment facts, and records every generation

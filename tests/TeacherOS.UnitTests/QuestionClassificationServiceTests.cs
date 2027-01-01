@@ -7,7 +7,7 @@ namespace TeacherOS.UnitTests;
 
 public class QuestionClassificationServiceTests
 {
-    private readonly QuestionClassificationService _service = new(new StubCompletionProvider());
+    private readonly QuestionClassificationService _service = new(new CannedCompletionProvider());
 
     private static ExtractedQuestionDto Question(string text, QuestionDifficulty difficulty, params string[] tags) =>
         new(text, BankQuestionType.Mcq, difficulty, 1, null, null, null, null, null, null, null, tags, [], []);
@@ -32,6 +32,29 @@ public class QuestionClassificationServiceTests
         Assert.Equal("Polymorphism", first.Topic);
         Assert.Contains("OOP", first.Tags);                        // original tag kept
         Assert.Contains("inheritance", first.Tags);                // keyword merged in
+    }
+
+    [Fact]
+    public async Task Classify_NoAiConfigured_LeavesQuestionsAlone()
+    {
+        // The stub's canned topics ("Polymorphism"…) must never be stamped onto real questions.
+        var input = new[] { Question("ما عاصمة مصر؟", QuestionDifficulty.Medium) };
+
+        Assert.Same(input, await new QuestionClassificationService(new StubCompletionProvider()).ClassifyAsync(input, null));
+    }
+
+    [Fact]
+    public async Task Classify_LongDocument_IsSentInBatches()
+    {
+        // 30 questions → two calls; the canned reply refines the first three of each.
+        var input = Enumerable.Range(1, 30).Select(i => Question($"Question {i}?", QuestionDifficulty.Medium)).ToList();
+
+        var result = await _service.ClassifyAsync(input, null);
+
+        Assert.Equal(input.Select(q => q.QuestionText), result.Select(q => q.QuestionText));
+        Assert.Equal(QuestionDifficulty.Hard, result[0].Difficulty);
+        Assert.Equal(QuestionDifficulty.Hard, result[25].Difficulty);
+        Assert.Equal(QuestionDifficulty.Medium, result[24].Difficulty);
     }
 
     [Fact]

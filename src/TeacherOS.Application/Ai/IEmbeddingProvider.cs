@@ -10,6 +10,10 @@ public sealed record EmbeddingResult(float[] Vector, string Model);
 /// </summary>
 public interface IEmbeddingProvider
 {
+    /// <summary>True when vectors are offline word counts rather than real embeddings: good enough to
+    /// rank a search, not to declare two questions the same.</summary>
+    bool IsOffline => false;
+
     Task<EmbeddingResult> EmbedAsync(string text, CancellationToken ct = default);
 
     /// <summary>Embeds many texts in one request; order matches the input.</summary>

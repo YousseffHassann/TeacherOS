@@ -1387,6 +1387,10 @@ export class QuestionBankApi {
     return this.http.post<void>(`${this.questions}/${id}/review`, { approve });
   }
 
+  setAnswer(id: string, answer: { choiceIds?: string[]; correctAnswer?: string }): Observable<QuestionDetail> {
+    return this.http.put<QuestionDetail>(`${this.questions}/${id}/answer`, answer);
+  }
+
   uploadImage(questionId: string, file: File, caption: string | null): Observable<QuestionImageInfo> {
     const form = new FormData();
     form.append('file', file);

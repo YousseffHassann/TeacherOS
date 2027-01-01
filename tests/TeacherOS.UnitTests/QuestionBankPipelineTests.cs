@@ -84,13 +84,13 @@ public class QuestionBankPipelineTests : IDisposable
             _db.UnitOfWork, currentUser, new CreateQuestionRequestValidator(), _semantic,
             Options.Create(new AppOptions()), NullLogger<QuestionBankService>.Instance);
 
-        _ingestion = Ingestion(new DocumentTextExtractor(new StubOcrProvider()));
+        _ingestion = Ingestion(new DocumentTextExtractor(new CannedOcrProvider()));
     }
 
     private DocumentIngestionService Ingestion(IDocumentTextExtractor extractor) =>
         new(_db.Repo<DocumentUpload>(), _storage, extractor,
-            new QuestionExtractionService(new StubCompletionProvider()),
-            new QuestionClassificationService(new StubCompletionProvider()),
+            new QuestionExtractionService(new CannedCompletionProvider()),
+            new QuestionClassificationService(new CannedCompletionProvider()),
             new QuestionValidationService(), _semantic, _bank, _db.UnitOfWork, _notifier);
 
     private async Task<DocumentUploadDto> UploadTextAsync(string content, DocumentType type = DocumentType.Text, string fileName = "exam.txt")
@@ -269,6 +269,63 @@ public class QuestionBankPipelineTests : IDisposable
         var detail = await _bank.GetAsync(pending.Items.First(i => i.QuestionType == BankQuestionType.Mcq).Id);
         Assert.Equal(4, detail.Choices.Count);
         Assert.Contains("OOP", detail.Tags);
+    }
+
+    private DocumentIngestionService FreeIngestion() =>
+        new(_db.Repo<DocumentUpload>(), _storage, new DocumentTextExtractor(new UnavailableOcrProvider()),
+            new QuestionExtractionService(new StubCompletionProvider()),
+            new QuestionClassificationService(new StubCompletionProvider()),
+            new QuestionValidationService(), _semantic, _bank, _db.UnitOfWork, _notifier);
+
+    [Fact]
+    public async Task FreePipeline_NoKey_SavesTheDocumentsOwnQuestions_AndKeepsNearTwins()
+    {
+        // The two long statements differ by one word, the two sums by one sign: all are different
+        // questions, though an offline word-count vector scores them as duplicates.
+        var doc = await UploadTextAsync("""
+            1. What is 5 + 3 ?
+            2. What is 5 - 3 ?
+            3. True or false: the human heart has four separate chambers that pump blood through arteries and veins around the whole body every single minute
+            4. True or false: the human heart has five separate chambers that pump blood through arteries and veins around the whole body every single minute
+            5. What is 5 + 3 ?
+            """);
+
+        await FreeIngestion().ProcessAsync(doc.Id);
+
+        var reloaded = await _bank.GetDocumentAsync(doc.Id);
+        Assert.Equal(DocumentProcessingStatus.ReadyForReview, reloaded.Status);
+        Assert.Equal(4, reloaded.ExtractedQuestionCount); // only the exact repeat is dropped
+        Assert.Contains("read without AI", reloaded.StatusDetail!);
+        Assert.False(await _db.Context.Questions.AnyAsync(q => q.QuestionText.Contains("SAMPLE")));
+    }
+
+    [Fact]
+    public async Task FreePipeline_Photo_FailsWithAClearReason_AndSavesNothing()
+    {
+        var doc = await UploadTextAsync("photo bytes", DocumentType.Image, "scan.png");
+
+        await Assert.ThrowsAsync<ConflictException>(() => FreeIngestion().ProcessAsync(doc.Id));
+
+        Assert.Contains("needs an AI key", (await _bank.GetDocumentAsync(doc.Id)).StatusDetail!);
+        Assert.Equal(0, await _db.Context.Questions.CountAsync());
+    }
+
+    [Fact]
+    public async Task SetAnswer_FillsInWhatThePaperDidNotSay()
+    {
+        var doc = await UploadTextAsync("1. Largest planet?\na) Mars\nb) Jupiter\n2. True or false: the sun is a star.\n3. Who wrote Hamlet?");
+        await FreeIngestion().ProcessAsync(doc.Id);
+        var ids = await _db.Context.Questions.Select(q => new { q.Id, q.QuestionType }).ToDictionaryAsync(q => q.QuestionType, q => q.Id);
+        var mcq = await _bank.GetAsync(ids[BankQuestionType.Mcq]);
+        Assert.DoesNotContain(mcq.Choices, c => c.IsCorrect); // never guessed
+
+        var answered = await _bank.SetAnswerAsync(mcq.Id, new SetQuestionAnswerRequest([mcq.Choices[1].Id], null));
+        Assert.Equal("Jupiter", Assert.Single(answered.Choices, c => c.IsCorrect).ChoiceText);
+        Assert.Equal("true", (await _bank.SetAnswerAsync(ids[BankQuestionType.TrueFalse], new SetQuestionAnswerRequest(null, "True"))).CorrectAnswer);
+        Assert.Equal("Shakespeare", (await _bank.SetAnswerAsync(ids[BankQuestionType.ShortAnswer], new SetQuestionAnswerRequest(null, " Shakespeare "))).CorrectAnswer);
+
+        await Assert.ThrowsAsync<ConflictException>(() => _bank.SetAnswerAsync(mcq.Id, new SetQuestionAnswerRequest([Guid.NewGuid()], null)));
+        await Assert.ThrowsAsync<ConflictException>(() => _bank.SetAnswerAsync(ids[BankQuestionType.TrueFalse], new SetQuestionAnswerRequest(null, "maybe")));
     }
 
     [Fact]

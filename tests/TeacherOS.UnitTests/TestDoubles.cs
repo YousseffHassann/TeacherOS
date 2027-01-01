@@ -320,6 +320,23 @@ public static class TestPhotos
         new(new MemoryStream(bytes), fileName, null, bytes.Length);
 }
 
+/// <summary>The stub's canned replies presented as a working AI, so the AI path can be exercised
+/// offline. (The bare stub reports itself offline and the question bank ignores it.)</summary>
+public sealed class CannedCompletionProvider : TeacherOS.Application.Ai.IAiCompletionProvider
+{
+    private readonly TeacherOS.Infrastructure.Ai.StubCompletionProvider _stub = new();
+
+    public Task<TeacherOS.Application.Ai.AiCompletion> CompleteAsync(
+        TeacherOS.Application.Ai.AiPrompt prompt, CancellationToken ct = default) => _stub.CompleteAsync(prompt, ct);
+}
+
+/// <summary>OCR that always reads the same three questions.</summary>
+public sealed class CannedOcrProvider : TeacherOS.Application.Ai.IOcrProvider
+{
+    public Task<string> ExtractTextAsync(byte[] content, string mediaType, CancellationToken ct = default) =>
+        Task.FromResult("1. What is polymorphism?\n2. True or false: a subclass can override a virtual method.\n3. Define encapsulation.");
+}
+
 /// <summary>Deterministic stream tokens: "tok-{resourceId:N}" validates only for that resource.</summary>
 public sealed class FakeStreamTokenService : IStreamTokenService
 {

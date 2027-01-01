@@ -161,6 +161,90 @@ public class DocumentTextExtractorTests
         Assert.DoesNotContain("موسومورك", text);
     }
 
+    private static async Task<string> ReadPdfAsync(string name)
+    {
+        using var stream = new MemoryStream(await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", name)));
+        return (await Extractor.ExtractAsync(stream, DocumentType.Pdf, name)).Text;
+    }
+
+    [Fact]
+    public async Task DigitalPdf_EnglishLineWithSymbols_IsNotReversed()
+    {
+        // Stand-alone symbols used to be read right to left everywhere: "? 7 = x + 1. What is … 2".
+        var text = await ReadPdfAsync("symbols-exam.pdf");
+
+        Assert.Contains("1. What is the value of x if 2 + x = 7 ?", text);
+        Assert.Contains("2. Force = mass x acceleration - true or false?", text);
+        Assert.Contains("3. The SI unit of force is the ________ .", text); // the blank stays on its line
+    }
+
+    [Fact]
+    public async Task DigitalPdf_ShapedArabicGlyphs_BecomePlainLetters_WithBracketsTheRightWayRound()
+    {
+        var text = await ReadPdfAsync("arabic-shaped-exam.pdf");
+
+        Assert.Contains("اختر الإجابة الصحيحة", text);
+        Assert.Contains("ضع علامة (✓) أو (✗)", text);
+        Assert.DoesNotContain(text, c => c is >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC');
+    }
+
+    [Theory]
+    [InlineData("arabic-exam.pdf", 10, 10)]       // has an answer key
+    [InlineData("arabic-shaped-exam.pdf", 5, 0)]  // has none
+    [InlineData("symbols-exam.pdf", 3, 3)]
+    public async Task DigitalPdf_IsReadIntoQuestions_WithoutAnyAi(string name, int expected, int answered)
+    {
+        var questions = TeacherOS.Application.QuestionBank.RuleBasedQuestionParser.Parse(await ReadPdfAsync(name));
+
+        Assert.Equal(expected, questions.Count);
+        Assert.Equal(answered, questions.Count(q => q.CorrectAnswer is not null || q.Choices.Count(c => c.IsCorrect) == 1));
+    }
+
+    [Fact]
+    public async Task ExtractAsync_Docx_KeepsListNumbers_Breaks_Powers_AndHighlightedAnswer()
+    {
+        // Numbers and option letters typed with Word's list buttons are not in the paragraph text.
+        static W.Paragraph Item(int level, params W.Run[] runs)
+        {
+            var paragraph = new W.Paragraph(new W.ParagraphProperties(new W.NumberingProperties(
+                new W.NumberingLevelReference { Val = level }, new W.NumberingId { Val = 1 })));
+            paragraph.Append(runs);
+            return paragraph;
+        }
+        static W.Run Run(string text) => new(new W.Text(text) { Space = SpaceProcessingModeValues.Preserve });
+        static W.Level Level(int index, W.NumberFormatValues format, string text) => new(
+            new W.StartNumberingValue { Val = 1 }, new W.NumberingFormat { Val = format }, new W.LevelText { Val = text }) { LevelIndex = index };
+
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.AddNewPart<NumberingDefinitionsPart>().Numbering = new W.Numbering(
+                new W.AbstractNum(Level(0, W.NumberFormatValues.Decimal, "%1."), Level(1, W.NumberFormatValues.ArabicAbjad, "%2)")) { AbstractNumberId = 0 },
+                new W.NumberingInstance(new W.AbstractNumId { Val = 0 }) { NumberID = 1 });
+
+            var power = Run("2");
+            power.RunProperties = new W.RunProperties(new W.VerticalTextAlignment { Val = W.VerticalPositionValues.Superscript });
+            var answer = Run("9");
+            answer.RunProperties = new W.RunProperties(new W.Highlight { Val = W.HighlightColorValues.Yellow });
+            main.Document = new W.Document(new W.Body(
+                Item(0, Run("ناتج 3"), power, Run(" يساوي")),
+                Item(1, Run("6")), Item(1, answer), Item(1, Run("12")),
+                Item(0, Run("Pick one"), new W.Run(new W.Break()), Run("a) x"), new W.Run(new W.TabChar()), Run("b) y")),
+                Item(1, Run("restarts"))));
+            main.Document.Save();
+        }
+
+        stream.Position = 0;
+        var text = (await Extractor.ExtractAsync(stream, DocumentType.Docx, "exam.docx")).Text;
+
+        Assert.Equal("1. ناتج 3² يساوي\nأ) 6\nب) 9 ✓\nج) 12\n2. Pick one\na) x\tb) y\nأ) restarts", text);
+
+        // The knowledge import wants the prose, not the answer marks.
+        stream.Position = 0;
+        Assert.DoesNotContain("✓", await Extractor.ExtractTextAsync(stream, DocumentType.Docx, "exam.docx"));
+    }
+
     [Fact]
     public async Task ExtractAsync_DigitalPdfWithoutFigures_MatchesTextOnlyPath()
     {

@@ -1,0 +1,83 @@
+@use './starfield' as *;
+
+:host {
+  display: block;
+}
+header {
+  @include starfield;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  padding: 1.25rem;
+}
+:host-context(html[dir='rtl']) header {
+  background: radial-gradient(ellipse at 20% 20%, #48348e, transparent 65%), #131936;
+}
+.who {
+  min-width: 0;
+}
+h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 3vw, 1.7rem);
+  line-height: 1.4;
+}
+p {
+  margin: 0;
+  color: #d8dbff;
+}
+.journey {
+  display: grid;
+  gap: 0.6rem;
+}
+.journey.loading {
+  min-height: 66px;
+}
+.journey p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+  font-size: 0.9rem;
+}
+strong {
+  color: #fff;
+}
+.planets {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  min-height: 34px;
+}
+.planets::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid #ffffff40;
+}
+i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #ffffff59;
+  border-radius: 50%;
+  background: #1d2147;
+  color: #121936;
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 700;
+}
+i.done {
+  border-color: transparent;
+  background: var(--planet);
+  box-shadow: inset -4px -4px #17163533;
+}
+i.next {
+  width: 34px;
+  height: 34px;
+  border: 2px dashed var(--planet);
+}

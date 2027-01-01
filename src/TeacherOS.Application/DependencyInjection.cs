@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<IAiToolsService, AiToolsService>();
         services.AddScoped<IArenaService, ArenaService>();
         services.AddScoped<IXpService, XpService>();
+        services.AddScoped<ChallengeService>();
         services.AddScoped<ITopicService, TopicService>();
         services.AddScoped<IMasteryService, MasteryService>();
         services.AddScoped<IParentReportService, ParentReportService>();
