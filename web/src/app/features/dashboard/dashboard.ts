@@ -33,6 +33,9 @@ import { CourseSky } from '../../gamification/course-sky';
         }
       </section>
       <nav class="quick-actions" [attr.aria-label]="'dash.quickActions' | t">
+        @if (auth.hasRole('Teacher','CenterAdmin','PlatformAdmin')) {
+          <a routerLink="/arena/challenges"><span class="quick-icon" aria-hidden="true">✦</span>{{i18n.lang()==='ar'?'مركز التحديات':'Challenge center'}}</a>
+        }
         <a routerLink="/checkin"><span class="quick-icon"><app-nav-icon name="students" /></span>{{ 'nav.checkin' | t }}</a>
         <a routerLink="/lessons/new"><span class="quick-icon"><app-nav-icon name="book" /></span>{{ 'lessons.add' | t }}</a>
         <a routerLink="/messages"><span class="quick-icon"><app-nav-icon name="messages" /></span>{{ 'nav.messages' | t }}</a>
@@ -109,6 +112,7 @@ import { CourseSky } from '../../gamification/course-sky';
     .attention p { margin: 0; }
     .all-clear { padding: 0.75rem 0.9rem; border-radius: var(--radius-sm); background: var(--ok-bg); color: var(--ok); font-weight: 600; }
     .quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+    .quick-actions:has(a:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .quick-actions a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; min-width: 0; min-height: 92px; padding: 0.8rem 0.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-1); color: var(--ink); font-size: 0.9rem; font-weight: 600; text-align: center; }
     .quick-actions a:hover { border-color: var(--brand); color: var(--brand); }
     .quick-icon { display: grid; place-items: center; padding: 0.55rem; border-radius: 50%; background: var(--brand-soft); color: var(--brand); }
@@ -137,7 +141,7 @@ import { CourseSky } from '../../gamification/course-sky';
 })
 export class DashboardPage {
   private readonly api = inject(DashboardApi);
-  private readonly i18n = inject(I18n);
+  protected readonly i18n = inject(I18n);
   protected readonly auth = inject(AuthService);
   protected readonly data = signal<TeacherDashboard | null>(null);
   protected readonly stats = signal<TeacherStatistics | null>(null);

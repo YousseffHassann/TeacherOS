@@ -1,4 +1,5 @@
 import { StarMap } from '../gamification/star-map';
+import { Challenges } from '../gamification/challenges';
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -15,7 +16,7 @@ import { I18n, TPipe } from '../core/i18n';
  */
 @Component({
   selector: 'app-portal-arena',
-  imports: [StarMap, RouterLink, FormsModule, DatePipe, TPipe],
+  imports: [Challenges, StarMap, RouterLink, FormsModule, DatePipe, TPipe],
   template: `
     <h1>🏟️ {{ 'arena.title' | t }}</h1>
 
@@ -36,6 +37,7 @@ import { I18n, TPipe } from '../core/i18n';
       @if (open().length === 0) { <p class="muted small">{{ 'arena.noOpenGames' | t }}</p> }
     </div>
 
+    <app-challenges />
     @if (xp(); as x) {
       <app-star-map [xp]="x" />
       <div class="card league">
