@@ -42,6 +42,10 @@ public interface IQuestionBankService
     /// <summary>Approves or rejects a pending question (the teacher-review gate).</summary>
     Task ReviewAsync(Guid questionId, bool approve, CancellationToken ct = default);
 
+    /// <summary>Fills in or corrects a question's answer, so a paper with no answer key can still
+    /// become auto-graded questions.</summary>
+    Task<QuestionDetailDto> SetAnswerAsync(Guid questionId, SetQuestionAnswerRequest request, CancellationToken ct = default);
+
     /// <summary>Attaches a figure image to a question (staff, via the tenant-scoped parent).</summary>
     Task<QuestionImageDto> AddImageAsync(Guid questionId, FileUpload upload, string? caption, CancellationToken ct = default);
 
@@ -407,6 +411,35 @@ public sealed class QuestionBankService(
             ?? throw new NotFoundException(nameof(Question), questionId);
         question.ReviewStatus = approve ? QuestionReviewStatus.Approved : QuestionReviewStatus.Rejected;
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    public async Task<QuestionDetailDto> SetAnswerAsync(Guid questionId, SetQuestionAnswerRequest request, CancellationToken ct = default)
+    {
+        var question = await questions.Query()
+            .Include(q => q.Choices)
+            .FirstOrDefaultAsync(q => q.Id == questionId, ct)
+            ?? throw new NotFoundException(nameof(Question), questionId);
+
+        if (question.QuestionType == BankQuestionType.Mcq)
+        {
+            var correct = (request.ChoiceIds ?? []).ToHashSet();
+            if (correct.Count == 0 || correct.Any(id => question.Choices.All(c => c.Id != id)))
+                throw new ConflictException(ValidationMessages.L(
+                    "Choose the correct option from this question's own options.",
+                    "اختر الإجابة الصحيحة من اختيارات هذا السؤال."));
+            foreach (var choice in question.Choices) choice.IsCorrect = correct.Contains(choice.Id);
+        }
+        else
+        {
+            var answer = request.CorrectAnswer?.Trim();
+            if (question.QuestionType == BankQuestionType.TrueFalse) answer = answer?.ToLowerInvariant();
+            if (string.IsNullOrEmpty(answer) || (question.QuestionType == BankQuestionType.TrueFalse && answer is not ("true" or "false")))
+                throw new ConflictException(ValidationMessages.L("Enter the correct answer.", "أدخل الإجابة الصحيحة."));
+            question.CorrectAnswer = Clamp(answer, MaxCorrectAnswer);
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+        return await GetAsync(questionId, ct);
     }
 
     // --- Question figures (images) ---

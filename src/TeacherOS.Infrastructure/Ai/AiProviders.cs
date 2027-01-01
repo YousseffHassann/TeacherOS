@@ -36,8 +36,13 @@ public sealed class AiOptions
 {
     public const string SectionName = "Ai";
 
-    /// <summary>"Auto" (provider inferred from the key, Stub when none), "Anthropic", "OpenAI", "Gemini", or "Stub".</summary>
+    /// <summary>"Auto" (provider inferred from the key, Stub when none), "Anthropic", "OpenAI", "Gemini", or "Stub".
+    /// "Offline" in the QuestionBankAi section makes extraction use the free built-in reader even when
+    /// other features have an AI key.</summary>
     public string Provider { get; set; } = "Auto";
+
+    /// <summary>Whether this section explicitly asks for no AI at all.</summary>
+    public bool IsForcedOffline => Provider.Equals("Offline", StringComparison.OrdinalIgnoreCase);
     /// <summary>Prefer the ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY env variables over putting the key here.</summary>
     public string? ApiKey { get; set; }
     /// <summary>Several keys for this same provider config. Each becomes its own failover
@@ -108,10 +113,15 @@ public sealed class AiOptions
     }
 
     /// <summary>The concrete provider to use: the explicit setting, or inferred from the key
-    /// ("anthropic"/"openai"/"gemini"), or "stub" when no key is configured.</summary>
+    /// ("anthropic"/"openai"/"gemini"), or "stub" when no key is configured for it.</summary>
     public string ResolveProvider() => Provider.ToLowerInvariant() switch
     {
-        "anthropic" or "openai" or "gemini" or "stub" => Provider.ToLowerInvariant(),
+        // A provider named without a key is not configured (the shipped QuestionBankAi section names
+        // Gemini and leaves the key empty): calling it could only fail. A custom BaseUrl may be a
+        // local server that needs no key.
+        "anthropic" or "openai" or "gemini"
+            when !string.IsNullOrWhiteSpace(ResolveApiKey()) || !string.IsNullOrWhiteSpace(BaseUrl) => Provider.ToLowerInvariant(),
+        "anthropic" or "openai" or "gemini" or "stub" or "offline" => "stub",
         _ => string.IsNullOrWhiteSpace(ResolveApiKey()) ? "stub"
             : KeyLooksAnthropic() ? "anthropic"
             : KeyLooksGoogle() ? "gemini"
@@ -324,6 +334,8 @@ public sealed class GeminiCompletionProvider(IOptions<AiOptions> options) : IAiC
 public sealed class StubCompletionProvider : IAiCompletionProvider
 {
     public const string ModelName = "stub-offline";
+
+    public bool IsOffline => true;
 
     public Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
     {

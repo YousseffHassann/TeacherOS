@@ -110,16 +110,29 @@ public sealed class DocumentIngestionService(
             if (result.Saved == 0)
             {
                 var reason = result.Duplicates > 0
-                    ? $"All {result.Duplicates} extracted question(s) already exist in the bank."
-                    : "No questions were found in this document.";
+                    ? ValidationMessages.L(
+                        $"All {result.Duplicates} extracted question(s) already exist in the bank.",
+                        $"كل الأسئلة المستخرجة ({result.Duplicates}) موجودة بالفعل في البنك.")
+                    : extraction.UsedBuiltInReader
+                        ? ValidationMessages.L(
+                            "No questions were found. Without AI, questions are recognised by their layout: number them (1, 2, 3) and letter the options (a, b, c).",
+                            "لم يتم العثور على أسئلة. بدون الذكاء الاصطناعي تُعرف الأسئلة من تنسيقها: رقّم الأسئلة (1، 2، 3) وضع حروفًا للاختيارات (أ، ب، ج).")
+                        : ValidationMessages.L(
+                            "No questions were found in this document.",
+                            "لم يتم العثور على أسئلة في هذا المستند.");
                 await SetStatusAsync(document, DocumentProcessingStatus.Completed, reason, ct);
                 return;
             }
 
-            var parts = new List<string> { $"{result.Saved} question(s) ready for review" };
-            if (result.Duplicates > 0) parts.Add($"{result.Duplicates} duplicate(s) skipped");
-            if (!validation.IsValid) parts.Add($"{validation.Issues.Count} to double-check");
-            await SetStatusAsync(document, DocumentProcessingStatus.ReadyForReview, string.Join(", ", parts) + ".", ct);
+            var toCheck = validation.Issues.Select(i => i.QuestionIndex).Distinct().Count();
+            var parts = new List<string> { ValidationMessages.L($"{result.Saved} question(s) ready for review", $"{result.Saved} سؤال جاهز للمراجعة") };
+            if (result.Duplicates > 0) parts.Add(ValidationMessages.L($"{result.Duplicates} duplicate(s) skipped", $"تم تخطي {result.Duplicates} مكرر"));
+            if (toCheck > 0) parts.Add(ValidationMessages.L($"{toCheck} missing an answer or options", $"{toCheck} تنقصه إجابة أو اختيارات"));
+            if (extraction.UsedBuiltInReader) parts.Add(ValidationMessages.L("read without AI", "تمت القراءة بدون ذكاء اصطناعي"));
+            else if (extraction.SectionsWithoutAi > 0) parts.Add(ValidationMessages.L(
+                $"AI was unavailable for {extraction.SectionsWithoutAi} section(s), so check those questions closely",
+                $"تعذّر استخدام الذكاء الاصطناعي في {extraction.SectionsWithoutAi} قسم، فراجع أسئلته بعناية"));
+            await SetStatusAsync(document, DocumentProcessingStatus.ReadyForReview, string.Join(ValidationMessages.L(", ", "، "), parts) + ".", ct);
         }
         catch (AiQuotaExceededException quota)
         {

@@ -111,6 +111,9 @@ public sealed class GeminiEmbeddingProvider(IOptions<AiOptions> options) : IEmbe
 public sealed class StubEmbeddingProvider : IEmbeddingProvider
 {
     public const string ModelName = "stub-embedding";
+
+    public bool IsOffline => true;
+
     private const int Dimensions = 256;
 
     public Task<EmbeddingResult> EmbedAsync(string text, CancellationToken ct = default) =>

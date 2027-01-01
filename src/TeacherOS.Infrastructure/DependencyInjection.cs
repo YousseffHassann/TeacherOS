@@ -210,20 +210,25 @@ public static class DependencyInjection
         var qbConfigured = qbOptions is not null
             && ExpandChain(qbOptions).Any(c => c.Options.ResolveProvider() != "stub");
         services.AddKeyedSingleton<IAiCompletionProvider>(AiProviderKeys.QuestionBank, (sp, _) =>
-            qbConfigured
+            // "Offline" is a choice, not a missing key: don't fall through to the shared provider.
+            qbOptions?.IsForcedOffline == true ? new StubCompletionProvider()
+            : qbConfigured
                 ? BuildCompletion(sp, qbOptions!)
                 : sp.GetRequiredService<IAiCompletionProvider>());
 
         // OCR for scanned images/PDFs: a vision-capable model transcribes them. A single provider
         // (no rotation): the first real candidate in the chain — the primary whenever its key is
-        // set, as before — or the offline stub.
+        // set, as before — falling back to the shared Ai provider like extraction does. Without
+        // one, scans are refused with a clear message.
         services.AddSingleton<IOcrProvider>(sp =>
         {
-            var options = qbOptions ?? sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
+            var options = qbConfigured || qbOptions?.IsForcedOffline == true
+                ? qbOptions!
+                : sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>().Value;
             var real = ExpandChain(options)
                 .FirstOrDefault(c => c.Options.ResolveProvider() != "stub").Options;
             return real is null
-                ? new StubOcrProvider()
+                ? new UnavailableOcrProvider()
                 : ActivatorUtilities.CreateInstance<LlmVisionOcrProvider>(sp, Microsoft.Extensions.Options.Options.Create(real));
         });
 
@@ -315,6 +320,7 @@ public static class DependencyInjection
 
     private static IEmbeddingProvider BuildSingleEmbedding(AiOptions o)
     {
+        if (o.IsForcedOffline) return new StubEmbeddingProvider();
         var opts = Microsoft.Extensions.Options.Options.Create(o);
         if (o.KeyLooksGoogle()) return new GeminiEmbeddingProvider(opts);
         // Genuine OpenAI keys ("sk-…" but not Anthropic's "sk-ant-…") or an explicit embedding

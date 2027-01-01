@@ -124,11 +124,36 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
                       @if (d.choices.length) {
                         <ul class="choices">
                           @for (c of d.choices; track c.id) {
-                            <li [class.correct]="c.isCorrect">{{ c.choiceText }}</li>
+                            <li [class.correct]="c.isCorrect">
+                              {{ c.choiceText }}
+                              @if (d.questionType === 'Mcq' && !c.isCorrect) {
+                                <button class="btn btn-outline btn-small" type="button"
+                                        (click)="setAnswer(d, { choiceIds: [c.id] })">{{ 'qbank.markCorrect' | t }}</button>
+                              }
+                            </li>
                           }
                         </ul>
                       }
-                      @if (d.correctAnswer) { <p class="answer">{{ 'qbank.answer' | t }}: <strong>{{ d.correctAnswer }}</strong></p> }
+                      @if (needsAnswer(d)) { <p class="no-answer">{{ 'qbank.noAnswer' | t }}</p> }
+                      @if (d.questionType === 'TrueFalse') {
+                        <p class="answer">
+                          {{ 'qbank.answer' | t }}:
+                          @for (v of ['true', 'false']; track v) {
+                            <button class="btn btn-small" type="button" [class.btn-outline]="d.correctAnswer !== v"
+                                    [attr.aria-pressed]="d.correctAnswer === v"
+                                    (click)="setAnswer(d, { correctAnswer: v })">
+                              {{ (v === 'true' ? 'qbank.form.tfTrue' : 'qbank.form.tfFalse') | t }}
+                            </button>
+                          }
+                        </p>
+                      } @else if (d.questionType !== 'Mcq') {
+                        <p class="answer">
+                          <label [attr.for]="'answer-' + d.id">{{ 'qbank.answer' | t }}:</label>
+                          <input #answer type="text" maxlength="2000" [id]="'answer-' + d.id" [value]="d.correctAnswer ?? ''" />
+                          <button class="btn btn-outline btn-small" type="button"
+                                  (click)="setAnswer(d, { correctAnswer: answer.value })">{{ 'qbank.saveAnswer' | t }}</button>
+                        </p>
+                      }
                       @if (d.explanation) { <p class="muted">{{ 'qbank.explanation' | t }}: {{ d.explanation }}</p> }
                       <p class="muted meta">
                         {{ d.subjectName }}@if (d.topicName) { · {{ d.topicName }} }
@@ -178,6 +203,10 @@ const REVIEW_STATUSES: QuestionReviewStatus[] = ['PendingReview', 'Approved', 'R
     .choices { margin: 0.3rem 0; padding-inline-start: 1.2rem; }
     .choices li.correct { font-weight: 700; }
     .choices li.correct::after { content: ' ✓'; color: #16a34a; }
+    .choices li { margin-block: 0.25rem; }
+    .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+    .answer input { flex: 1; min-width: 180px; max-width: 480px; }
+    .no-answer { color: #b45309; font-weight: 600; }
     .meta { margin-top: 0.3rem; font-size: 0.82rem; }
     .pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.75rem; }
     .pager .count { margin-inline-start: auto; }
@@ -289,6 +318,22 @@ export class QuestionBankPage implements OnInit {
   private setDetailError(response: HttpErrorResponse): void {
     const problem = response.error as ApiProblem | null;
     this.detailError.set(problem?.detail ?? problem?.title ?? 'Request failed.');
+  }
+
+  /** Auto-graded types need an answer; without one an exam falls back to manual grading. */
+  protected needsAnswer(detail: QuestionDetail): boolean {
+    if (detail.questionType === 'Mcq') return !detail.choices.some((c) => c.isCorrect);
+    return ['TrueFalse', 'FillBlank', 'ShortAnswer', 'Mathematical'].includes(detail.questionType) && !detail.correctAnswer;
+  }
+
+  protected setAnswer(detail: QuestionDetail, answer: { choiceIds?: string[]; correctAnswer?: string }): void {
+    this.detailError.set(null);
+    this.api.setAnswer(detail.id, answer).subscribe({
+      next: (d) => {
+        if (this.expanded() === d.id) this.detail.set(d);
+      },
+      error: (response: HttpErrorResponse) => this.setDetailError(response),
+    });
   }
 
   protected review(question: QuestionSummary, approve: boolean): void {

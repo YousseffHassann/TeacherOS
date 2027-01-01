@@ -8,17 +8,59 @@ namespace TeacherOS.UnitTests;
 
 public class QuestionExtractionServiceTests
 {
-    private readonly QuestionExtractionService _service = new(new StubCompletionProvider());
+    private readonly QuestionExtractionService _service = new(new CannedCompletionProvider());
 
     [Fact]
-    public async Task ExtractFromText_WhenProviderQuotaExhausted_PropagatesQuotaException()
+    public async Task ExtractFromText_QuotaExhausted_AndNothingReadable_PropagatesQuotaException()
     {
-        // A spent daily budget must fail fast, not be swallowed into the generic
-        // "invalid JSON" error — so the pipeline can report a clean "try later" instead.
+        // With nothing the layout reader can use either, the teacher must hear "try later",
+        // not the generic "invalid JSON" error or a silent empty result.
         var service = new QuestionExtractionService(new QuotaExhaustedProvider());
 
         await Assert.ThrowsAsync<TeacherOS.Application.Common.AiQuotaExceededException>(
-            () => service.ExtractFromTextAsync("1. A short question with options a b c d?"));
+            () => service.ExtractFromTextAsync("Some prose about cells, with nothing being asked."));
+    }
+
+    [Fact]
+    public async Task ExtractFromText_QuotaExhausted_ReadsTheRestByLayout_AfterOneCall()
+    {
+        var provider = new QuotaExhaustedProvider();
+        var text = string.Join("\n", Enumerable.Range(1, 60).Select(i => $"{i}. What is the meaning of term number {i}?\na) first b) second c) third"));
+
+        var result = await new QuestionExtractionService(provider).ExtractFromTextAsync(text);
+
+        Assert.Equal(60, result.Questions.Count);
+        Assert.Equal(1, provider.Calls); // a spent budget is not hammered once per section
+        Assert.True(result.UsedBuiltInReader);
+    }
+
+    [Fact]
+    public async Task ExtractFromText_NoAiConfigured_ReadsTheRealDocument_NotSamples()
+    {
+        var service = new QuestionExtractionService(new StubCompletionProvider());
+
+        var result = await service.ExtractFromTextAsync("1. What is the capital of Egypt?\na) Cairo\nb) Luxor\nAnswer: a");
+
+        var question = Assert.Single(result.Questions);
+        Assert.Equal("What is the capital of Egypt?", question.QuestionText);
+        Assert.Equal("Cairo", Assert.Single(question.Choices, c => c.IsCorrect).Text);
+        Assert.True(result.UsedBuiltInReader);
+    }
+
+    [Fact]
+    public void BuildChunks_KeepsQuestionsWhole_AndSendsEachItsAnswer()
+    {
+        var questions = Enumerable.Range(1, 30).Select(i =>
+            $"{i}. Question number {i}, long enough to fill a line of the paper?\na) one\nb) two\nc) three\nd) four");
+        var key = string.Join("  ", Enumerable.Range(1, 30).Select(i => $"{i}) {"abcd"[i % 4]}"));
+
+        var chunks = QuestionExtractionService.BuildChunks(string.Join("\n", questions) + "\nAnswer key\n" + key);
+
+        Assert.True(chunks.Count > 1);
+        Assert.All(chunks, c => Assert.Matches(@"^\d+\. Question", c));             // starts at a question
+        Assert.All(chunks, c => Assert.Contains("d) four\n\nAnswer key:", c));       // ends after its options
+        Assert.Contains("\n30) c", chunks[^1]);                                      // key entry travels along
+        Assert.DoesNotContain("\n1) b", chunks[^1]);                                 // and only its own
     }
 
     [Fact]
@@ -37,8 +79,13 @@ public class QuestionExtractionServiceTests
 
     private sealed class QuotaExhaustedProvider : IAiCompletionProvider
     {
-        public Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default) =>
+        public int Calls { get; private set; }
+
+        public Task<AiCompletion> CompleteAsync(AiPrompt prompt, CancellationToken ct = default)
+        {
+            Calls++;
             throw new TeacherOS.Application.Common.AiQuotaExceededException();
+        }
     }
 
     private sealed class CountingProvider : IAiCompletionProvider
