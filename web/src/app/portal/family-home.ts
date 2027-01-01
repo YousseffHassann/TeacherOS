@@ -1,27 +1,30 @@
-import { ResponsiveTable } from '../core/responsive-table';
 import { Component, ElementRef, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ParentPortalApi } from '../core/api.services';
+import { ArenaApi } from '../core/arena.api';
+import { StudentXp } from '../core/arena.models';
 import { AppBadge } from '../core/app-badge';
 import { AuthService } from '../core/auth.service';
 import { CenterIdentity } from '../core/center-identity';
 import { ChatUnread } from '../core/chat-unread';
 import { GradeLevelPipe } from '../core/grade-levels';
 import { I18n, TPipe } from '../core/i18n';
-import { ParentDashboard } from '../core/models';
+import { GradeEntry, ParentDashboard, StudentAttendanceSummary } from '../core/models';
+import { NavIcon } from '../core/nav-icon';
 import { NotificationUnread } from '../core/notification-unread';
 import { ArenaChildCard } from './arena-child-card';
 import { MasteryChildCard } from './mastery-child-card';
-import { ThemeService } from '../core/theme';
+import { ChildVoyage } from '../gamification/child-voyage';
 import { MobileAccount } from '../layout/mobile-account';
 import { MobileNav } from '../layout/mobile-nav';
+import { ThemeSwitch } from '../layout/theme-switch';
 import { CenterIdentityBadge } from './center-identity-badge';
 
 /** Parent portal: single dashboard with an overview card per child. */
 @Component({
   selector: 'app-family-shell',
-  imports: [RouterLink, RouterOutlet, TPipe, CenterIdentityBadge, MobileNav, MobileAccount],
+  imports: [RouterLink, RouterOutlet, TPipe, CenterIdentityBadge, MobileNav, MobileAccount, NavIcon, ThemeSwitch],
   template: `
     <div class="fshell">
       <header class="topbar no-print">
@@ -30,12 +33,10 @@ import { CenterIdentityBadge } from './center-identity-badge';
         <app-mobile-account />
         <div class="user-area">
           <button class="lang" (click)="i18n.toggle()">{{ i18n.lang() === 'en' ? 'العربية' : 'English' }}</button>
-          <button class="lang" (click)="theme.toggle()" [attr.aria-label]="'theme.toggle' | t" [title]="'theme.toggle' | t">
-            {{ theme.isDark() ? '☀️' : '🌙' }}
-          </button>
+          <app-theme-switch size="sm" [ariaLabel]="'theme.toggle' | t" />
           <span class="user-name">{{ auth.displayName() }}</span>
           <a class="lang bell" routerLink="/family/notifications" [attr.aria-label]="'notif.title' | t" [title]="'notif.title' | t">
-            🔔
+            <app-nav-icon name="bell" />
             @if (notifUnread.count() > 0) {
               <span class="bell-dot">{{ notifUnread.count() > 9 ? '9+' : notifUnread.count() }}</span>
             }
@@ -105,7 +106,6 @@ export class FamilyShell {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18n);
-  protected readonly theme = inject(ThemeService);
   protected readonly chatUnread = inject(ChatUnread);
   protected readonly notifUnread = inject(NotificationUnread);
 
@@ -120,77 +120,83 @@ export class FamilyShell {
 
 @Component({
   selector: 'app-family-home',
-  imports: [ResponsiveTable, DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard, MasteryChildCard],
+  imports: [DatePipe, DecimalPipe, RouterLink, TPipe, GradeLevelPipe, ArenaChildCard, MasteryChildCard, ChildVoyage],
   template: `
     @if (data(); as d) {
-      <h1>{{ 'fportal.welcome' | t }}, {{ d.parentName }} 👋</h1>
+      <h1>{{ 'fportal.welcome' | t }}, {{ auth.displayName() || d.parentName }} 👋</h1>
 
       @if (d.children.length === 0) {
         <div class="card"><p class="muted">{{ 'fportal.noChildren' | t }}</p></div>
       }
 
       @for (child of d.children; track child.studentId) {
-        <div class="card child">
-          <div class="child-head">
-            <h2>{{ i18n.name(child.fullName, child.fullNameAr) }}</h2>
-            @if (child.gradeLevel) { <span class="muted">{{ child.gradeLevel | gradeLevel }}</span> }
-          </div>
+        <article class="card child">
+          <app-child-voyage [name]="i18n.name(child.fullName, child.fullNameAr)" [grade]="child.gradeLevel ? (child.gradeLevel | gradeLevel) : null" [xp]="xp()[child.studentId]" />
 
-          <div class="metrics">
-            <div class="metric">
-              <div class="metric-value">
-                {{ child.attendance.totalSessions > 0 ? child.attendance.attendanceRate + '%' : '—' }}
-              </div>
-              <div class="muted small">
-                {{ 'fportal.attendance' | t }}
-                ({{ child.attendance.totalSessions }} {{ 'fportal.sessions' | t }})
-              </div>
+          <div class="body">
+            <!-- What the parent has to act on comes before any figure. -->
+            <div class="needs">
+              @if (child.outstandingBalance > 0) {
+                <div class="need">
+                  <span>{{ 'opay.feesDue' | t }} <strong><bdi dir="ltr">{{ child.outstandingBalance | number: '1.0-2' }} EGP</bdi></strong></span>
+                  @if (child.canPayOnline) {
+                    <a class="btn" [routerLink]="['/family/pay', child.studentId]">{{ 'opay.now' | t }}</a>
+                  }
+                </div>
+              } @else if (child.overduePayments > 0) {
+                <div class="need"><span>{{ 'fportal.overduePayments' | t }} <strong>{{ child.overduePayments }}</strong></span></div>
+              }
+              @if (child.missingAssignments > 0) {
+                <div class="need"><span>{{ 'fportal.missingHW' | t }} <strong>{{ child.missingAssignments }}</strong></span></div>
+              }
+              @if (child.outstandingBalance <= 0 && child.overduePayments === 0 && child.missingAssignments === 0) {
+                <p class="all-clear">{{ 'fportal.allClear' | t }}</p>
+              }
             </div>
-            <div class="metric">
-              <div class="metric-value" [class.warn]="child.missingAssignments > 0">{{ child.missingAssignments }}</div>
-              <div class="muted small">{{ 'fportal.missingHW' | t }}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-value">
-                {{ child.averageGradePercent !== null ? child.averageGradePercent + '%' : '—' }}
-              </div>
-              <div class="muted small">{{ 'fportal.avgGrade' | t }}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-value">{{ child.overduePayments }}</div>
-              <div class="muted small">{{ 'fportal.overduePayments' | t }}</div>
-            </div>
-          </div>
 
-          <app-mastery-child-card [studentId]="child.studentId" />
-          <app-arena-child-card [studentId]="child.studentId" />
+            <div class="columns">
+              <div class="col">
+                <div class="metrics">
+                  <div class="metric">
+                    <div class="muted">{{ 'fportal.attendance' | t }}</div>
+                    <div class="metric-value">{{ child.attendance.totalSessions > 0 ? child.attendance.attendanceRate + '%' : '—' }}</div>
+                    @if (child.attendance.totalSessions > 0) {
+                      <div class="muted small">{{ attended(child.attendance) }}</div>
+                    }
+                  </div>
+                  <div class="metric">
+                    <div class="muted">{{ 'fportal.avgGrade' | t }}</div>
+                    <div class="metric-value">{{ child.averageGradePercent !== null ? child.averageGradePercent + '%' : '—' }}</div>
+                  </div>
+                </div>
 
-          <div class="pay-links">
-            @if (child.canPayOnline && child.outstandingBalance > 0) {
-              <a class="btn btn-primary" [routerLink]="['/family/pay', child.studentId]">
-                {{ 'opay.now' | t }} · {{ child.outstandingBalance | number: '1.0-2' }} EGP
-              </a>
-            }
-            <a class="btn btn-outline" [routerLink]="['/family/payments', child.studentId]">
-              {{ 'opay.paymentsTitle' | t }}
-            </a>
-          </div>
-
-          @if (child.latestGrades.length > 0) {
-            <h3 class="grades-title">{{ 'fportal.latestGrades' | t }}</h3>
-            <table appResponsiveTable class="table">
-              <tbody>
-                @for (grade of child.latestGrades; track grade.sourceId) {
-                  <tr>
-                    <td>{{ grade.title }}</td>
-                    <td>{{ grade.dateUtc ? (grade.dateUtc | date: 'mediumDate') : '—' }}</td>
-                    <td><strong>{{ grade.score }}</strong> / {{ grade.maxScore }}</td>
-                  </tr>
+                @if (child.latestGrades.length > 0) {
+                  <section>
+                    <h3>{{ 'fportal.latestGrades' | t }}</h3>
+                    <ul class="grades">
+                      @for (grade of child.latestGrades; track grade.sourceId) {
+                        <li>
+                          <span class="g-title">{{ grade.title }}</span>
+                          <strong><bdi dir="ltr">{{ grade.score ?? '—' }} / {{ grade.maxScore }}</bdi></strong>
+                          <!-- No bar until it is graded: an empty one would read as zero. -->
+                          @if (grade.score !== null) { <span class="g-bar" aria-hidden="true"><span [style.width.%]="percent(grade)"></span></span> }
+                          @if (grade.dateUtc) { <span class="muted small">{{ grade.dateUtc | date: 'mediumDate' }}</span> }
+                        </li>
+                      }
+                    </ul>
+                  </section>
                 }
-              </tbody>
-            </table>
-          }
-        </div>
+              </div>
+
+              <div class="col">
+                <app-mastery-child-card [studentId]="child.studentId" />
+                <app-arena-child-card [xp]="xp()[child.studentId] ?? null" />
+              </div>
+            </div>
+
+            <a class="btn btn-outline history" [routerLink]="['/family/payments', child.studentId]">{{ 'opay.paymentsTitle' | t }}</a>
+          </div>
+        </article>
       }
     } @else {
       <p class="muted">{{ 'common.loading' | t }}</p>
@@ -198,24 +204,56 @@ export class FamilyShell {
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
-    .child { margin-top: 1rem; }
-    .child-head { display: flex; align-items: baseline; gap: 0.7rem; }
-    .child-head h2 { margin: 0; }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 0.8rem; margin-top: 0.9rem; }
-    .metric { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.7rem 0.9rem; }
-    .metric-value { font-size: 1.5rem; font-weight: 750; }
-    .metric-value.warn { color: var(--warn); }
-    .small { font-size: 0.8rem; }
-    .grades-title { margin-top: 1rem; font-size: 0.95rem; }
-    .pay-links { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
+    .child { margin-top: 1rem; padding: 0; overflow: hidden; }
+    .body { display: grid; gap: 1.25rem; padding: 1.25rem; }
+    .needs { display: grid; gap: 0.5rem; }
+    .need { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-height: 52px; padding: 0.4rem 0.9rem; border-radius: var(--radius-sm); background: var(--warn-bg); font-weight: 600; }
+    .need strong { margin-inline-start: 0.4rem; color: var(--warn); font-size: 1.2rem; }
+    .all-clear { margin: 0; padding: 0.75rem 0.9rem; border-radius: var(--radius-sm); background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+    .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+    .col { display: grid; gap: 1.25rem; min-width: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+    .metric-value { font-size: 1.9rem; font-weight: 750; line-height: 1.35; font-variant-numeric: tabular-nums; }
+    .small { font-size: 0.82rem; }
+    h3 { font-size: 1.02rem; }
+    .grades { display: grid; gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+    .grades li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; }
+    .g-title { overflow-wrap: anywhere; }
+    .g-bar { grid-column: 1 / -1; height: 6px; overflow: hidden; border-radius: 999px; background: var(--raised); }
+    .g-bar span { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+    .history { justify-self: start; }
+    @media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 480px) { .body { padding: 1rem; } }
   `,
 })
 export class FamilyHomePage {
   private readonly api = inject(ParentPortalApi);
   protected readonly i18n = inject(I18n);
+  private readonly arena = inject(ArenaApi);
+  protected readonly auth = inject(AuthService);
   protected readonly data = signal<ParentDashboard | null>(null);
+  /** Arena figures by student: missing while loading, null when they could not be loaded. */
+  protected readonly xp = signal<Record<string, StudentXp | null>>({});
 
   constructor() {
-    this.api.dashboard().subscribe((d) => this.data.set(d));
+    this.api.dashboard().subscribe((d) => {
+      this.data.set(d);
+      for (const { studentId } of d.children) {
+        const keep = (x: StudentXp | null) => this.xp.update((all) => ({ ...all, [studentId]: x }));
+        this.arena.studentXp(studentId).subscribe({ next: keep, error: () => keep(null) });
+      }
+    });
+  }
+
+  /** "Attended 8 of 10 sessions": arriving late still counts, as it does in the rate. */
+  protected attended(a: StudentAttendanceSummary): string {
+    return this.i18n
+      .t('fportal.attended')
+      .replace('{n}', String(a.present + a.late))
+      .replace('{m}', String(a.totalSessions));
+  }
+
+  protected percent(g: GradeEntry): number {
+    return g.score === null || g.maxScore <= 0 ? 0 : Math.min(100, (100 * g.score) / g.maxScore);
   }
 }

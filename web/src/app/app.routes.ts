@@ -386,6 +386,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/arena/arena-list').then((m) => m.ArenaListPage),
       },
       {
+        path: 'arena/challenges',
+        canActivate: [roleGuard],
+        data: { roles: TEACHING_STAFF },
+        loadComponent: () => import('./gamification/challenges').then(m => m.Challenges),
+      },
+      {
         path: 'arena/:id',
         canActivate: [roleGuard],
         data: { roles: TEACHING_STAFF },

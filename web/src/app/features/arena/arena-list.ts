@@ -18,6 +18,7 @@ import { Course, Group } from '../../core/models';
       <div>
         <h1>🏟️ {{ 'arena.title' | t }}</h1>
         <p class="muted lead">{{ 'arena.lead' | t }}</p>
+        <a routerLink="/arena/challenges">✦ {{i18n.lang()==='ar'?'مركز التحديات':'Challenge center'}}</a>
       </div>
       <button class="btn" (click)="creating.set(!creating())">{{ 'arena.new' | t }}</button>
     </div>

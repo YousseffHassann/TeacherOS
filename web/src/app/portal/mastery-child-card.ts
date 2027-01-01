@@ -50,8 +50,8 @@ import { ChildProgress, ChildProgressApi } from '../core/mastery';
 
         @for (e of p.upcomingExams; track e.examId) {
           <div class="exam {{ e.outlook }}">
-            🔮 <strong>{{ e.examTitle }}</strong>
-            @if (e.availableFromUtc) { <span class="muted small date">({{ e.availableFromUtc | date: 'mediumDate' }})</span> }
+            🔮 <strong><bdi>{{ e.examTitle }}</bdi></strong>
+            @if (e.availableFromUtc) { <span class="muted small date" dir="ltr">({{ e.availableFromUtc | date: 'mediumDate' }})</span> }
             · {{ 'pmastery.expected' | t }} ~{{ e.predictedPercent | number: '1.0-0' }}% · {{ 'pmastery.outlook.' + e.outlook | t }}
             @if (e.review.length) {
               <span class="muted small">· {{ 'pmastery.reviewFirst' | t }}: {{ reviewNames(e.review) }}</span>
@@ -72,7 +72,7 @@ import { ChildProgress, ChildProgressApi } from '../core/mastery';
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
-    .progress { margin-top: 1rem; padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--raised); display: grid; gap: 0.55rem; }
+    .progress { padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--raised); display: grid; gap: 0.55rem; }
     .head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; }
     .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
     .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
@@ -84,7 +84,7 @@ import { ChildProgress, ChildProgressApi } from '../core/mastery';
     .exam { font-size: 0.88rem; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--card); border-inline-start: 3px solid var(--ok); }
     .exam.Borderline { border-inline-start-color: var(--warn); }
     .exam.AtRisk { border-inline-start-color: var(--danger); }
-    .date { margin-inline-start: 0.3rem; }
+    .date { display: inline-block; margin: 0 0.3rem; }
     .practice { margin: 0; }
     .small { font-size: 0.82rem; }
   `,

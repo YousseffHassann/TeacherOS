@@ -109,6 +109,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     public DbSet<ArenaPlayer> ArenaPlayers => Set<ArenaPlayer>();
     public DbSet<ArenaAnswer> ArenaAnswers => Set<ArenaAnswer>();
     public DbSet<StudentXpEvent> StudentXpEvents => Set<StudentXpEvent>();
+    public DbSet<XpChallenge> XpChallenges => Set<XpChallenge>();
     public DbSet<RematchSet> RematchSets => Set<RematchSet>();
     public DbSet<RematchQuestion> RematchQuestions => Set<RematchQuestion>();
     public DbSet<RematchOption> RematchOptions => Set<RematchOption>();
@@ -116,6 +117,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantProvide
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<XpChallenge>(b =>
+        {
+            b.Property(c => c.Title).HasMaxLength(100);
+            b.Property(c => c.Reward).HasMaxLength(80);
+            b.Property(c => c.ClosedAtUtc).IsConcurrencyToken();
+            b.HasIndex(c => new { c.TenantId, c.GroupId, c.StartsAtUtc });
+        });
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
         ApplyGlobalFilters(modelBuilder);
     }
